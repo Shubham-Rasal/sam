@@ -119,6 +119,7 @@ class AssetsManager {
   private isSearchingWithAI = false;
   private searchTimeout: ReturnType<typeof setTimeout> | null = null;
   private searchInputHandler: ((e: Event) => void) | null = null;
+  private searchKeyDownHandler: ((e: KeyboardEvent) => void) | null = null;
   private lastSearchQuery = '';
 
   // Event cleanup functions
@@ -980,69 +981,80 @@ Assets:
     const selectFolderBtn = document.getElementById('selectFolderBtn');
     selectFolderBtn?.addEventListener('click', () => this.handleSelectFolder());
 
-    // Search bar with debounce - optimized for performance
+    // Search bar - only search on Enter key press
     const searchBar = document.getElementById('searchBar') as HTMLInputElement;
     if (searchBar) {
-      // Create handler once if it doesn't exist
+      // Create input handler to just update the query value (no search)
       if (!this.searchInputHandler) {
         this.searchInputHandler = (e: Event) => {
           const newQuery = (e.target as HTMLInputElement).value;
+          const previousQueryLength = this.searchQuery.length;
           
-          // Update search query immediately (non-blocking, no render)
+          // Update search query state (non-blocking, no render)
           this.searchQuery = newQuery;
           
-          // Clear previous timeout
-          if (this.searchTimeout) {
-            clearTimeout(this.searchTimeout);
-            this.searchTimeout = null;
+          // Only clear search and render if transitioning from valid search (2+ chars) to invalid (<2 chars)
+          // This prevents renders when typing first characters or building up a new query
+          if (newQuery.length < 2) {
+            // Check if we're transitioning FROM a valid search TO invalid (not just starting to type)
+            const wasClearingValidSearch = previousQueryLength >= 2;
+            const hadActiveResults = this.searchResults.length > 0 || this.isSearchingWithAI;
+            
+            if (this.searchTimeout) {
+              clearTimeout(this.searchTimeout);
+              this.searchTimeout = null;
+            }
+            this.isSearchingWithAI = false;
+            this.searchResults = [];
+            this.lastSearchQuery = '';
+            this.updateSearchLoadingUI(false);
+            
+            // Only render if we're actually clearing a valid search (going from 2+ chars to <2 chars)
+            // This prevents reload when typing first character or building new query
+            if (wasClearingValidSearch || hadActiveResults) {
+              this.debouncedRender();
+            }
           }
-          
-          // Use requestAnimationFrame to ensure input is not blocked
-          requestAnimationFrame(() => {
+        };
+      }
+      
+      // Create Enter key handler for search (once)
+      if (!this.searchKeyDownHandler) {
+        this.searchKeyDownHandler = (e: KeyboardEvent) => {
+          if (e.key === 'Enter') {
+            const newQuery = (e.target as HTMLInputElement).value;
+            this.searchQuery = newQuery;
+            
+            // Only search if query is at least 2 characters
             if (newQuery.length >= 2 && newQuery !== this.lastSearchQuery) {
-              // Clear old results and show loading state
-              this.searchResults = [];
-              
-              // Debounce search (both FTS and semantic) - configurable delay
-              // Search will start AFTER the delay, not immediately
-              this.isSearchingWithAI = true;
-              this.updateSearchLoadingUI(true);
-              
-              // Use current debounce delay value
-              const delay = this.searchDebounceDelay;
-              this.searchTimeout = setTimeout(() => {
-                // Only start search after delay has passed
-                this.lastSearchQuery = newQuery;
-                this.performSearch();
-              }, delay);
-            } else if (newQuery.length < 2) {
-              // Clear search immediately when query is too short
+              // Clear previous timeout if any
               if (this.searchTimeout) {
                 clearTimeout(this.searchTimeout);
                 this.searchTimeout = null;
               }
-              this.isSearchingWithAI = false;
-              this.searchResults = [];
-              this.lastSearchQuery = '';
-              this.updateSearchLoadingUI(false);
-              // Render to show all files when search is cleared
-              // Use debounced render to avoid blocking
-              this.debouncedRender();
+              
+              // Trigger search immediately on Enter
+              this.isSearchingWithAI = true;
+              this.updateSearchLoadingUI(true);
+              this.lastSearchQuery = newQuery;
+              this.performSearch();
             }
-          });
+          }
         };
       }
       
       // Always reattach to the new element (after render creates new DOM)
-      // Remove any existing listener first to avoid duplicates (if handler exists)
+      // Remove any existing listeners first to avoid duplicates
       if (this.searchInputHandler) {
         searchBar.removeEventListener('input', this.searchInputHandler as EventListener);
       }
-      // Add listener with passive flag
-      searchBar.addEventListener('input', this.searchInputHandler, { passive: true });
+      if (this.searchKeyDownHandler) {
+        searchBar.removeEventListener('keydown', this.searchKeyDownHandler);
+      }
       
-      // Don't update value if user is actively typing - let the template handle it
-      // This prevents interference with user input during typing
+      // Add listeners
+      searchBar.addEventListener('input', this.searchInputHandler, { passive: true });
+      searchBar.addEventListener('keydown', this.searchKeyDownHandler);
     }
 
     // Toggle semantic search
