@@ -1,0 +1,1593 @@
+import './index.css';
+
+console.log('Renderer script loaded!');
+
+// VLM Types
+interface VLMQueueStatus {
+  pending: number;
+  processing: number;
+  completed: number;
+  failed: number;
+}
+
+interface AssetTagInfo {
+  tags: Array<{ tag: string; confidence: number; source: string }> | string[];
+  caption: string | null;
+  status: string | null;
+}
+
+interface SearchResult {
+  path: string;
+  tags: string[];
+  caption: string | null;
+  score: number;
+}
+
+// Type definitions for Electron API
+declare global {
+  interface Window {
+    electronAPI: {
+      selectFolder: () => Promise<string | null>;
+      readDirectory: (folderPath: string) => Promise<Array<{
+        name: string;
+        path: string;
+        isDirectory: boolean;
+        size: number;
+        modified: Date;
+      }>>;
+      getFileStats: (filePath: string) => Promise<{
+        size: number;
+        modified: Date;
+        isDirectory: boolean;
+      } | null>;
+      getFileUrl: (filePath: string) => string;
+      isImage: (fileName: string) => boolean;
+      isVideo: (fileName: string) => boolean;
+      isMedia: (fileName: string) => boolean;
+      workspace: {
+        getAll: () => Promise<Workspace[]>;
+        getByPath: (folderPath: string) => Promise<Workspace | null>;
+        upsert: (folderPath: string, name?: string) => Promise<Workspace | null>;
+        updateName: (workspaceId: number, name: string) => Promise<{ success: boolean; error?: string }>;
+        delete: (workspaceId: number) => Promise<{ success: boolean; error?: string }>;
+      };
+      vlm: {
+        queueFolder: (folderPath: string) => Promise<{ success: boolean; queued?: number; error?: string }>;
+        queueAsset: (assetPath: string, forceReprocess?: boolean) => Promise<{ success: boolean; error?: string }>;
+        getQueueStatus: () => Promise<VLMQueueStatus>;
+        getAssetTags: (assetPath: string) => Promise<AssetTagInfo>;
+        getAssetsTags: (assetPaths: string[]) => Promise<Record<string, { tags: string[]; caption: string | null; status: string | null }>>;
+        getTranscript: (assetPath: string) => Promise<{ segments: Array<{ text: string; start_time: number; end_time: number }>; fullText: string }>;
+        search: (query: string, useSemanticSearch?: boolean) => Promise<SearchResult[]>;
+        isReady: () => Promise<{ modelsReady: boolean; isProcessing: boolean }>;
+        initModels: () => Promise<{ success: boolean; error?: string }>;
+        onQueueUpdated: (callback: (data: VLMQueueStatus) => void) => () => void;
+        onAssetProcessing: (callback: (data: { assetId: number; path: string }) => void) => () => void;
+        onAssetCompleted: (callback: (data: { assetId: number; path: string; tags: string[]; caption: string }) => void) => () => void;
+        onAssetFailed: (callback: (data: { assetId: number; path: string; error: string }) => void) => () => void;
+        onModelsLoading: (callback: (data: { model: string }) => void) => () => void;
+        onModelsReady: (callback: () => void) => () => void;
+      };
+      on?: (channel: string, callback: (...args: unknown[]) => void) => () => void;
+    };
+  }
+}
+
+interface MediaFile {
+  name: string;
+  path: string;
+  isDirectory: boolean;
+  size: number;
+  modified: Date;
+  // VLM data
+  tags?: string[];
+  caption?: string | null;
+  processingStatus?: string | null;
+}
+
+interface Workspace {
+  id: number;
+  name: string;
+  folder_path: string;
+  created_at: string;
+  last_accessed: string;
+  asset_count: number;
+}
+
+class AssetsManager {
+  private currentFolder: string | null = null;
+  private currentWorkspace: Workspace | null = null;
+  private mediaFiles: MediaFile[] = [];
+  private featuredFile: MediaFile | null = null;
+  private searchQuery: string = '';
+  private viewMode: 'grid' | 'table' = 'grid';
+  private activeTab: 'assets' | 'editor' = 'assets';
+  private workspaces: Workspace[] = [];
+  private itemsPerPage = 50; // Pagination for performance
+  private currentPage = 0;
+  private intersectionObserver: IntersectionObserver | null = null;
+  private searchDebounceDelay = 500; // Configurable search debounce delay in ms
+  
+  // VLM state
+  private queueStatus: VLMQueueStatus = { pending: 0, processing: 0, completed: 0, failed: 0 };
+  private modelsReady = false;
+  private modelsLoading = false;
+  private loadingModel = '';
+  private assetTags: Record<string, { tags: string[]; caption: string | null; status: string | null }> = {};
+  private useSemanticSearch = false;
+  private searchResults: SearchResult[] = [];
+  private isSearchingWithAI = false;
+  private searchTimeout: ReturnType<typeof setTimeout> | null = null;
+  private searchInputHandler: ((e: Event) => void) | null = null;
+  private lastSearchQuery = '';
+
+  // Event cleanup functions
+  private cleanupFunctions: Array<() => void> = [];
+
+  constructor() {
+    this.init();
+  }
+
+  private async init() {
+    // Load configuration from localStorage
+    this.loadConfiguration();
+    
+    this.setupVLMEventListeners();
+    this.setupMenuEventListeners();
+    
+    // Load workspaces
+    await this.loadWorkspaces();
+    
+    this.render();
+    this.attachEventListeners();
+    
+    // Check initial VLM status
+    try {
+      const status = await window.electronAPI.vlm.isReady();
+      this.modelsReady = status.modelsReady;
+      this.queueStatus = await window.electronAPI.vlm.getQueueStatus();
+      this.render();
+      this.attachEventListeners();
+    } catch (error) {
+      console.error('Error checking VLM status:', error);
+    }
+  }
+
+  private loadConfiguration() {
+    try {
+      const savedDelay = localStorage.getItem('searchDebounceDelay');
+      if (savedDelay) {
+        const delay = parseInt(savedDelay, 10);
+        if (!isNaN(delay) && delay >= 0 && delay <= 5000) {
+          this.searchDebounceDelay = delay;
+        }
+      }
+    } catch (error) {
+      console.error('Error loading configuration:', error);
+    }
+  }
+
+  private updateSearchDebounceDelay(delay: number) {
+    if (delay >= 0 && delay <= 5000) {
+      this.searchDebounceDelay = delay;
+      try {
+        localStorage.setItem('searchDebounceDelay', delay.toString());
+        console.log('[Config] Search debounce delay updated to', delay, 'ms');
+      } catch (error) {
+        console.error('Error saving configuration:', error);
+      }
+    }
+  }
+
+  private showPreferencesDialog() {
+    const currentDelay = this.searchDebounceDelay;
+    
+    // Create preferences modal
+    const modal = document.createElement('div');
+    modal.className = 'preferences-modal active';
+    modal.innerHTML = `
+      <div class="preferences-content">
+        <div class="preferences-header">
+          <h2>Preferences</h2>
+          <button class="preferences-close">&times;</button>
+        </div>
+        <div class="preferences-body">
+          <div class="preference-item">
+            <label for="searchDebounceDelay">
+              <strong>Search Debounce Delay</strong>
+              <span class="preference-description">
+                Delay in milliseconds before searching starts after you stop typing.
+                Lower values = faster search, higher values = fewer searches.
+              </span>
+            </label>
+            <div class="preference-input-group">
+              <input 
+                type="number" 
+                id="searchDebounceDelay" 
+                min="0" 
+                max="5000" 
+                value="${currentDelay}"
+                class="preference-input"
+              />
+              <span class="preference-unit">ms</span>
+            </div>
+            <div class="preference-hint">
+              Current: ${currentDelay}ms | Recommended: 300-1000ms | Range: 0-5000ms
+            </div>
+          </div>
+        </div>
+        <div class="preferences-footer">
+          <button class="btn btn-secondary preferences-cancel">Cancel</button>
+          <button class="btn btn-primary preferences-save">Save</button>
+        </div>
+      </div>
+    `;
+    
+    document.body.appendChild(modal);
+    
+    // Close button
+    const closeBtn = modal.querySelector('.preferences-close');
+    closeBtn?.addEventListener('click', () => {
+      modal.remove();
+    });
+    
+    // Cancel button
+    const cancelBtn = modal.querySelector('.preferences-cancel');
+    cancelBtn?.addEventListener('click', () => {
+      modal.remove();
+    });
+    
+    // Save button
+    const saveBtn = modal.querySelector('.preferences-save');
+    saveBtn?.addEventListener('click', () => {
+      const input = modal.querySelector('#searchDebounceDelay') as HTMLInputElement;
+      if (input) {
+        const delay = parseInt(input.value, 10);
+        if (!isNaN(delay) && delay >= 0 && delay <= 5000) {
+          this.updateSearchDebounceDelay(delay);
+          modal.remove();
+          // Show success message
+          this.showNotification(`Search debounce delay updated to ${delay}ms`);
+        } else {
+          input.focus();
+          input.style.borderColor = '#ef4444';
+          setTimeout(() => {
+            input.style.borderColor = '';
+          }, 2000);
+        }
+      }
+    });
+    
+    // Close on backdrop click
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        modal.remove();
+      }
+    });
+    
+    // Close on Escape key
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        modal.remove();
+        document.removeEventListener('keydown', handleEscape);
+      }
+    };
+    document.addEventListener('keydown', handleEscape);
+    
+    // Focus input
+    setTimeout(() => {
+      const input = modal.querySelector('#searchDebounceDelay') as HTMLInputElement;
+      input?.focus();
+      input?.select();
+    }, 100);
+  }
+
+  private showNotification(message: string) {
+    const notification = document.createElement('div');
+    notification.className = 'notification';
+    notification.textContent = message;
+    document.body.appendChild(notification);
+    
+    setTimeout(() => {
+      notification.classList.add('show');
+    }, 10);
+    
+    setTimeout(() => {
+      notification.classList.remove('show');
+      setTimeout(() => notification.remove(), 300);
+    }, 3000);
+  }
+
+  private setupMenuEventListeners() {
+    // File menu
+    window.electronAPI.on?.('menu:newWorkspace', () => {
+      this.handleSelectFolder();
+    });
+
+    window.electronAPI.on?.('menu:openWorkspace', () => {
+      this.handleSelectFolder();
+    });
+
+    window.electronAPI.on?.('menu:closeWorkspace', () => {
+      this.currentWorkspace = null;
+      this.currentFolder = null;
+      this.mediaFiles = [];
+      this.featuredFile = null;
+      this.render();
+      this.attachEventListeners();
+    });
+
+    window.electronAPI.on?.('menu:importFolder', () => {
+      this.handleSelectFolder();
+    });
+
+    // View menu
+    window.electronAPI.on?.('menu:setViewMode', (mode: 'grid' | 'table') => {
+      this.viewMode = mode;
+      this.render();
+      this.attachEventListeners();
+      if (this.activeTab === 'assets') {
+        this.setupVideoThumbnails();
+      }
+    });
+
+    window.electronAPI.on?.('menu:toggleSearch', () => {
+      const searchBar = document.getElementById('searchBar') as HTMLInputElement;
+      if (searchBar) {
+        searchBar.focus();
+        searchBar.select();
+      }
+    });
+
+    window.electronAPI.on?.('menu:toggleAISearch', () => {
+      this.useSemanticSearch = !this.useSemanticSearch;
+      if (this.searchQuery && this.searchQuery.length >= 2) {
+        this.performSearch();
+      } else {
+        this.searchResults = [];
+        this.debouncedRender();
+      }
+    });
+
+    // Preferences menu
+    window.electronAPI.on?.('menu:preferences', () => {
+      this.showPreferencesDialog();
+    });
+
+    // Assets menu
+    window.electronAPI.on?.('menu:processAll', () => {
+      this.handleProcessAll();
+    });
+
+    window.electronAPI.on?.('menu:stopProcessing', () => {
+      // Stop processing is handled by the processing queue
+      console.log('[Menu] Stop processing requested');
+    });
+
+    window.electronAPI.on?.('menu:refreshAssets', () => {
+      if (this.currentFolder) {
+        this.loadMediaFiles(this.currentFolder);
+        this.loadAssetTags();
+        this.render();
+        this.attachEventListeners();
+        this.setupVideoThumbnails();
+      }
+    });
+
+    // Help menu
+    window.electronAPI.on?.('menu:showShortcuts', () => {
+      alert(`Keyboard Shortcuts:
+
+File:
+  Ctrl/Cmd+N - New Workspace
+  Ctrl/Cmd+O - Open Workspace
+  Ctrl/Cmd+W - Close Workspace
+  Ctrl/Cmd+I - Import Folder
+
+View:
+  Ctrl/Cmd+1 - Grid View
+  Ctrl/Cmd+2 - Table View
+  Ctrl/Cmd+F - Focus Search
+  Ctrl/Cmd+Shift+F - Toggle AI Search
+  F5 - Refresh Assets
+
+Assets:
+  Ctrl/Cmd+P - Process All Assets
+  Ctrl/Cmd+Shift+P - Stop Processing`);
+    });
+
+    window.electronAPI.on?.('menu:reportIssue', () => {
+      console.log('[Menu] Report issue requested');
+      // Could open a GitHub issue or email
+    });
+  }
+
+  private setupVLMEventListeners() {
+    // Queue status updates
+    const cleanupQueue = window.electronAPI.vlm.onQueueUpdated((status) => {
+      this.queueStatus = status;
+      this.updateQueueStatusUI();
+    });
+    this.cleanupFunctions.push(cleanupQueue);
+
+    // Asset completed - update tags
+    const cleanupCompleted = window.electronAPI.vlm.onAssetCompleted((data) => {
+      console.log('[VLM] Asset completed:', data.path);
+      this.assetTags[data.path] = {
+        tags: data.tags,
+        caption: data.caption,
+        status: 'completed',
+      };
+      this.updateAssetTagsUI(data.path);
+      
+      // Update the file in mediaFiles
+      const file = this.mediaFiles.find(f => f.path === data.path);
+      if (file) {
+        file.tags = data.tags;
+        file.caption = data.caption;
+        file.processingStatus = 'completed';
+      }
+    });
+    this.cleanupFunctions.push(cleanupCompleted);
+
+    // Asset processing
+    const cleanupProcessing = window.electronAPI.vlm.onAssetProcessing((data) => {
+      console.log('[VLM] Asset processing:', data.path);
+      if (this.assetTags[data.path]) {
+        this.assetTags[data.path].status = 'processing';
+      } else {
+        this.assetTags[data.path] = { tags: [], caption: null, status: 'processing' };
+      }
+      this.updateAssetTagsUI(data.path);
+    });
+    this.cleanupFunctions.push(cleanupProcessing);
+
+    // Asset failed
+    const cleanupFailed = window.electronAPI.vlm.onAssetFailed((data) => {
+      console.log('[VLM] Asset failed:', data.path, data.error);
+      if (this.assetTags[data.path]) {
+        this.assetTags[data.path].status = 'failed';
+      }
+      this.updateAssetTagsUI(data.path);
+    });
+    this.cleanupFunctions.push(cleanupFailed);
+
+    // Models loading
+    const cleanupLoading = window.electronAPI.vlm.onModelsLoading((data) => {
+      console.log('[VLM] Loading model:', data.model);
+      this.modelsLoading = true;
+      this.loadingModel = data.model;
+      this.updateModelsStatusUI();
+    });
+    this.cleanupFunctions.push(cleanupLoading);
+
+    // Models ready
+    const cleanupReady = window.electronAPI.vlm.onModelsReady(() => {
+      console.log('[VLM] Models ready');
+      this.modelsReady = true;
+      this.modelsLoading = false;
+      this.loadingModel = '';
+      this.updateModelsStatusUI();
+    });
+    this.cleanupFunctions.push(cleanupReady);
+  }
+
+  private updateQueueStatusUI() {
+    const statusEl = document.getElementById('vlmQueueStatus');
+    if (statusEl) {
+      const { pending, processing, completed } = this.queueStatus;
+      if (pending > 0 || processing > 0) {
+        statusEl.innerHTML = `
+          <div class="queue-status active">
+            <span class="spinner"></span>
+            <span>Processing: ${processing} | Pending: ${pending} | Done: ${completed}</span>
+          </div>
+        `;
+      } else {
+        statusEl.innerHTML = completed > 0 
+          ? `<div class="queue-status done">AI Tagged: ${completed} assets</div>`
+          : '';
+      }
+    }
+  }
+
+  private updateModelsStatusUI() {
+    const statusEl = document.getElementById('vlmModelsStatus');
+    if (statusEl) {
+      if (this.modelsLoading) {
+        statusEl.innerHTML = `
+          <div class="models-status loading">
+            <span class="spinner"></span>
+            <span>Loading: ${this.loadingModel}</span>
+          </div>
+        `;
+      } else if (this.modelsReady) {
+        statusEl.innerHTML = `<div class="models-status ready">AI Ready</div>`;
+      } else {
+        statusEl.innerHTML = '';
+      }
+    }
+  }
+
+  private updateAssetTagsUI(assetPath: string) {
+    const mediaItem = document.querySelector(`.media-item[data-path="${CSS.escape(assetPath)}"]`);
+    if (mediaItem) {
+      const tagsContainer = mediaItem.querySelector('.media-tags');
+      const statusIndicator = mediaItem.querySelector('.processing-indicator');
+      const tagInfo = this.assetTags[assetPath];
+      
+      if (tagInfo) {
+        // Update status indicator
+        if (statusIndicator) {
+          if (tagInfo.status === 'processing') {
+            statusIndicator.innerHTML = '<span class="spinner-small"></span>';
+            statusIndicator.classList.add('visible');
+          } else {
+            statusIndicator.classList.remove('visible');
+          }
+        }
+
+        // Update tags
+        if (tagsContainer && tagInfo.tags.length > 0) {
+          tagsContainer.innerHTML = tagInfo.tags.slice(0, 3).map(tag => 
+            `<span class="tag">${tag}</span>`
+          ).join('');
+          if (tagInfo.tags.length > 3) {
+            tagsContainer.innerHTML += `<span class="tag-more">+${tagInfo.tags.length - 3}</span>`;
+          }
+        }
+      }
+    }
+
+  }
+
+  private render() {
+    const app = document.getElementById('app');
+    if (!app) return;
+
+    // Show home screen if no workspace is selected
+    if (!this.currentWorkspace) {
+      app.innerHTML = this.renderHomeScreen();
+      return;
+    }
+
+    // Show workspace content with tabs
+    const allMediaFiles = this.mediaFiles.filter(f => !f.isDirectory && window.electronAPI.isMedia(f.name));
+
+    app.innerHTML = `
+      <div class="assets-manager">
+        <!-- Top Navigation -->
+        <div class="top-nav">
+          <div class="nav-brand">
+            <span class="brand-icon">◆</span>
+            <span class="brand-text">Assets</span>
+          </div>
+          
+          ${this.activeTab === 'assets' ? `
+            <div class="search-wrapper">
+              <input 
+                type="text" 
+                id="searchBar" 
+                class="search-bar" 
+                placeholder="${this.useSemanticSearch ? 'Search with AI...' : 'Search assets...'}" 
+                value="${this.searchQuery}"
+              />
+            <button id="toggleSemanticSearch" class="search-mode ${this.useSemanticSearch ? 'active' : ''}" title="Toggle AI search">
+              ${this.useSemanticSearch ? '⚡' : '⌕'}
+            </button>
+            ${this.isSearchingWithAI ? '<span class="search-loading">⟳</span>' : ''}
+            </div>
+          ` : '<div class="search-wrapper"></div>'}
+
+          <div class="nav-actions">
+            ${this.activeTab === 'assets' ? `
+              <div class="view-toggle">
+                <button id="viewGridBtn" class="view-btn ${this.viewMode === 'grid' ? 'active' : ''}" title="Grid view">
+                  ⊞
+                </button>
+                <button id="viewTableBtn" class="view-btn ${this.viewMode === 'table' ? 'active' : ''}" title="Table view">
+                  ☰
+                </button>
+              </div>
+              <div id="vlmQueueStatus"></div>
+              <div id="vlmModelsStatus"></div>
+              <button id="processAllBtn" class="btn-action" ${this.queueStatus.processing > 0 ? 'disabled' : ''} title="Auto-tag all assets">
+                ${this.queueStatus.processing > 0 ? '⏱' : '⚡'}
+              </button>
+            ` : ''}
+            <button id="homeBtn" class="btn-action" title="Home">
+              ⌂
+            </button>
+          </div>
+        </div>
+
+        <!-- Tab Navigation -->
+        <div class="tab-nav">
+          <button class="tab-btn ${this.activeTab === 'assets' ? 'active' : ''}" data-tab="assets">
+            Asset Manager
+          </button>
+          <button class="tab-btn ${this.activeTab === 'editor' ? 'active' : ''}" data-tab="editor">
+            Video Editor
+          </button>
+        </div>
+
+        <!-- Info Bar -->
+        <div class="info-bar">
+          <span class="workspace-name-badge">${this.currentWorkspace.name}</span>
+          ${this.activeTab === 'assets' ? `
+            <span class="asset-count">${allMediaFiles.length} assets</span>
+            <span class="folder-path">${this.currentFolder}</span>
+          ` : ''}
+        </div>
+
+        <!-- Content -->
+        <div class="content">
+          ${this.activeTab === 'assets' 
+            ? (this.mediaFiles.length === 0 
+                ? '<div class="empty-state"><p>No media files found</p></div>'
+                : this.renderContent())
+            : this.renderVideoEditor()
+          }
+        </div>
+        
+        <!-- Modal -->
+        <div id="previewModal" class="modal">
+          <div class="modal-content">
+            <span class="close">&times;</span>
+            <div id="previewContent" class="preview-content"></div>
+            <div id="previewInfo" class="preview-info"></div>
+          </div>
+        </div>
+      </div>
+    `;
+
+    // Update status displays after render
+    this.updateQueueStatusUI();
+    this.updateModelsStatusUI();
+  }
+
+  private renderHomeScreen(): string {
+    return `
+      <div class="home-screen">
+        <div class="home-content">
+          <div class="home-header">
+            <div class="home-logo">
+              <span class="logo-icon">◆</span>
+              <span class="logo-text">Assets Manager</span>
+            </div>
+          </div>
+          
+          <div class="home-actions">
+            <button id="openWorkspaceBtn" class="home-action-card">
+              <span class="action-icon">📂</span>
+              <span class="action-title">Open Workspace</span>
+            </button>
+            
+            <button id="createWorkspaceBtn" class="home-action-card">
+              <span class="action-icon">+</span>
+              <span class="action-title">Create New Workspace</span>
+            </button>
+          </div>
+          
+          ${this.workspaces.length > 0 ? `
+            <div class="home-section">
+              <div class="section-header">
+                <h2>Recent Workspaces</h2>
+                ${this.workspaces.length > 5 ? `<a href="#" class="view-all-link">View all (${this.workspaces.length})</a>` : ''}
+              </div>
+              
+              <div class="workspace-list">
+                ${this.workspaces.slice(0, 5).map(workspace => `
+                  <div class="workspace-item" data-workspace-id="${workspace.id}">
+                    <span class="workspace-name">${workspace.name}</span>
+                    <span class="workspace-path">${workspace.folder_path}</span>
+                  </div>
+                `).join('')}
+              </div>
+            </div>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  }
+
+  private renderVideoEditor(): string {
+    return `
+      <div class="video-editor-placeholder">
+        <div class="placeholder-content">
+          <div class="placeholder-icon">◐</div>
+          <h2>Video Editor</h2>
+          <p>Video editing features coming soon</p>
+          <p class="placeholder-hint">This section will allow you to edit and compose videos from your assets</p>
+        </div>
+      </div>
+    `;
+  }
+
+  private renderContent(): string {
+    const filteredFiles = this.getFilteredFiles();
+    
+    if (filteredFiles.length === 0) {
+      return '<div class="empty-state"><p>No media files found</p></div>';
+    }
+
+    // Reset page if search changed
+    if (this.searchQuery) {
+      this.currentPage = 0;
+    }
+
+    if (this.viewMode === 'table') {
+      return this.renderTableView(filteredFiles);
+    }
+
+    // Grid view with pagination for performance
+    const totalPages = Math.ceil(filteredFiles.length / this.itemsPerPage);
+    const startIndex = this.currentPage * this.itemsPerPage;
+    const endIndex = Math.min(startIndex + this.itemsPerPage, filteredFiles.length);
+    const paginatedFiles = filteredFiles.slice(startIndex, endIndex);
+
+    return `
+      <div class="content-area">
+        <div id="mediaGrid" class="media-grid">
+          ${this.renderMediaGrid(paginatedFiles)}
+        </div>
+        ${totalPages > 1 ? this.renderPagination(totalPages) : ''}
+      </div>
+    `;
+  }
+
+  private renderPagination(totalPages: number): string {
+    const prevDisabled = this.currentPage === 0 ? 'disabled' : '';
+    const nextDisabled = this.currentPage >= totalPages - 1 ? 'disabled' : '';
+    
+    return `
+      <div class="pagination">
+        <button class="pagination-btn" id="prevPage" ${prevDisabled}>
+          ← Previous
+        </button>
+        <span class="pagination-info">
+          Page ${this.currentPage + 1} of ${totalPages} (${this.getFilteredFiles().length} total)
+        </span>
+        <button class="pagination-btn" id="nextPage" ${nextDisabled}>
+          Next →
+        </button>
+      </div>
+    `;
+  }
+
+  private renderMediaGrid(files: MediaFile[]): string {
+    return files
+      .map((file, index) => {
+        const isImage = window.electronAPI.isImage(file.name);
+        const isVideo = window.electronAPI.isVideo(file.name);
+        const fileUrl = window.electronAPI.getFileUrl(file.path);
+        const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+        
+        const tagInfo = this.assetTags[file.path];
+        const tags = tagInfo?.tags || file.tags || [];
+        const status = tagInfo?.status || file.processingStatus;
+        
+        // Use lazy loading for videos - only load when visible
+        return `
+          <div class="media-item" data-path="${file.path}" data-lazy-load="true">
+            <div class="media-preview">
+              ${isImage 
+                ? `<img src="${fileUrl}" alt="${file.name}" loading="lazy" />`
+                : isVideo
+                ? `<video data-src="${fileUrl}" muted preload="none" data-timestamp="${index * 10}" loading="lazy"></video>
+                   <div class="play-overlay">▷</div>
+                   <div class="timestamp" data-duration>--:--</div>`
+                : ''
+              }
+              <div class="processing-indicator ${status === 'processing' ? 'visible' : ''}">
+                ${status === 'processing' ? '<span class="spinner-small"></span>' : ''}
+              </div>
+              ${status === 'completed' ? '<div class="ai-indicator" title="AI Tagged">⚡</div>' : ''}
+            </div>
+            <div class="media-info">
+              <div class="media-name" title="${file.name}">${this.getDisplayName(file.name)}</div>
+              <div class="media-tags">
+                ${tags.slice(0, 3).map(tag => `<span class="tag">${tag}</span>`).join('')}
+                ${tags.length > 3 ? `<span class="tag-more">+${tags.length - 3}</span>` : ''}
+              </div>
+              <div class="media-meta">
+                <span>${sizeMB} MB</span>
+              </div>
+            </div>
+          </div>
+        `;
+      })
+      .join('');
+  }
+
+  private renderTableView(files: MediaFile[]): string {
+    return `
+      <div class="table-view-container">
+        <table class="assets-table">
+          <thead>
+            <tr>
+              <th class="col-thumbnail">Thumbnail</th>
+              <th class="col-filename">Filename</th>
+              <th class="col-description">Description</th>
+              <th class="col-actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${files.map((file, index) => {
+              const isImage = window.electronAPI.isImage(file.name);
+              const isVideo = window.electronAPI.isVideo(file.name);
+              const fileUrl = window.electronAPI.getFileUrl(file.path);
+              const tagInfo = this.assetTags[file.path];
+              const tags = tagInfo?.tags || file.tags || [];
+              const caption = tagInfo?.caption || file.caption || '';
+              const status = tagInfo?.status || file.processingStatus;
+              const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+              
+              // Combine caption and tags into description
+              const description = caption || this.generateDescription(file);
+              const tagsText = tags.length > 0 ? tags.join(', ') : '';
+              const fullDescription = tagsText ? `${description} [Tags: ${tagsText}]` : description;
+              
+              return `
+                <tr class="table-row ${this.featuredFile?.path === file.path ? 'selected' : ''}" data-path="${file.path}">
+                  <td class="col-thumbnail">
+                    <div class="table-thumbnail">
+                      ${isImage 
+                        ? `<img src="${fileUrl}" alt="${file.name}" loading="lazy" />`
+                        : isVideo
+                        ? `<video src="${fileUrl}" muted preload="metadata" data-timestamp="${index * 10}"></video>
+                           <div class="play-overlay-small">▷</div>`
+                        : ''
+                      }
+                      ${status === 'processing' ? '<div class="table-processing"><span class="spinner-small"></span></div>' : ''}
+                      ${status === 'completed' ? '<div class="table-ai-badge">⚡</div>' : ''}
+                    </div>
+                  </td>
+                  <td class="col-filename">
+                    <div class="filename-cell">
+                      <div class="filename-main">${this.getDisplayName(file.name)}</div>
+                      <div class="filename-meta">${sizeMB} MB</div>
+                    </div>
+                  </td>
+                  <td class="col-description">
+                    <div class="description-cell">
+                      ${fullDescription}
+                    </div>
+                  </td>
+                  <td class="col-actions">
+                    <button class="table-action-btn" data-action="preview" data-path="${file.path}" title="Preview">👁</button>
+                    <button class="table-action-btn" data-action="retag" data-path="${file.path}" title="Re-tag">↻</button>
+                  </td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+    `;
+  }
+
+  private getFilteredFiles(): MediaFile[] {
+    let files = this.mediaFiles.filter((file) => 
+      !file.isDirectory && window.electronAPI.isMedia(file.name)
+    );
+
+    // If we have search results from database, use them
+    if (this.searchQuery && this.searchQuery.length >= 2 && this.searchResults.length > 0) {
+      const resultPaths = new Set(this.searchResults.map(r => r.path));
+      files = files.filter(file => resultPaths.has(file.path));
+      // Sort by search score (if available)
+      files.sort((a, b) => {
+        const aResult = this.searchResults.find(r => r.path === a.path);
+        const bResult = this.searchResults.find(r => r.path === b.path);
+        const aScore = aResult?.score || 0;
+        const bScore = bResult?.score || 0;
+        return bScore - aScore;
+      });
+    } else if (this.searchQuery && this.searchQuery.length >= 2 && !this.isSearchingWithAI && this.searchResults.length === 0) {
+      // Fallback to filename search - only after search has completed with no database results
+      // Don't do filename filtering while waiting (isSearchingWithAI is true)
+      const query = this.searchQuery.toLowerCase();
+      files = files.filter(file => 
+        file.name.toLowerCase().includes(query)
+      );
+    }
+    // If isSearchingWithAI is true, show all files until search completes (no filtering during delay)
+
+    return files;
+  }
+
+  private getDisplayName(filename: string): string {
+    // Remove extension and clean up
+    const name = filename.replace(/\.[^/.]+$/, '');
+    // Replace underscores and dashes with spaces
+    return name.replace(/[_-]/g, ' ').trim() || filename;
+  }
+
+  private generateDescription(file: MediaFile): string {
+    const name = this.getDisplayName(file.name);
+    // Generate a simple description based on filename
+    return `${name} - Media file captured on ${new Date(file.modified).toLocaleDateString()}.`;
+  }
+
+  private formatDuration(seconds: number): string {
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      return '--:--';
+    }
+    const totalSeconds = Math.floor(seconds);
+    const minutes = Math.floor(totalSeconds / 60);
+    const secs = totalSeconds % 60;
+    return `${minutes}:${String(secs).padStart(2, '0')}`;
+  }
+
+  private attachEventListeners() {
+    // Home screen event listeners
+    if (!this.currentWorkspace) {
+      // Create workspace button
+      const createWorkspaceBtn = document.getElementById('createWorkspaceBtn');
+      createWorkspaceBtn?.addEventListener('click', () => {
+        this.handleSelectFolder();
+      });
+
+      // Open workspace button
+      const openWorkspaceBtn = document.getElementById('openWorkspaceBtn');
+      openWorkspaceBtn?.addEventListener('click', () => {
+        this.handleSelectFolder();
+      });
+
+      // Workspace item clicks
+      document.querySelectorAll('.workspace-item').forEach(item => {
+        const workspaceId = parseInt(item.getAttribute('data-workspace-id') || '0');
+        const workspace = this.workspaces.find(w => w.id === workspaceId);
+        
+        if (workspace) {
+          item.addEventListener('click', async () => {
+            await this.openWorkspace(workspace);
+          });
+        }
+      });
+      
+      return; // Don't attach other listeners when showing home screen
+    }
+
+    // Tab navigation
+    document.querySelectorAll('.tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const tab = btn.getAttribute('data-tab');
+        if (tab === 'assets' || tab === 'editor') {
+          this.activeTab = tab;
+          this.render();
+          this.attachEventListeners();
+          if (tab === 'assets') {
+            this.setupVideoThumbnails();
+          }
+        }
+      });
+    });
+
+    // Home button
+    const homeBtn = document.getElementById('homeBtn');
+    homeBtn?.addEventListener('click', () => {
+      this.currentWorkspace = null;
+      this.currentFolder = null;
+      this.mediaFiles = [];
+      this.featuredFile = null;
+      this.render();
+      this.attachEventListeners();
+    });
+
+    // Select folder button (for adding assets to current workspace)
+    const selectFolderBtn = document.getElementById('selectFolderBtn');
+    selectFolderBtn?.addEventListener('click', () => this.handleSelectFolder());
+
+    // Search bar with debounce - optimized for performance
+    const searchBar = document.getElementById('searchBar') as HTMLInputElement;
+    if (searchBar) {
+      // Create handler once if it doesn't exist
+      if (!this.searchInputHandler) {
+        this.searchInputHandler = (e: Event) => {
+          const newQuery = (e.target as HTMLInputElement).value;
+          
+          // Update search query immediately (non-blocking, no render)
+          this.searchQuery = newQuery;
+          
+          // Clear previous timeout
+          if (this.searchTimeout) {
+            clearTimeout(this.searchTimeout);
+            this.searchTimeout = null;
+          }
+          
+          // Use requestAnimationFrame to ensure input is not blocked
+          requestAnimationFrame(() => {
+            if (newQuery.length >= 2 && newQuery !== this.lastSearchQuery) {
+              // Clear old results and show loading state
+              this.searchResults = [];
+              
+              // Debounce search (both FTS and semantic) - configurable delay
+              // Search will start AFTER the delay, not immediately
+              this.isSearchingWithAI = true;
+              this.updateSearchLoadingUI(true);
+              
+              // Use current debounce delay value
+              const delay = this.searchDebounceDelay;
+              this.searchTimeout = setTimeout(() => {
+                // Only start search after delay has passed
+                this.lastSearchQuery = newQuery;
+                this.performSearch();
+              }, delay);
+            } else if (newQuery.length < 2) {
+              // Clear search immediately when query is too short
+              if (this.searchTimeout) {
+                clearTimeout(this.searchTimeout);
+                this.searchTimeout = null;
+              }
+              this.isSearchingWithAI = false;
+              this.searchResults = [];
+              this.lastSearchQuery = '';
+              this.updateSearchLoadingUI(false);
+              // Render to show all files when search is cleared
+              // Use debounced render to avoid blocking
+              this.debouncedRender();
+            }
+          });
+        };
+      }
+      
+      // Always reattach to the new element (after render creates new DOM)
+      // Remove any existing listener first to avoid duplicates (if handler exists)
+      if (this.searchInputHandler) {
+        searchBar.removeEventListener('input', this.searchInputHandler as EventListener);
+      }
+      // Add listener with passive flag
+      searchBar.addEventListener('input', this.searchInputHandler, { passive: true });
+      
+      // Don't update value if user is actively typing - let the template handle it
+      // This prevents interference with user input during typing
+    }
+
+    // Toggle semantic search
+    const toggleSemanticBtn = document.getElementById('toggleSemanticSearch');
+    toggleSemanticBtn?.addEventListener('click', () => {
+      this.useSemanticSearch = !this.useSemanticSearch;
+      // Re-run search with new mode if there's a query
+      if (this.searchQuery && this.searchQuery.length >= 2) {
+        this.performSearch();
+      } else {
+        this.searchResults = [];
+        this.debouncedRender();
+      }
+    });
+
+    // View toggle buttons
+    const viewGridBtn = document.getElementById('viewGridBtn');
+    viewGridBtn?.addEventListener('click', () => {
+      this.viewMode = 'grid';
+      this.currentPage = 0; // Reset pagination
+      this.render();
+      this.attachEventListeners();
+      this.setupVideoThumbnails();
+    });
+
+    const viewTableBtn = document.getElementById('viewTableBtn');
+    viewTableBtn?.addEventListener('click', () => {
+      this.viewMode = 'table';
+      this.currentPage = 0; // Reset pagination
+      this.render();
+      this.attachEventListeners();
+      this.setupVideoThumbnails();
+    });
+
+    // Process all button
+    const processAllBtn = document.getElementById('processAllBtn');
+    processAllBtn?.addEventListener('click', () => this.handleProcessAll());
+
+    // Pagination buttons
+    const prevPageBtn = document.getElementById('prevPage');
+    prevPageBtn?.addEventListener('click', () => {
+      if (this.currentPage > 0) {
+        this.currentPage--;
+        this.render();
+        this.attachEventListeners();
+        this.setupVideoThumbnails();
+        // Scroll to top of grid
+        const mediaGrid = document.getElementById('mediaGrid');
+        if (mediaGrid) {
+          mediaGrid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    });
+
+    const nextPageBtn = document.getElementById('nextPage');
+    nextPageBtn?.addEventListener('click', () => {
+      const filteredFiles = this.getFilteredFiles();
+      const totalPages = Math.ceil(filteredFiles.length / this.itemsPerPage);
+      if (this.currentPage < totalPages - 1) {
+        this.currentPage++;
+        this.render();
+        this.attachEventListeners();
+        this.setupVideoThumbnails();
+        // Scroll to top of grid
+        const mediaGrid = document.getElementById('mediaGrid');
+        if (mediaGrid) {
+          mediaGrid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    });
+
+    // Media item clicks
+    document.addEventListener('click', (e) => {
+      const mediaItem = (e.target as HTMLElement).closest('.media-item');
+      if (mediaItem) {
+        const filePath = mediaItem.getAttribute('data-path');
+        if (filePath) {
+          const file = this.mediaFiles.find((f) => f.path === filePath);
+          if (file) {
+            this.featuredFile = file;
+            this.showPreview(file);
+          }
+        }
+      }
+
+      // Table row clicks
+      const tableRow = (e.target as HTMLElement).closest('.table-row');
+      if (tableRow && !(e.target as HTMLElement).closest('.table-action-btn')) {
+        const filePath = tableRow.getAttribute('data-path');
+        if (filePath) {
+          const file = this.mediaFiles.find((f) => f.path === filePath);
+          if (file) {
+            this.featuredFile = file;
+            this.showPreview(file);
+          }
+        }
+      }
+
+      // Table action buttons
+      const actionBtn = (e.target as HTMLElement).closest('.table-action-btn');
+      if (actionBtn) {
+        e.stopPropagation();
+        const action = actionBtn.getAttribute('data-action');
+        const filePath = actionBtn.getAttribute('data-path');
+        if (filePath) {
+          const file = this.mediaFiles.find((f) => f.path === filePath);
+          if (file) {
+            if (action === 'preview') {
+              this.featuredFile = file;
+              this.showPreview(file);
+            } else if (action === 'retag') {
+              this.handleRegenerateTags(filePath);
+            }
+          }
+        }
+      }
+    });
+
+    // Close modal
+    const modal = document.getElementById('previewModal');
+    const closeBtn = modal?.querySelector('.close');
+    closeBtn?.addEventListener('click', () => {
+      modal?.classList.remove('active');
+    });
+
+    modal?.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        modal.classList.remove('active');
+      }
+    });
+
+    // Setup video thumbnails after render
+    setTimeout(() => this.setupVideoThumbnails(), 100);
+  }
+
+  private async performSearch() {
+    if (!this.searchQuery || this.searchQuery.length < 2) {
+      this.searchResults = [];
+      this.isSearchingWithAI = false;
+      this.debouncedRender();
+      return;
+    }
+
+    try {
+      console.log('[Search] Performing search for:', this.searchQuery, 'semantic:', this.useSemanticSearch);
+      this.searchResults = await window.electronAPI.vlm.search(this.searchQuery, this.useSemanticSearch);
+      console.log('[Search] Results:', this.searchResults.length);
+    } catch (error) {
+      console.error('[Search] Error:', error);
+      this.searchResults = [];
+    }
+    
+    this.isSearchingWithAI = false;
+    this.debouncedRender();
+  }
+
+  private renderTimeout: ReturnType<typeof setTimeout> | null = null;
+  private debouncedRender() {
+    if (this.renderTimeout) {
+      clearTimeout(this.renderTimeout);
+    }
+    // Use requestAnimationFrame for smoother rendering
+    this.renderTimeout = setTimeout(() => {
+      requestAnimationFrame(() => {
+        this.render();
+        this.attachEventListeners();
+        if (this.activeTab === 'assets') {
+          this.setupVideoThumbnails();
+        }
+      });
+    }, 100); // Increased debounce for render
+  }
+
+  private updateSearchLoadingUI(isLoading: boolean) {
+    const searchWrapper = document.querySelector('.search-wrapper');
+    if (!searchWrapper) return;
+    
+    let loadingIndicator = searchWrapper.querySelector('.search-loading');
+    if (isLoading && !loadingIndicator) {
+      loadingIndicator = document.createElement('span');
+      loadingIndicator.className = 'search-loading';
+      loadingIndicator.textContent = '⟳';
+      searchWrapper.appendChild(loadingIndicator);
+    } else if (!isLoading && loadingIndicator) {
+      loadingIndicator.remove();
+    }
+  }
+
+  private async handleProcessAll() {
+    if (!this.currentFolder) return;
+
+    try {
+      console.log('[VLM] Queueing folder for processing:', this.currentFolder);
+      const result = await window.electronAPI.vlm.queueFolder(this.currentFolder);
+      
+      if (result.success) {
+        console.log('[VLM] Queued', result.queued, 'assets');
+      } else {
+        console.error('[VLM] Failed to queue folder:', result.error);
+        alert('Failed to start processing: ' + result.error);
+      }
+    } catch (error) {
+      console.error('[VLM] Error queuing folder:', error);
+      alert('Error starting processing');
+    }
+  }
+
+  private async handleRegenerateTags(assetPath: string) {
+    try {
+      console.log('[VLM] Regenerating tags for:', assetPath);
+      const result = await window.electronAPI.vlm.queueAsset(assetPath, true);
+      
+      if (!result.success) {
+        console.error('[VLM] Failed to queue asset:', result.error);
+      }
+    } catch (error) {
+      console.error('[VLM] Error queuing asset:', error);
+    }
+  }
+
+  private setupVideoThumbnails() {
+    // Clean up previous observer
+    if (this.intersectionObserver) {
+      this.intersectionObserver.disconnect();
+    }
+
+    // Create Intersection Observer for lazy loading videos
+    this.intersectionObserver = new IntersectionObserver((entries) => {
+      entries.forEach(entry => {
+        if (entry.isIntersecting) {
+          const mediaItem = entry.target as HTMLElement;
+          const video = mediaItem.querySelector('video[data-src]') as HTMLVideoElement;
+          
+          if (video && video.dataset.src) {
+            // Load video source when visible
+            video.src = video.dataset.src;
+            video.preload = 'metadata';
+            video.removeAttribute('data-src');
+            
+            const timestamp = parseInt(video.getAttribute('data-timestamp') || '0');
+            const durationElement = video.parentElement?.querySelector('[data-duration]');
+            
+            video.addEventListener('loadedmetadata', () => {
+              if (durationElement) {
+                durationElement.textContent = this.formatDuration(video.duration);
+              }
+              if (video.duration > timestamp) {
+                video.currentTime = Math.min(timestamp, video.duration * 0.1);
+              }
+            }, { once: true });
+
+            // Try to seek immediately if metadata is already loaded
+            if (video.readyState >= 1) {
+              if (durationElement) {
+                durationElement.textContent = this.formatDuration(video.duration);
+              }
+              if (video.duration > timestamp) {
+                video.currentTime = Math.min(timestamp, video.duration * 0.1);
+              }
+            }
+            
+            // Stop observing once loaded
+            this.intersectionObserver?.unobserve(mediaItem);
+          }
+        }
+      });
+    }, {
+      rootMargin: '100px' // Start loading 100px before entering viewport
+    });
+
+    // Observe all media items with lazy-load attribute
+    document.querySelectorAll('.media-item[data-lazy-load="true"]').forEach(item => {
+      this.intersectionObserver?.observe(item);
+    });
+
+    // Handle videos that are already loaded (no data-src)
+    document.querySelectorAll('.media-preview video:not([data-src])').forEach((video) => {
+      const videoElement = video as HTMLVideoElement;
+      const timestamp = parseInt(videoElement.getAttribute('data-timestamp') || '0');
+      const durationElement = videoElement.parentElement?.querySelector('[data-duration]');
+      
+      if (videoElement.readyState >= 1) {
+        if (durationElement) {
+          durationElement.textContent = this.formatDuration(videoElement.duration);
+        }
+        if (videoElement.duration > timestamp) {
+          videoElement.currentTime = Math.min(timestamp, videoElement.duration * 0.1);
+        }
+      } else {
+        videoElement.addEventListener('loadedmetadata', () => {
+          if (durationElement) {
+            durationElement.textContent = this.formatDuration(videoElement.duration);
+          }
+          if (videoElement.duration > timestamp) {
+            videoElement.currentTime = Math.min(timestamp, videoElement.duration * 0.1);
+          }
+        }, { once: true });
+      }
+    });
+
+    // Set video thumbnails for table view (already loaded)
+    document.querySelectorAll('.table-thumbnail video').forEach((video) => {
+      const videoElement = video as HTMLVideoElement;
+      const timestamp = parseInt(videoElement.getAttribute('data-timestamp') || '0');
+      
+      if (videoElement.readyState >= 1 && videoElement.duration > timestamp) {
+        videoElement.currentTime = Math.min(timestamp, videoElement.duration * 0.1);
+      } else {
+        videoElement.addEventListener('loadedmetadata', () => {
+          if (videoElement.duration > timestamp) {
+            videoElement.currentTime = Math.min(timestamp, videoElement.duration * 0.1);
+          }
+        }, { once: true });
+      }
+    });
+  }
+
+  private async loadWorkspaces() {
+    try {
+      this.workspaces = await window.electronAPI.workspace.getAll();
+    } catch (error) {
+      console.error('Error loading workspaces:', error);
+      this.workspaces = [];
+    }
+  }
+
+  private async openWorkspace(workspace: Workspace) {
+    try {
+      this.currentFolder = workspace.folder_path;
+      this.currentWorkspace = workspace;
+      this.activeTab = 'assets'; // Default to assets tab
+      this.featuredFile = null;
+      
+      await this.loadMediaFiles(workspace.folder_path);
+      await this.loadAssetTags();
+      this.render();
+      this.attachEventListeners();
+      this.setupVideoThumbnails();
+    } catch (error) {
+      console.error('Error opening workspace:', error);
+      alert('Failed to open workspace. Please try again.');
+    }
+  }
+
+  private async handleSelectFolder() {
+    try {
+      const folderPath = await window.electronAPI.selectFolder();
+      if (folderPath) {
+        // Create or update workspace
+        const workspace = await window.electronAPI.workspace.upsert(folderPath);
+        
+        this.currentFolder = folderPath;
+        this.currentWorkspace = workspace;
+        this.activeTab = 'assets'; // Default to assets tab
+        this.featuredFile = null;
+        
+        await this.loadMediaFiles(folderPath);
+        await this.loadAssetTags();
+        await this.loadWorkspaces(); // Refresh workspace list
+        this.render();
+        this.attachEventListeners();
+        this.setupVideoThumbnails();
+      }
+    } catch (error) {
+      console.error('Error selecting folder:', error);
+      alert('Failed to select folder. Please try again.');
+    }
+  }
+
+  private async loadMediaFiles(folderPath: string) {
+    try {
+      const files = await window.electronAPI.readDirectory(folderPath);
+      this.mediaFiles = files.filter((file) => 
+        !file.isDirectory && window.electronAPI.isMedia(file.name)
+      );
+    } catch (error) {
+      console.error('Error loading media files:', error);
+      this.mediaFiles = [];
+    }
+  }
+
+  private async loadAssetTags() {
+    if (this.mediaFiles.length === 0) return;
+
+    try {
+      const paths = this.mediaFiles.map(f => f.path);
+      const tagsData = await window.electronAPI.vlm.getAssetsTags(paths);
+      
+      this.assetTags = tagsData;
+      
+      // Update mediaFiles with tag data
+      for (const file of this.mediaFiles) {
+        const tagInfo = tagsData[file.path];
+        if (tagInfo) {
+          file.tags = tagInfo.tags;
+          file.caption = tagInfo.caption;
+          file.processingStatus = tagInfo.status;
+        }
+      }
+      
+      console.log('[VLM] Loaded tags for', Object.keys(tagsData).length, 'assets');
+    } catch (error) {
+      console.error('Error loading asset tags:', error);
+    }
+  }
+
+  private async showPreview(file: MediaFile) {
+    const modal = document.getElementById('previewModal');
+    const previewContent = document.getElementById('previewContent');
+    const previewInfo = document.getElementById('previewInfo');
+
+    if (!modal || !previewContent || !previewInfo) return;
+
+    const fileUrl = window.electronAPI.getFileUrl(file.path);
+    const isImage = window.electronAPI.isImage(file.name);
+    const isVideo = window.electronAPI.isVideo(file.name);
+    const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+
+    if (isImage) {
+      previewContent.innerHTML = `<img src="${fileUrl}" alt="${file.name}" />`;
+    } else if (isVideo) {
+      previewContent.innerHTML = `
+        <video controls autoplay>
+          <source src="${fileUrl}" type="video/${file.name.split('.').pop()}">
+          Your browser does not support the video tag.
+        </video>
+      `;
+    }
+
+    // Get tag info
+    const tagInfo = this.assetTags[file.path] || { tags: [], caption: null, status: null };
+    const tags = tagInfo.tags || file.tags || [];
+    const caption = tagInfo.caption || file.caption;
+
+    // Get transcript for videos
+    let transcript = '';
+    if (isVideo) {
+      try {
+        const transcriptData = await window.electronAPI.vlm.getTranscript(file.path);
+        transcript = transcriptData.fullText;
+      } catch (e) {
+        console.error('Error loading transcript:', e);
+      }
+    }
+
+    previewInfo.innerHTML = `
+      <div class="preview-header">
+        <h3>${file.name}</h3>
+        <button id="modalRegenerateBtn" class="btn btn-small" data-path="${file.path}">↻ Re-tag</button>
+      </div>
+      
+      ${caption ? `
+        <div class="info-section">
+          <span class="info-label">AI Caption:</span>
+          <p class="ai-caption">${caption}</p>
+        </div>
+      ` : ''}
+      
+      ${tags.length > 0 ? `
+        <div class="info-section">
+          <span class="info-label">Tags:</span>
+          <div class="preview-tags">
+            ${tags.map(tag => `<span class="tag">${tag}</span>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+      
+      ${transcript ? `
+        <div class="info-section">
+          <span class="info-label">Transcript:</span>
+          <p class="ai-transcript">${transcript}</p>
+        </div>
+      ` : ''}
+      
+      <div class="info-row">
+        <span class="info-label">Size:</span>
+        <span>${sizeMB} MB</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Modified:</span>
+        <span>${new Date(file.modified).toLocaleString()}</span>
+      </div>
+      <div class="info-row">
+        <span class="info-label">Path:</span>
+        <span class="info-path">${file.path}</span>
+      </div>
+    `;
+
+    // Attach regenerate button listener in modal
+    const modalRegenerateBtn = document.getElementById('modalRegenerateBtn');
+    modalRegenerateBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const path = modalRegenerateBtn.getAttribute('data-path');
+      if (path) {
+        this.handleRegenerateTags(path);
+      }
+    });
+
+    modal.classList.add('active');
+  }
+}
+
+// Initialize the assets manager when DOM is ready
+function initApp() {
+  console.log('initApp called, document.readyState:', document.readyState);
+  console.log('electronAPI available:', !!window.electronAPI);
+  
+  const app = document.getElementById('app');
+  console.log('app element found:', !!app);
+  
+  // Check if electronAPI is available
+  if (!window.electronAPI) {
+    console.error('Electron API is not available. Make sure the preload script is loaded.');
+    if (app) {
+      app.innerHTML = `
+        <div style="padding: 2rem; text-align: center; color: #e0e0e0; background: #1a1a1a;">
+          <h1>⚠️ Error</h1>
+          <p>Electron API is not available. Please restart the application.</p>
+          <p style="color: #666; font-size: 0.9rem;">Check DevTools console for more details.</p>
+        </div>
+      `;
+    }
+    return;
+  }
+
+  try {
+    new AssetsManager();
+    console.log('AssetsManager initialized successfully');
+  } catch (error) {
+    console.error('Error initializing AssetsManager:', error);
+    if (app) {
+      app.innerHTML = `
+        <div style="padding: 2rem; text-align: center; color: #e0e0e0; background: #1a1a1a;">
+          <h1>⚠️ Initialization Error</h1>
+          <p>${error}</p>
+        </div>
+      `;
+    }
+  }
+}
+
+console.log('Setting up initialization, readyState:', document.readyState);
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', initApp);
+} else {
+  initApp();
+}

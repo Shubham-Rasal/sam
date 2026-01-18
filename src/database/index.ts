@@ -1,0 +1,763 @@
+import Database from 'better-sqlite3';
+import path from 'node:path';
+import { app } from 'electron';
+import { 
+  CREATE_TABLES_SQL, 
+  SCHEMA_VERSION,
+  type Asset, 
+  type Tag, 
+  type Caption, 
+  type Transcript, 
+  type Embedding,
+  type SearchResult,
+  type Workspace
+} from './schema';
+
+// Re-export types
+export type { Asset, Tag, Caption, Transcript, Embedding, SearchResult, Workspace };
+
+let db: Database.Database | null = null;
+
+/**
+ * Get the database file path in the user data directory
+ */
+function getDatabasePath(): string {
+  const userDataPath = app.getPath('userData');
+  return path.join(userDataPath, 'assets.db');
+}
+
+/**
+ * Initialize the database connection and create tables
+ */
+export function initDatabase(): Database.Database {
+  if (db) return db;
+
+  const dbPath = getDatabasePath();
+  console.log('[Database] Initializing database at:', dbPath);
+
+  db = new Database(dbPath);
+  
+  // Enable WAL mode for better concurrent access
+  db.pragma('journal_mode = WAL');
+  db.pragma('foreign_keys = ON');
+
+  // Create tables
+  db.exec(CREATE_TABLES_SQL);
+
+  // Check and update schema version
+  const versionRow = db.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1').get() as { version: number } | undefined;
+  
+  if (!versionRow) {
+    db.prepare('INSERT INTO schema_version (version) VALUES (?)').run(SCHEMA_VERSION);
+    console.log('[Database] Schema version set to:', SCHEMA_VERSION);
+  } else if (versionRow.version < SCHEMA_VERSION) {
+    console.log('[Database] Running migrations from', versionRow.version, 'to', SCHEMA_VERSION);
+    
+    // Migration from v1 to v2: Recreate FTS table (was contentless, now regular)
+    if (versionRow.version < 2) {
+      try {
+        db.exec('DROP TABLE IF EXISTS assets_fts');
+        db.exec(`
+          CREATE VIRTUAL TABLE IF NOT EXISTS assets_fts USING fts5(
+            path, tags, captions, transcripts, tokenize='porter'
+          )
+        `);
+        console.log('[Database] Migrated FTS table to v2');
+      } catch (error) {
+        console.error('[Database] FTS migration failed:', error);
+      }
+    }
+    
+    // Migration from v2 to v3: Add workspaces support
+    if (versionRow.version < 3) {
+      try {
+        // Create workspaces table
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS workspaces (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            folder_path TEXT UNIQUE NOT NULL,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            last_accessed DATETIME DEFAULT CURRENT_TIMESTAMP,
+            asset_count INTEGER DEFAULT 0
+          )
+        `);
+        
+        // Check if workspace_id column already exists
+        const tableInfo = db.prepare("PRAGMA table_info(assets)").all() as Array<{ name: string }>;
+        const hasWorkspaceId = tableInfo.some(col => col.name === 'workspace_id');
+        
+        if (!hasWorkspaceId) {
+          // Add workspace_id column to assets (nullable for backward compatibility)
+          db.exec('ALTER TABLE assets ADD COLUMN workspace_id INTEGER');
+          console.log('[Database] Added workspace_id column to assets');
+        } else {
+          console.log('[Database] workspace_id column already exists');
+        }
+        
+        db.exec('CREATE INDEX IF NOT EXISTS idx_assets_workspace ON assets(workspace_id)');
+        db.exec('CREATE INDEX IF NOT EXISTS idx_workspaces_path ON workspaces(folder_path)');
+        
+        // Update schema version only if migration succeeds
+        db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
+        console.log('[Database] Migrated to workspaces (v3)');
+      } catch (error) {
+        console.error('[Database] Workspaces migration failed:', error);
+        throw error; // Re-throw to prevent schema version update
+      }
+    }
+    
+    // Only insert schema version if it doesn't exist (for fresh installs)
+    if (!versionRow) {
+      db.prepare('INSERT INTO schema_version (version) VALUES (?)').run(SCHEMA_VERSION);
+    }
+  }
+
+  // Verify schema integrity
+  verifySchemaIntegrity(db);
+  
+  console.log('[Database] Database initialized successfully');
+  return db;
+}
+
+/**
+ * Verify schema integrity and fix if needed
+ * Always ensures workspace_id column and workspaces table exist
+ */
+function verifySchemaIntegrity(database: Database.Database): void {
+  try {
+    // Check if workspace_id column exists
+    const tableInfo = database.prepare("PRAGMA table_info(assets)").all() as Array<{ name: string; type: string }>;
+    const hasWorkspaceId = tableInfo.some(col => col.name === 'workspace_id');
+    
+    // Check if workspaces table exists
+    const tables = database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='workspaces'").get() as { name: string } | undefined;
+    const hasWorkspacesTable = !!tables;
+    
+    // Always ensure workspaces table exists (regardless of version)
+    if (!hasWorkspacesTable) {
+      console.warn('[Database] Schema inconsistency: workspaces table missing, creating...');
+      database.exec(`
+        CREATE TABLE IF NOT EXISTS workspaces (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          name TEXT NOT NULL,
+          folder_path TEXT UNIQUE NOT NULL,
+          created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+          last_accessed DATETIME DEFAULT CURRENT_TIMESTAMP,
+          asset_count INTEGER DEFAULT 0
+        )
+      `);
+      database.exec('CREATE INDEX IF NOT EXISTS idx_workspaces_path ON workspaces(folder_path)');
+      console.log('[Database] Workspaces table created');
+    }
+    
+    // Always ensure workspace_id column exists (regardless of version)
+    if (!hasWorkspaceId) {
+      console.warn('[Database] Schema inconsistency: workspace_id column missing, adding...');
+      try {
+        database.exec('ALTER TABLE assets ADD COLUMN workspace_id INTEGER');
+        database.exec('CREATE INDEX IF NOT EXISTS idx_assets_workspace ON assets(workspace_id)');
+        console.log('[Database] workspace_id column added to assets table');
+      } catch (alterError: any) {
+        // Column might already exist due to race condition
+        if (!alterError.message?.includes('duplicate column name')) {
+          console.error('[Database] Failed to add workspace_id column:', alterError);
+        }
+      }
+    }
+    
+    // Update schema version if needed
+    const versionRow = database.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1').get() as { version: number } | undefined;
+    if (!versionRow || versionRow.version < 3) {
+      // Update or insert version 3
+      if (versionRow) {
+        database.prepare('UPDATE schema_version SET version = 3 WHERE version = ?').run(versionRow.version);
+      } else {
+        database.prepare('INSERT INTO schema_version (version) VALUES (3)').run();
+      }
+      console.log('[Database] Schema version updated to 3');
+    }
+  } catch (error) {
+    console.error('[Database] Schema verification failed:', error);
+    throw error; // Re-throw to ensure migration issues are caught
+  }
+}
+
+/**
+ * Get the database instance
+ */
+export function getDatabase(): Database.Database {
+  if (!db) {
+    throw new Error('Database not initialized. Call initDatabase() first.');
+  }
+  return db;
+}
+
+/**
+ * Close the database connection
+ */
+export function closeDatabase(): void {
+  if (db) {
+    db.close();
+    db = null;
+    console.log('[Database] Database closed');
+  }
+}
+
+// ============ Workspace Operations ============
+
+/**
+ * Ensure workspace_id column exists (safety check)
+ */
+function ensureWorkspaceIdColumn(database: Database.Database): void {
+  try {
+    const tableInfo = database.prepare("PRAGMA table_info(assets)").all() as Array<{ name: string }>;
+    const hasWorkspaceId = tableInfo.some(col => col.name === 'workspace_id');
+    
+    if (!hasWorkspaceId) {
+      console.warn('[Database] workspace_id column missing in upsertWorkspace, adding now...');
+      database.exec('ALTER TABLE assets ADD COLUMN workspace_id INTEGER');
+      database.exec('CREATE INDEX IF NOT EXISTS idx_assets_workspace ON assets(workspace_id)');
+    }
+  } catch (error: any) {
+    if (!error.message?.includes('duplicate column name')) {
+      console.error('[Database] Error ensuring workspace_id column:', error);
+    }
+  }
+}
+
+/**
+ * Create or update a workspace
+ */
+export function upsertWorkspace(folderPath: string, name?: string): Workspace {
+  const database = getDatabase();
+  
+  // Safety check: ensure workspace_id column exists before using it
+  ensureWorkspaceIdColumn(database);
+  
+  // Generate name from folder path if not provided
+  const workspaceName = name || path.basename(folderPath);
+  
+  const existing = database.prepare('SELECT * FROM workspaces WHERE folder_path = ?').get(folderPath) as Workspace | undefined;
+  
+  if (existing) {
+    // Update last accessed time
+    database.prepare('UPDATE workspaces SET last_accessed = CURRENT_TIMESTAMP WHERE id = ?').run(existing.id);
+    
+    // Update asset count (workspace_id column is now guaranteed to exist)
+    const assetCount = database.prepare('SELECT COUNT(*) as count FROM assets WHERE workspace_id = ?').get(existing.id) as { count: number };
+    database.prepare('UPDATE workspaces SET asset_count = ? WHERE id = ?').run(assetCount.count, existing.id);
+    
+    return database.prepare('SELECT * FROM workspaces WHERE id = ?').get(existing.id) as Workspace;
+  }
+  
+  const result = database.prepare(`
+    INSERT INTO workspaces (name, folder_path)
+    VALUES (?, ?)
+  `).run(workspaceName, folderPath);
+  
+  return database.prepare('SELECT * FROM workspaces WHERE id = ?').get(result.lastInsertRowid) as Workspace;
+}
+
+/**
+ * Get all workspaces, ordered by last accessed
+ */
+export function getAllWorkspaces(): Workspace[] {
+  const database = getDatabase();
+  return database.prepare(`
+    SELECT * FROM workspaces 
+    ORDER BY last_accessed DESC
+  `).all() as Workspace[];
+}
+
+/**
+ * Get workspace by ID
+ */
+export function getWorkspaceById(id: number): Workspace | undefined {
+  const database = getDatabase();
+  return database.prepare('SELECT * FROM workspaces WHERE id = ?').get(id) as Workspace | undefined;
+}
+
+/**
+ * Get workspace by folder path
+ */
+export function getWorkspaceByPath(folderPath: string): Workspace | undefined {
+  const database = getDatabase();
+  return database.prepare('SELECT * FROM workspaces WHERE folder_path = ?').get(folderPath) as Workspace | undefined;
+}
+
+/**
+ * Update workspace name
+ */
+export function updateWorkspaceName(id: number, name: string): void {
+  const database = getDatabase();
+  database.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(name, id);
+}
+
+/**
+ * Delete a workspace and all its assets
+ */
+export function deleteWorkspace(id: number): void {
+  const database = getDatabase();
+  database.prepare('DELETE FROM workspaces WHERE id = ?').run(id);
+  // Assets will be cascade deleted due to foreign key
+}
+
+/**
+ * Update workspace asset count
+ */
+export function updateWorkspaceAssetCount(workspaceId: number): void {
+  const database = getDatabase();
+  const assetCount = database.prepare('SELECT COUNT(*) as count FROM assets WHERE workspace_id = ?').get(workspaceId) as { count: number };
+  database.prepare('UPDATE workspaces SET asset_count = ? WHERE id = ?').run(assetCount.count, workspaceId);
+}
+
+// ============ Asset Operations ============
+
+/**
+ * Insert or update an asset
+ */
+export function upsertAsset(assetPath: string, type: 'image' | 'video', fileSize?: number, workspaceId?: number | null): Asset {
+  const database = getDatabase();
+  
+  // Check for existing asset (by workspace_id + path or just path if workspace_id is null)
+  const existing = workspaceId !== null && workspaceId !== undefined
+    ? database.prepare('SELECT * FROM assets WHERE workspace_id = ? AND path = ?').get(workspaceId, assetPath) as Asset | undefined
+    : database.prepare('SELECT * FROM assets WHERE workspace_id IS NULL AND path = ?').get(assetPath) as Asset | undefined;
+  
+  if (existing) {
+    return existing;
+  }
+
+  const result = database.prepare(`
+    INSERT INTO assets (workspace_id, path, type, file_size, processing_status)
+    VALUES (?, ?, ?, ?, 'pending')
+  `).run(workspaceId || null, assetPath, type, fileSize || null);
+
+  return database.prepare('SELECT * FROM assets WHERE id = ?').get(result.lastInsertRowid) as Asset;
+}
+
+/**
+ * Get an asset by path
+ */
+export function getAssetByPath(assetPath: string): Asset | undefined {
+  const database = getDatabase();
+  return database.prepare('SELECT * FROM assets WHERE path = ?').get(assetPath) as Asset | undefined;
+}
+
+/**
+ * Get an asset by ID
+ */
+export function getAssetById(id: number): Asset | undefined {
+  const database = getDatabase();
+  return database.prepare('SELECT * FROM assets WHERE id = ?').get(id) as Asset | undefined;
+}
+
+/**
+ * Update asset processing status
+ */
+export function updateAssetStatus(id: number, status: Asset['processing_status']): void {
+  const database = getDatabase();
+  const processedAt = status === 'completed' ? new Date().toISOString() : null;
+  database.prepare(`
+    UPDATE assets SET processing_status = ?, processed_at = ? WHERE id = ?
+  `).run(status, processedAt, id);
+}
+
+/**
+ * Get pending assets for processing
+ */
+export function getPendingAssets(limit = 10): Asset[] {
+  const database = getDatabase();
+  return database.prepare(`
+    SELECT * FROM assets WHERE processing_status = 'pending' LIMIT ?
+  `).all(limit) as Asset[];
+}
+
+/**
+ * Reset all "processing" status back to "pending" (for app restart recovery)
+ */
+export function resetProcessingStatus(): number {
+  const database = getDatabase();
+  const result = database.prepare(`
+    UPDATE assets SET processing_status = 'pending' WHERE processing_status = 'processing'
+  `).run();
+  return result.changes;
+}
+
+/**
+ * Check if there are any pending assets
+ */
+export function hasPendingAssets(): boolean {
+  const database = getDatabase();
+  const result = database.prepare(`
+    SELECT COUNT(*) as count FROM assets WHERE processing_status = 'pending'
+  `).get() as { count: number };
+  return (result?.count || 0) > 0;
+}
+
+/**
+ * Get all assets with their tags
+ */
+export function getAssetsWithTags(paths?: string[]): Array<Asset & { tags: string[] }> {
+  const database = getDatabase();
+  
+  let assets: Asset[];
+  if (paths && paths.length > 0) {
+    const placeholders = paths.map(() => '?').join(',');
+    assets = database.prepare(`SELECT * FROM assets WHERE path IN (${placeholders})`).all(...paths) as Asset[];
+  } else {
+    assets = database.prepare('SELECT * FROM assets').all() as Asset[];
+  }
+
+  return assets.map(asset => {
+    const tags = database.prepare('SELECT tag FROM tags WHERE asset_id = ?').all(asset.id) as { tag: string }[];
+    return {
+      ...asset,
+      tags: tags.map(t => t.tag)
+    };
+  });
+}
+
+// ============ Tag Operations ============
+
+/**
+ * Add tags to an asset
+ */
+export function addTags(assetId: number, tags: Array<{ tag: string; confidence?: number; source: Tag['source'] }>): void {
+  const database = getDatabase();
+  const stmt = database.prepare(`
+    INSERT OR IGNORE INTO tags (asset_id, tag, confidence, source)
+    VALUES (?, ?, ?, ?)
+  `);
+
+  const insertMany = database.transaction((tagsToInsert: typeof tags) => {
+    for (const { tag, confidence = 1.0, source } of tagsToInsert) {
+      stmt.run(assetId, tag.toLowerCase().trim(), confidence, source);
+    }
+  });
+
+  insertMany(tags);
+}
+
+/**
+ * Get tags for an asset
+ */
+export function getTagsForAsset(assetId: number): Tag[] {
+  const database = getDatabase();
+  return database.prepare('SELECT * FROM tags WHERE asset_id = ?').all(assetId) as Tag[];
+}
+
+/**
+ * Delete tags for an asset (for regeneration)
+ */
+export function deleteTagsForAsset(assetId: number, source?: Tag['source']): void {
+  const database = getDatabase();
+  if (source) {
+    database.prepare('DELETE FROM tags WHERE asset_id = ? AND source = ?').run(assetId, source);
+  } else {
+    database.prepare('DELETE FROM tags WHERE asset_id = ?').run(assetId);
+  }
+}
+
+// ============ Caption Operations ============
+
+/**
+ * Add a caption to an asset
+ */
+export function addCaption(assetId: number, caption: string, frameTime = 0): Caption {
+  const database = getDatabase();
+  const result = database.prepare(`
+    INSERT INTO captions (asset_id, caption, frame_time)
+    VALUES (?, ?, ?)
+  `).run(assetId, caption, frameTime);
+
+  return database.prepare('SELECT * FROM captions WHERE id = ?').get(result.lastInsertRowid) as Caption;
+}
+
+/**
+ * Get captions for an asset
+ */
+export function getCaptionsForAsset(assetId: number): Caption[] {
+  const database = getDatabase();
+  return database.prepare('SELECT * FROM captions WHERE asset_id = ? ORDER BY frame_time').all(assetId) as Caption[];
+}
+
+/**
+ * Delete captions for an asset
+ */
+export function deleteCaptionsForAsset(assetId: number): void {
+  const database = getDatabase();
+  database.prepare('DELETE FROM captions WHERE asset_id = ?').run(assetId);
+}
+
+// ============ Transcript Operations ============
+
+/**
+ * Add transcript segments to an asset
+ */
+export function addTranscriptSegments(assetId: number, segments: Array<{ text: string; start_time: number; end_time: number }>): void {
+  const database = getDatabase();
+  const stmt = database.prepare(`
+    INSERT INTO transcripts (asset_id, text, start_time, end_time)
+    VALUES (?, ?, ?, ?)
+  `);
+
+  const insertMany = database.transaction((segs: typeof segments) => {
+    for (const seg of segs) {
+      stmt.run(assetId, seg.text, seg.start_time, seg.end_time);
+    }
+  });
+
+  insertMany(segments);
+}
+
+/**
+ * Get transcripts for an asset
+ */
+export function getTranscriptsForAsset(assetId: number): Transcript[] {
+  const database = getDatabase();
+  return database.prepare('SELECT * FROM transcripts WHERE asset_id = ? ORDER BY start_time').all(assetId) as Transcript[];
+}
+
+/**
+ * Get full transcript text for an asset
+ */
+export function getFullTranscript(assetId: number): string {
+  const transcripts = getTranscriptsForAsset(assetId);
+  return transcripts.map(t => t.text).join(' ');
+}
+
+/**
+ * Delete transcripts for an asset
+ */
+export function deleteTranscriptsForAsset(assetId: number): void {
+  const database = getDatabase();
+  database.prepare('DELETE FROM transcripts WHERE asset_id = ?').run(assetId);
+}
+
+// ============ Embedding Operations ============
+
+/**
+ * Store an embedding for an asset
+ */
+export function storeEmbedding(assetId: number, embedding: Float32Array, embeddingType: Embedding['embedding_type']): void {
+  const database = getDatabase();
+  const buffer = Buffer.from(embedding.buffer);
+  
+  // Delete existing embedding of same type
+  database.prepare('DELETE FROM embeddings WHERE asset_id = ? AND embedding_type = ?').run(assetId, embeddingType);
+  
+  database.prepare(`
+    INSERT INTO embeddings (asset_id, embedding, embedding_type, dimension)
+    VALUES (?, ?, ?, ?)
+  `).run(assetId, buffer, embeddingType, embedding.length);
+}
+
+/**
+ * Get embedding for an asset
+ */
+export function getEmbedding(assetId: number, embeddingType: Embedding['embedding_type']): Float32Array | null {
+  const database = getDatabase();
+  const row = database.prepare(`
+    SELECT embedding FROM embeddings WHERE asset_id = ? AND embedding_type = ?
+  `).get(assetId, embeddingType) as { embedding: Buffer } | undefined;
+
+  if (!row) return null;
+  return new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength / 4);
+}
+
+// ============ Search Operations ============
+
+/**
+ * Update FTS index for an asset
+ */
+export function updateFTSIndex(assetId: number): void {
+  const database = getDatabase();
+  const asset = getAssetById(assetId);
+  if (!asset) return;
+
+  const tags = getTagsForAsset(assetId).map(t => t.tag).join(' ');
+  const captions = getCaptionsForAsset(assetId).map(c => c.caption).join(' ');
+  const transcripts = getFullTranscript(assetId);
+
+  try {
+    // Delete existing FTS entry if any
+    database.prepare('DELETE FROM assets_fts WHERE rowid = ?').run(assetId);
+
+    // Insert new FTS entry
+    database.prepare(`
+      INSERT INTO assets_fts (rowid, path, tags, captions, transcripts)
+      VALUES (?, ?, ?, ?, ?)
+    `).run(assetId, asset.path, tags, captions, transcripts);
+  } catch (error) {
+    // If FTS update fails, log but don't crash - search will just be less accurate
+    console.error('[Database] FTS update failed for asset', assetId, error);
+  }
+}
+
+/**
+ * Search assets using full-text search
+ */
+export function searchAssets(query: string, limit = 50): SearchResult[] {
+  const database = getDatabase();
+  
+  if (!query.trim()) {
+    return [];
+  }
+
+  // Escape special FTS characters and prepare query
+  const ftsQuery = query.trim().split(/\s+/).map(term => `"${term}"*`).join(' OR ');
+
+  try {
+    const results = database.prepare(`
+      SELECT assets.*, bm25(assets_fts) as score
+      FROM assets_fts
+      JOIN assets ON assets.id = assets_fts.rowid
+      WHERE assets_fts MATCH ?
+      ORDER BY score
+      LIMIT ?
+    `).all(ftsQuery, limit) as Array<Asset & { score: number }>;
+
+    if (results.length === 0) {
+      return [];
+    }
+
+    // Batch fetch tags and captions for all results
+    const assetIds = results.map(r => r.id);
+    const placeholders = assetIds.map(() => '?').join(',');
+    
+    const allTags = database.prepare(`
+      SELECT * FROM tags WHERE asset_id IN (${placeholders})
+    `).all(...assetIds) as Tag[];
+    
+    const allCaptions = database.prepare(`
+      SELECT * FROM captions WHERE asset_id IN (${placeholders})
+    `).all(...assetIds) as Caption[];
+
+    // Group tags and captions by asset_id
+    const tagsMap = new Map<number, Tag[]>();
+    const captionsMap = new Map<number, Caption[]>();
+    
+    allTags.forEach(t => {
+      if (!tagsMap.has(t.asset_id)) {
+        tagsMap.set(t.asset_id, []);
+      }
+      tagsMap.get(t.asset_id)!.push(t);
+    });
+    
+    allCaptions.forEach(c => {
+      if (!captionsMap.has(c.asset_id)) {
+        captionsMap.set(c.asset_id, []);
+      }
+      captionsMap.get(c.asset_id)!.push(c);
+    });
+
+    return results.map(result => ({
+      asset: result,
+      tags: tagsMap.get(result.id) || [],
+      captions: captionsMap.get(result.id) || [],
+      score: result.score
+    }));
+  } catch (error) {
+    console.error('[Database] Search error:', error);
+    return [];
+  }
+}
+
+/**
+ * Compute cosine similarity between two vectors
+ */
+function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+  if (a.length !== b.length) return 0;
+  
+  let dotProduct = 0;
+  let normA = 0;
+  let normB = 0;
+  
+  for (let i = 0; i < a.length; i++) {
+    dotProduct += a[i] * b[i];
+    normA += a[i] * a[i];
+    normB += b[i] * b[i];
+  }
+  
+  const denominator = Math.sqrt(normA) * Math.sqrt(normB);
+  return denominator === 0 ? 0 : dotProduct / denominator;
+}
+
+/**
+ * Search assets using vector similarity
+ */
+export function searchByEmbedding(queryEmbedding: Float32Array, limit = 20): Array<{ assetId: number; similarity: number }> {
+  const database = getDatabase();
+  
+  const embeddings = database.prepare(`
+    SELECT asset_id, embedding FROM embeddings WHERE embedding_type = 'combined'
+  `).all() as Array<{ asset_id: number; embedding: Buffer }>;
+
+  const results: Array<{ assetId: number; similarity: number }> = [];
+
+  for (const row of embeddings) {
+    const embedding = new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength / 4);
+    const similarity = cosineSimilarity(queryEmbedding, embedding);
+    results.push({ assetId: row.asset_id, similarity });
+  }
+
+  return results
+    .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, limit);
+}
+
+/**
+ * Hybrid search combining FTS and vector similarity
+ */
+export function hybridSearch(
+  query: string, 
+  queryEmbedding?: Float32Array, 
+  limit = 20
+): SearchResult[] {
+  const database = getDatabase();
+  
+  // Get FTS results
+  const ftsResults = searchAssets(query, limit * 2);
+  const ftsScores = new Map<number, number>();
+  ftsResults.forEach((r, i) => {
+    ftsScores.set(r.asset.id, 1 - (i / ftsResults.length)); // Normalize to 0-1
+  });
+
+  // Get vector results if embedding provided
+  const vectorScores = new Map<number, number>();
+  if (queryEmbedding) {
+    const vectorResults = searchByEmbedding(queryEmbedding, limit * 2);
+    vectorResults.forEach(r => {
+      vectorScores.set(r.assetId, r.similarity);
+    });
+  }
+
+  // Combine scores (weighted average)
+  const allAssetIds = new Set([...ftsScores.keys(), ...vectorScores.keys()]);
+  const combinedResults: Array<{ assetId: number; score: number }> = [];
+
+  for (const assetId of allAssetIds) {
+    const ftsScore = ftsScores.get(assetId) || 0;
+    const vecScore = vectorScores.get(assetId) || 0;
+    
+    // Weight: 60% FTS, 40% vector (if available)
+    const hasVector = queryEmbedding && vectorScores.has(assetId);
+    const score = hasVector 
+      ? (ftsScore * 0.6 + vecScore * 0.4)
+      : ftsScore;
+    
+    combinedResults.push({ assetId, score });
+  }
+
+  // Sort and get top results
+  combinedResults.sort((a, b) => b.score - a.score);
+  
+  return combinedResults.slice(0, limit).map(({ assetId, score }) => {
+    const asset = getAssetById(assetId)!;
+    const tags = getTagsForAsset(assetId);
+    const captions = getCaptionsForAsset(assetId);
+    return { asset, tags, captions, score };
+  }).filter(r => r.asset);
+}
