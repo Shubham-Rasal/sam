@@ -56,6 +56,8 @@ declare global {
         queueFolder: (folderPath: string) => Promise<{ success: boolean; queued?: number; error?: string }>;
         queueAsset: (assetPath: string, forceReprocess?: boolean) => Promise<{ success: boolean; error?: string }>;
         getQueueStatus: () => Promise<VLMQueueStatus>;
+        getQueueItems: () => Promise<{ pending: Array<{ id: number; path: string; type: string }>; processing: Array<{ id: number; path: string; type: string }>; failed: Array<{ id: number; path: string; type: string }> }>;
+        stopProcessing: () => Promise<{ success: boolean; error?: string }>;
         getAssetTags: (assetPath: string) => Promise<AssetTagInfo>;
         getAssetsTags: (assetPaths: string[]) => Promise<Record<string, { tags: string[]; caption: string | null; status: string | null }>>;
         getTranscript: (assetPath: string) => Promise<{ segments: Array<{ text: string; start_time: number; end_time: number }>; fullText: string }>;
@@ -510,8 +512,14 @@ Assets:
   private setupVLMEventListeners() {
     // Queue status updates
     const cleanupQueue = window.electronAPI.vlm.onQueueUpdated((status) => {
+      const wasProcessing = this.queueStatus.processing > 0;
       this.queueStatus = status;
       this.updateQueueStatusUI();
+      // Re-render if processing state changed (to show/hide stop button)
+      if (wasProcessing !== (status.processing > 0)) {
+        this.render();
+        this.attachEventListeners();
+      }
     });
     this.cleanupFunctions.push(cleanupQueue);
 
@@ -593,6 +601,16 @@ Assets:
           ? `<div class="queue-status done">AI Tagged: ${completed} assets</div>`
           : '';
       }
+    }
+  }
+
+  private async refreshQueueStatus() {
+    try {
+      this.queueStatus = await window.electronAPI.vlm.getQueueStatus();
+      this.updateQueueStatusUI();
+      this.render(); // Re-render to update button visibility
+    } catch (error) {
+      console.error('[VLM] Error refreshing queue status:', error);
     }
   }
 
@@ -696,8 +714,17 @@ Assets:
               </div>
               <div id="vlmQueueStatus"></div>
               <div id="vlmModelsStatus"></div>
-              <button id="processAllBtn" class="btn-action" ${this.queueStatus.processing > 0 ? 'disabled' : ''} title="Auto-tag all assets">
-                ${this.queueStatus.processing > 0 ? '⏱' : '⚡'}
+              ${this.queueStatus.processing > 0 ? `
+                <button id="stopProcessingBtn" class="btn-action stop" title="Stop processing">
+                  ⏹
+                </button>
+              ` : `
+                <button id="processAllBtn" class="btn-action" title="Auto-tag all assets">
+                  ⚡
+                </button>
+              `}
+              <button id="queueViewBtn" class="btn-action" title="View processing queue">
+                📋
               </button>
             ` : ''}
           </div>
@@ -1096,6 +1123,18 @@ Assets:
     const selectFolderBtn = document.getElementById('selectFolderBtn');
     selectFolderBtn?.addEventListener('click', () => this.handleSelectFolder());
 
+    // Queue view button
+    const queueViewBtn = document.getElementById('queueViewBtn');
+    queueViewBtn?.addEventListener('click', () => {
+      this.showQueueView();
+    });
+
+    // Stop processing button
+    const stopProcessingBtn = document.getElementById('stopProcessingBtn');
+    stopProcessingBtn?.addEventListener('click', async () => {
+      await this.handleStopProcessing();
+    });
+
     // Search bar - only search on Enter key press
     const searchBar = document.getElementById('searchBar') as HTMLInputElement;
     if (searchBar) {
@@ -1439,6 +1478,174 @@ Assets:
       }
     } catch (error) {
       console.error('[VLM] Error queuing asset:', error);
+    }
+  }
+
+  private async handleStopProcessing() {
+    try {
+      console.log('[VLM] Stopping processing');
+      const result = await window.electronAPI.vlm.stopProcessing();
+      
+      if (result.success) {
+        this.showNotification('Processing will stop after current item completes');
+        // Refresh status immediately and then periodically until stopped
+        this.refreshQueueStatus();
+        const checkInterval = setInterval(() => {
+          this.refreshQueueStatus();
+          if (this.queueStatus.processing === 0) {
+            clearInterval(checkInterval);
+          }
+        }, 1000);
+        // Stop checking after 30 seconds
+        setTimeout(() => clearInterval(checkInterval), 30000);
+      } else {
+        console.error('[VLM] Failed to stop processing:', result.error);
+        this.showNotification('Failed to stop processing: ' + (result.error || 'Unknown error'));
+      }
+    } catch (error) {
+      console.error('[VLM] Error stopping processing:', error);
+      this.showNotification('Error stopping processing');
+    }
+  }
+
+  private async showQueueView() {
+    try {
+      const queueItems = await window.electronAPI.vlm.getQueueItems();
+      
+      // Create queue view modal
+      const modal = document.createElement('div');
+      modal.className = 'preferences-modal active';
+      modal.innerHTML = `
+        <div class="preferences-content" style="max-width: 800px; max-height: 80vh;">
+          <div class="preferences-header">
+            <h2>Processing Queue</h2>
+            <button class="preferences-close">&times;</button>
+          </div>
+          <div class="preferences-body" style="overflow-y: auto; max-height: calc(80vh - 120px);">
+            ${queueItems.processing.length > 0 ? `
+              <div class="queue-section">
+                <h3 class="queue-section-title processing">Processing (${queueItems.processing.length})</h3>
+                <div class="queue-list">
+                  ${queueItems.processing.map(item => {
+                    const fileName = item.path.split(/[/\\]/).pop() || item.path;
+                    return `
+                    <div class="queue-item processing">
+                      <span class="queue-item-icon">⏳</span>
+                      <div class="queue-item-info">
+                        <div class="queue-item-name">${fileName}</div>
+                        <div class="queue-item-path">${item.path}</div>
+                      </div>
+                      <span class="queue-item-type">${item.type}</span>
+                    </div>
+                  `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
+            
+            ${queueItems.pending.length > 0 ? `
+              <div class="queue-section">
+                <h3 class="queue-section-title pending">Pending (${queueItems.pending.length})</h3>
+                <div class="queue-list">
+                  ${queueItems.pending.slice(0, 50).map(item => {
+                    const fileName = item.path.split(/[/\\]/).pop() || item.path;
+                    return `
+                    <div class="queue-item pending">
+                      <span class="queue-item-icon">⏸</span>
+                      <div class="queue-item-info">
+                        <div class="queue-item-name">${fileName}</div>
+                        <div class="queue-item-path">${item.path}</div>
+                      </div>
+                      <span class="queue-item-type">${item.type}</span>
+                    </div>
+                  `;
+                  }).join('')}
+                  ${queueItems.pending.length > 50 ? `<div class="queue-more">... and ${queueItems.pending.length - 50} more</div>` : ''}
+                </div>
+              </div>
+            ` : ''}
+            
+            ${queueItems.failed.length > 0 ? `
+              <div class="queue-section">
+                <h3 class="queue-section-title failed">Failed (${queueItems.failed.length})</h3>
+                <div class="queue-list">
+                  ${queueItems.failed.map(item => {
+                    const fileName = item.path.split(/[/\\]/).pop() || item.path;
+                    return `
+                    <div class="queue-item failed">
+                      <span class="queue-item-icon">❌</span>
+                      <div class="queue-item-info">
+                        <div class="queue-item-name">${fileName}</div>
+                        <div class="queue-item-path">${item.path}</div>
+                      </div>
+                      <span class="queue-item-type">${item.type}</span>
+                      <button class="queue-item-retry" data-path="${item.path}" title="Retry">↻</button>
+                    </div>
+                  `;
+                  }).join('')}
+                </div>
+              </div>
+            ` : ''}
+            
+            ${queueItems.processing.length === 0 && queueItems.pending.length === 0 && queueItems.failed.length === 0 ? `
+              <div class="queue-empty">
+                <p>No items in queue</p>
+              </div>
+            ` : ''}
+          </div>
+          <div class="preferences-footer">
+            <button class="btn btn-secondary preferences-close">Close</button>
+            <button class="btn btn-primary" id="refreshQueueBtn">Refresh</button>
+          </div>
+        </div>
+      `;
+      
+      document.body.appendChild(modal);
+      
+      // Close button
+      const closeBtn = modal.querySelector('.preferences-close');
+      closeBtn?.addEventListener('click', () => {
+        modal.remove();
+      });
+      
+      // Refresh button
+      const refreshBtn = modal.querySelector('#refreshQueueBtn');
+      refreshBtn?.addEventListener('click', () => {
+        modal.remove();
+        this.showQueueView();
+      });
+      
+      // Retry buttons
+      modal.querySelectorAll('.queue-item-retry').forEach(btn => {
+        btn.addEventListener('click', async (e) => {
+          e.stopPropagation();
+          const assetPath = (e.target as HTMLElement).getAttribute('data-path');
+          if (assetPath) {
+            await this.handleRegenerateTags(assetPath);
+            modal.remove();
+            this.showQueueView();
+          }
+        });
+      });
+      
+      // Close on backdrop click
+      modal.addEventListener('click', (e) => {
+        if (e.target === modal) {
+          modal.remove();
+        }
+      });
+      
+      // Close on Escape key
+      const handleEscape = (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          modal.remove();
+          document.removeEventListener('keydown', handleEscape);
+        }
+      };
+      document.addEventListener('keydown', handleEscape);
+    } catch (error) {
+      console.error('Error showing queue view:', error);
+      this.showNotification('Error loading queue view');
     }
   }
 

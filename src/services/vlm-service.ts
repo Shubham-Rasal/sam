@@ -51,16 +51,43 @@ let initError: Error | null = null;
 let isReady = false;
 
 /**
- * Find Python executable
+ * Find Python executable - check for uv virtual environment first
  */
-function findPythonExecutable(): string {
-  // Try common Python executable names
+function findPythonExecutable(): { exe: string; args: string[] } {
+  const servicePath = getPythonServicePath();
+  const serviceDir = path.dirname(servicePath);
+  
+  // Check for uv virtual environment (.venv in python_service directory)
+  const venvPython = path.join(serviceDir, '.venv', 'bin', 'python');
+  const venvPythonWin = path.join(serviceDir, '.venv', 'Scripts', 'python.exe');
+  
+  if (fs.existsSync(venvPython)) {
+    console.log('[VLM Service] Found uv virtual environment, using:', venvPython);
+    return { exe: venvPython, args: [] };
+  }
+  
+  if (process.platform === 'win32' && fs.existsSync(venvPythonWin)) {
+    console.log('[VLM Service] Found uv virtual environment, using:', venvPythonWin);
+    return { exe: venvPythonWin, args: [] };
+  }
+  
+  // Check for uv in PATH (use uv run if available)
+  try {
+    const { execSync } = require('child_process');
+    execSync('uv --version', { stdio: 'ignore' });
+    console.log('[VLM Service] Found uv, using uv run');
+    return { exe: 'uv', args: ['run', 'python'] };
+  } catch {
+    // uv not found, use system Python
+  }
+  
+  // Fallback to system Python
   const candidates = ['python3', 'python'];
-  // On Windows, also check common install paths
   if (process.platform === 'win32') {
     candidates.push('py', 'python.exe', 'python3.exe');
   }
-  return candidates[0]; // Return first candidate, will check if it works
+  console.log('[VLM Service] Using system Python:', candidates[0]);
+  return { exe: candidates[0], args: [] };
 }
 
 /**
@@ -84,18 +111,22 @@ export async function initVLMService(): Promise<void> {
 
   initPromise = (async () => {
     try {
-      // Get Python executable
-      const pythonExe = findPythonExecutable();
+      // Get Python executable (may include uv)
+      const { exe: pythonExe, args: pythonArgs } = findPythonExecutable();
       const servicePath = getPythonServicePath();
 
       // Verify Python executable exists
       try {
-        // Try to check if Python is available by running version check
+        // Try to check if Python/uv is available
         const { execSync } = require('child_process');
-        execSync(`${pythonExe} --version`, { stdio: 'ignore' });
+        if (pythonExe === 'uv') {
+          execSync('uv --version', { stdio: 'ignore' });
+        } else {
+          execSync(`${pythonExe} --version`, { stdio: 'ignore' });
+        }
       } catch (error) {
-        console.error('[VLM Service] Python not found. Please install Python 3.10+ and ensure it is in PATH.');
-        throw new Error(`Python executable not found: ${pythonExe}. Please install Python 3.10+.`);
+        console.error('[VLM Service] Python/uv not found. Please install Python 3.10+ or uv.');
+        throw new Error(`Python executable not found: ${pythonExe}. Please install Python 3.10+ or uv.`);
       }
 
       // Check if file exists
@@ -116,24 +147,35 @@ export async function initVLMService(): Promise<void> {
       }
 
       console.log('[VLM Service] Starting Python service:', servicePath);
-      console.log('[VLM Service] Using Python executable:', pythonExe);
+      console.log('[VLM Service] Using Python executable:', pythonExe, pythonArgs.join(' '));
 
       // Spawn Python process
-      pythonProcess = spawn(pythonExe, [servicePath], {
+      // If using uv, the command is: uv run python smolvlm_service.py
+      // Otherwise: python smolvlm_service.py
+      const spawnArgs = pythonArgs.length > 0 
+        ? [...pythonArgs, servicePath]
+        : [servicePath];
+      
+      pythonProcess = spawn(pythonExe, spawnArgs, {
         stdio: ['pipe', 'pipe', 'pipe'], // stdin, stdout, stderr
         env: { ...process.env },
+        cwd: path.dirname(servicePath), // Run from python_service directory
       });
 
       // Handle stderr (logs from Python)
+      let stderrBuffer = '';
       pythonProcess.stderr?.on('data', (data) => {
         const message = data.toString();
+        stderrBuffer += message;
+        
+        // Log important messages
         if (message.includes('[SmolVLM Service]')) {
           console.log(message.trim());
-        } else if (!message.includes('INFO:') && !message.includes('WARNING:')) {
+        } else if (message.includes('Error') || message.includes('ERROR') || message.includes('Failed')) {
+          console.error('[Python]', message.trim());
+        } else if (!message.includes('INFO:') && !message.includes('WARNING:') && message.trim()) {
           // Only log non-verbose messages
-          if (message.trim()) {
-            console.error('[Python]', message.trim());
-          }
+          console.error('[Python]', message.trim());
         }
       });
 
@@ -147,35 +189,104 @@ export async function initVLMService(): Promise<void> {
         console.error('[VLM Service] Python service path:', servicePath);
         initError = error;
         isReady = false;
+        isInitializing = false;
         // Don't throw - let the service handle it gracefully
       });
 
       pythonProcess.on('exit', (code, signal) => {
         if (code !== null && code !== 0) {
           console.error(`[VLM Service] Python process exited with code ${code}, signal ${signal}`);
+          if (stderrBuffer) {
+            console.error('[VLM Service] Python stderr output:', stderrBuffer);
+          }
+          // Set error so we don't keep retrying
+          initError = new Error(`Python service exited with code ${code}. Check Python dependencies and model loading.`);
+          isReady = false;
         } else {
           console.warn(`[VLM Service] Python process exited with code ${code}, signal ${signal}`);
         }
         isReady = false;
         pythonProcess = null;
+        isInitializing = false;
       });
 
-      // Wait a bit for the model to load (initialization happens on startup)
-      await new Promise(resolve => setTimeout(resolve, 3000));
-
-      // Test if service is ready by sending an init command
-      try {
-        const response = await sendCommand({ command: 'init', model_path: MODEL_PATH });
-        if (response.error) {
-          throw new Error(response.error);
+      // Wait for the service to signal it's ready (it prints a JSON status message)
+      // Give it up to 60 seconds to load the model
+      let readySignalReceived = false;
+      const readyTimeout = setTimeout(() => {
+        if (!readySignalReceived) {
+          console.warn('[VLM Service] Python service did not signal ready within 60s, continuing anyway');
+          isReady = true;
         }
-        isReady = true;
-        console.log('[VLM Service] SmolVLM2 Python service initialized successfully on', response.device || 'CPU');
-      } catch (error) {
-        console.error('[VLM Service] Init command failed:', error);
-        // Don't throw - let it try to work anyway, but log the error
-        isReady = true;
-        console.warn('[VLM Service] Continuing with service initialization, may fail on first request');
+      }, 60000);
+
+      // Listen for ready signal from Python service
+      const readyHandler = (data: Buffer) => {
+        const message = data.toString();
+        try {
+          const status = JSON.parse(message);
+          if (status.status === 'ready' || status.success === true) {
+            readySignalReceived = true;
+            clearTimeout(readyTimeout);
+            isReady = true;
+            console.log('[VLM Service] SmolVLM2 Python service initialized successfully on', status.device || 'CPU');
+            pythonProcess?.stdout?.removeListener('data', readyHandler);
+          } else if (status.error) {
+            readySignalReceived = true;
+            clearTimeout(readyTimeout);
+            console.error('[VLM Service] Python service initialization error:', status.error);
+            pythonProcess?.stdout?.removeListener('data', readyHandler);
+            throw new Error(status.error);
+          }
+        } catch (e) {
+          // Not JSON, ignore (might be stderr output)
+        }
+      };
+
+      pythonProcess.stdout?.on('data', readyHandler);
+
+      // Wait for initialization (check every 2 seconds if process is still alive)
+      for (let i = 0; i < 30; i++) {
+        await new Promise(resolve => setTimeout(resolve, 2000));
+        
+        // Check if process died
+        if (!pythonProcess || pythonProcess.killed) {
+          console.error('[VLM Service] Python process died during initialization');
+          if (stderrBuffer) {
+            console.error('[VLM Service] Python stderr output:', stderrBuffer.substring(0, 1000));
+          }
+          initError = new Error(`Python service process exited. Check stderr for details.`);
+          isInitializing = false;
+          throw initError;
+        }
+        
+        // If we got ready signal, break
+        if (readySignalReceived) {
+          break;
+        }
+      }
+
+      // If still not ready and process is alive, try sending init command as fallback
+      if (!isReady && pythonProcess && !pythonProcess.killed) {
+        try {
+          const response = await sendCommand({ command: 'init', model_path: MODEL_PATH });
+          if (response.error) {
+            throw new Error(response.error);
+          }
+          isReady = true;
+          console.log('[VLM Service] SmolVLM2 Python service initialized successfully on', response.device || 'CPU');
+        } catch (error) {
+          console.error('[VLM Service] Init command failed:', error);
+          // Check if process is still alive
+          if (!pythonProcess || pythonProcess.killed) {
+            throw new Error('Python service process died during initialization');
+          }
+          // Don't throw - let it try to work anyway, but log the error
+          isReady = true;
+          console.warn('[VLM Service] Continuing with service initialization, may fail on first request');
+        }
+      } else if (!isReady) {
+        throw new Error('Python service failed to initialize - process exited');
       }
     } catch (error) {
       console.error('[VLM Service] Failed to initialize Python service:', error);
@@ -193,7 +304,7 @@ export async function initVLMService(): Promise<void> {
 const responseQueue: Map<string, {
   resolve: (value: any) => void;
   reject: (error: Error) => void;
-  timeout: NodeJS.Timeout;
+  timeout: NodeJS.Timeout | null;
 }> = new Map();
 let requestIdCounter = 0;
 
@@ -214,20 +325,19 @@ async function sendCommand(request: {
     const requestId = `req_${requestIdCounter++}`;
     const requestJson = JSON.stringify(request) + '\n';
     
-    // Set up timeout
-    const timeout = setTimeout(() => {
-      responseQueue.delete(requestId);
-      reject(new Error('Python service timeout (30s)'));
-    }, 30000);
+    // No timeout - model inference can take a long time, especially on first run
+    // The process will handle errors if Python service dies
 
-    // Store resolve/reject handlers
-    responseQueue.set(requestId, { resolve, reject, timeout });
+    // Store resolve/reject handlers (timeout is optional, set to null)
+    responseQueue.set(requestId, { resolve, reject, timeout: null as any });
 
     // Send request
     pythonProcess?.stdin?.write(requestJson, (error) => {
       if (error) {
         responseQueue.delete(requestId);
-        clearTimeout(timeout);
+        if (responseQueue.get(requestId)?.timeout) {
+          clearTimeout(responseQueue.get(requestId)!.timeout!);
+        }
         reject(error);
       }
     });
@@ -261,7 +371,9 @@ function setupResponseHandler(): void {
         if (firstRequest) {
           const { resolve, reject, timeout } = responseQueue.get(firstRequest)!;
           responseQueue.delete(firstRequest);
-          clearTimeout(timeout);
+          if (timeout) {
+            clearTimeout(timeout);
+          }
           
           if (response.error) {
             reject(new Error(response.error));

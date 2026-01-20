@@ -25,6 +25,7 @@ import {
   deleteTranscriptsForAsset,
   getAssetByPath,
   getWorkspaceById,
+  resetProcessingStatus,
   type Asset,
 } from '../database';
 import { generateImageCaption, combineVideoCaptions, initVLMService } from './vlm-service';
@@ -45,6 +46,7 @@ export interface ProcessingEvents {
 
 class ProcessingQueue extends EventEmitter {
   private isProcessing = false;
+  private shouldStop = false;
   private modelsReady = false;
   private modelsInitializing = false;
   private concurrency = 1; // Process one at a time to avoid memory issues
@@ -164,6 +166,7 @@ class ProcessingQueue extends EventEmitter {
     if (this.isProcessing) return;
 
     this.isProcessing = true;
+    this.shouldStop = false;
     console.log('[Processing Queue] Starting processing loop');
 
     try {
@@ -174,23 +177,64 @@ class ProcessingQueue extends EventEmitter {
 
       // Process pending assets
       while (true) {
+        // Check if stop was requested
+        if (this.shouldStop) {
+          console.log('[Processing Queue] Stop requested, stopping processing');
+          break;
+        }
+
         const pendingAssets = getPendingAssets(this.concurrency);
 
         if (pendingAssets.length === 0) {
           console.log('[Processing Queue] No more pending assets');
+          // Reset any stuck 'processing' status items back to pending
+          const stuckCount = resetProcessingStatus();
+          if (stuckCount > 0) {
+            console.log(`[Processing Queue] Reset ${stuckCount} stuck processing items`);
+          }
           break;
         }
 
         for (const asset of pendingAssets) {
+          // Check again before processing each asset
+          if (this.shouldStop) {
+            console.log('[Processing Queue] Stop requested during asset processing');
+            break;
+          }
           await this.processAsset(asset);
         }
       }
     } catch (error) {
       console.error('[Processing Queue] Processing error:', error);
+      // Reset stuck processing status on error
+      resetProcessingStatus();
     } finally {
+      // Reset any assets that were marked as processing back to pending
+      if (this.shouldStop) {
+        const resetCount = resetProcessingStatus();
+        if (resetCount > 0) {
+          console.log(`[Processing Queue] Reset ${resetCount} assets from processing to pending after stop`);
+        }
+      }
       this.isProcessing = false;
+      this.shouldStop = false;
       this.emitQueueStatus();
     }
+  }
+
+  /**
+   * Stop processing gracefully
+   * Will finish current asset but won't start new ones
+   */
+  stopProcessing(): void {
+    if (!this.isProcessing) {
+      console.log('[Processing Queue] Not currently processing');
+      return;
+    }
+
+    console.log('[Processing Queue] Stop requested');
+    this.shouldStop = true;
+    this.emitQueueStatus();
   }
 
   /**
@@ -382,6 +426,7 @@ class ProcessingQueue extends EventEmitter {
 
   /**
    * Get queue status
+   * Only counts processing if actually processing (fixes stuck status issue)
    */
   getQueueStatus(): { pending: number; processing: number; completed: number; failed: number } {
     const database = getDatabase();
@@ -392,12 +437,19 @@ class ProcessingQueue extends EventEmitter {
           count: number;
         }
       )?.count || 0;
-    const processing =
+    
+    // Only count as processing if queue is actually active
+    // This fixes the issue where assets stuck in 'processing' status show up incorrectly
+    const processingCount =
       (
         database.prepare("SELECT COUNT(*) as count FROM assets WHERE processing_status = 'processing'").get() as {
           count: number;
         }
       )?.count || 0;
+    
+    // Only report processing if queue is actually running
+    const processing = this.isProcessing ? processingCount : 0;
+    
     const completed =
       (
         database.prepare("SELECT COUNT(*) as count FROM assets WHERE processing_status = 'completed'").get() as {
@@ -415,6 +467,41 @@ class ProcessingQueue extends EventEmitter {
   }
 
   /**
+   * Get queue items (actual assets in queue)
+   */
+  getQueueItems(): {
+    pending: Array<{ id: number; path: string; type: string }>;
+    processing: Array<{ id: number; path: string; type: string }>;
+    failed: Array<{ id: number; path: string; type: string; error?: string }>;
+  } {
+    const database = getDatabase();
+
+    const pending = database.prepare(`
+      SELECT id, path, type FROM assets 
+      WHERE processing_status = 'pending' 
+      ORDER BY created_at ASC
+      LIMIT 100
+    `).all() as Array<{ id: number; path: string; type: string }>;
+
+    const processing = this.isProcessing
+      ? (database.prepare(`
+          SELECT id, path, type FROM assets 
+          WHERE processing_status = 'processing' 
+          ORDER BY processed_at ASC
+        `).all() as Array<{ id: number; path: string; type: string }>)
+      : [];
+
+    const failed = database.prepare(`
+      SELECT id, path, type FROM assets 
+      WHERE processing_status = 'failed' 
+      ORDER BY processed_at DESC
+      LIMIT 50
+    `).all() as Array<{ id: number; path: string; type: string }>;
+
+    return { pending, processing, failed };
+  }
+
+  /**
    * Emit queue status event
    */
   private emitQueueStatus(): void {
@@ -427,6 +514,13 @@ class ProcessingQueue extends EventEmitter {
    */
   isActive(): boolean {
     return this.isProcessing;
+  }
+
+  /**
+   * Check if stop was requested
+   */
+  isStopRequested(): boolean {
+    return this.shouldStop;
   }
 
   /**

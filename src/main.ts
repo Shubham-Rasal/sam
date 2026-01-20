@@ -291,6 +291,34 @@ function registerIpcHandlers() {
     return processingQueue.getQueueStatus();
   });
 
+  // Get queue items (detailed queue view)
+  ipcMain.handle('vlm:getQueueItems', () => {
+    console.log('[IPC] vlm:getQueueItems handler called');
+    try {
+      const items = processingQueue.getQueueItems();
+      console.log('[IPC] Returning queue items:', {
+        pending: items.pending.length,
+        processing: items.processing.length,
+        failed: items.failed.length,
+      });
+      return items;
+    } catch (error) {
+      console.error('[IPC] Error getting queue items:', error);
+      throw error;
+    }
+  });
+
+  // Stop processing
+  ipcMain.handle('vlm:stopProcessing', () => {
+    try {
+      processingQueue.stopProcessing();
+      return { success: true };
+    } catch (error) {
+      console.error('Error stopping processing:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
   // Get tags for a specific asset
   ipcMain.handle('vlm:getAssetTags', (_event, assetPath: string) => {
     try {

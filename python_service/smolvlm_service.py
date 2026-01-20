@@ -175,8 +175,14 @@ def main():
     # Initialize model on startup
     try:
         load_model()
+        # Signal that initialization is complete
+        print(json.dumps({"status": "ready", "device": device}), flush=True)
     except Exception as e:
-        print(json.dumps({"error": f"Failed to initialize model: {e}", "success": False}), flush=True)
+        error_msg = f"Failed to initialize model: {e}"
+        print(error_msg, file=sys.stderr)
+        print(json.dumps({"error": error_msg, "success": False}), flush=True)
+        # Don't exit immediately - let the parent process handle it
+        # But mark as failed so requests will fail gracefully
         sys.exit(1)
     
     # Process requests from stdin

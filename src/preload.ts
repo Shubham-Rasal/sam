@@ -106,6 +106,14 @@ try {
       getQueueStatus: () => 
         ipcRenderer.invoke('vlm:getQueueStatus'),
       
+      // Get queue items (detailed view)
+      getQueueItems: () => 
+        ipcRenderer.invoke('vlm:getQueueItems'),
+      
+      // Stop processing
+      stopProcessing: () => 
+        ipcRenderer.invoke('vlm:stopProcessing'),
+      
       // Get tags for a specific asset
       getAssetTags: (assetPath: string) => 
         ipcRenderer.invoke('vlm:getAssetTags', assetPath),
