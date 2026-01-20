@@ -1,6 +1,6 @@
 // Database schema definitions for the VLM auto-tagging system
 
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 export const CREATE_TABLES_SQL = `
 -- Workspaces table: stores workspace/namespace information
@@ -8,6 +8,7 @@ CREATE TABLE IF NOT EXISTS workspaces (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
   folder_path TEXT UNIQUE NOT NULL,
+  context_prompt TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   last_accessed DATETIME DEFAULT CURRENT_TIMESTAMP,
   asset_count INTEGER DEFAULT 0
@@ -153,6 +154,7 @@ export interface Workspace {
   id: number;
   name: string;
   folder_path: string;
+  context_prompt: string | null;
   created_at: string;
   last_accessed: string;
   asset_count: number;

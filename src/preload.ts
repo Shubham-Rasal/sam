@@ -82,6 +82,10 @@ try {
       updateName: (workspaceId: number, name: string) => 
         ipcRenderer.invoke('workspace:updateName', workspaceId, name),
       
+      // Update workspace context prompt
+      updateContext: (workspaceId: number, contextPrompt: string | null) => 
+        ipcRenderer.invoke('workspace:updateContext', workspaceId, contextPrompt),
+      
       // Delete workspace
       delete: (workspaceId: number) => 
         ipcRenderer.invoke('workspace:delete', workspaceId),
@@ -114,9 +118,9 @@ try {
       getTranscript: (assetPath: string) => 
         ipcRenderer.invoke('vlm:getTranscript', assetPath),
       
-      // Search assets by text query
-      search: (query: string, useSemanticSearch = false) => 
-        ipcRenderer.invoke('vlm:search', query, useSemanticSearch),
+      // Search assets by text query (unified hybrid search)
+      search: (query: string) => 
+        ipcRenderer.invoke('vlm:search', query),
       
       // Check if models are ready
       isReady: () => 

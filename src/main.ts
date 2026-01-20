@@ -23,6 +23,7 @@ import {
   getAllWorkspaces,
   getWorkspaceByPath,
   updateWorkspaceName,
+  updateWorkspaceContext,
   deleteWorkspace,
   type Workspace,
 } from './database';
@@ -236,6 +237,17 @@ function registerIpcHandlers() {
     }
   });
 
+  // Update workspace context prompt
+  ipcMain.handle('workspace:updateContext', (_event, workspaceId: number, contextPrompt: string | null) => {
+    try {
+      updateWorkspaceContext(workspaceId, contextPrompt);
+      return { success: true };
+    } catch (error) {
+      console.error('Error updating workspace context:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
   // Delete workspace
   ipcMain.handle('workspace:delete', (_event, workspaceId: number) => {
     try {
@@ -348,28 +360,25 @@ function registerIpcHandlers() {
   });
 
   // Search assets by text query
-  ipcMain.handle('vlm:search', async (_event, query: string, useSemanticSearch = false) => {
+  ipcMain.handle('vlm:search', async (_event, query: string) => {
     try {
-      if (useSemanticSearch) {
-        // Generate embedding for semantic search
-        const queryEmbedding = await generateEmbedding(query);
-        const results = hybridSearch(query, queryEmbedding, 50);
-        return results.map(r => ({
-          path: r.asset.path,
-          tags: r.tags.map(t => t.tag),
-          caption: r.captions.length > 0 ? r.captions[0].caption : null,
-          score: r.score,
-        }));
-      } else {
-        // FTS search only
-        const results = searchAssets(query, 50);
-        return results.map(r => ({
-          path: r.asset.path,
-          tags: r.tags.map(t => t.tag),
-          caption: r.captions.length > 0 ? r.captions[0].caption : null,
-          score: r.score,
-        }));
+      // Always use hybrid search (combines FTS + semantic)
+      // Generate embedding for semantic search
+      let queryEmbedding: Float32Array | undefined;
+      try {
+        queryEmbedding = await generateEmbedding(query);
+      } catch (embeddingError) {
+        console.warn('[Search] Failed to generate embedding, using FTS only:', embeddingError);
+        // Continue with FTS-only search if embedding fails
       }
+      
+      const results = hybridSearch(query, queryEmbedding, 50);
+      return results.map(r => ({
+        path: r.asset.path,
+        tags: r.tags.map(t => t.tag),
+        caption: r.captions.length > 0 ? r.captions[0].caption : null,
+        score: r.score,
+      }));
     } catch (error) {
       console.error('Error searching assets:', error);
       return [];
@@ -603,20 +612,11 @@ function createMenu() {
         },
         { type: 'separator' },
         {
-          label: 'Toggle Search',
+          label: 'Focus Search',
           accelerator: 'CmdOrCtrl+F',
           click: async () => {
             if (mainWindow) {
               mainWindow.webContents.send('menu:toggleSearch');
-            }
-          }
-        },
-        {
-          label: 'Toggle AI Search',
-          accelerator: 'CmdOrCtrl+Shift+F',
-          click: async () => {
-            if (mainWindow) {
-              mainWindow.webContents.send('menu:toggleAISearch');
             }
           }
         }

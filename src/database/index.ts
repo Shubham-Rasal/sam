@@ -98,14 +98,35 @@ export function initDatabase(): Database.Database {
         db.exec('CREATE INDEX IF NOT EXISTS idx_assets_workspace ON assets(workspace_id)');
         db.exec('CREATE INDEX IF NOT EXISTS idx_workspaces_path ON workspaces(folder_path)');
         
-        // Update schema version only if migration succeeds
-        db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
         console.log('[Database] Migrated to workspaces (v3)');
       } catch (error) {
         console.error('[Database] Workspaces migration failed:', error);
         throw error; // Re-throw to prevent schema version update
       }
     }
+    
+    // Migration from v3 to v4: Add context_prompt to workspaces
+    if (versionRow.version < 4) {
+      try {
+        const tableInfo = db.prepare("PRAGMA table_info(workspaces)").all() as Array<{ name: string }>;
+        const hasContextPrompt = tableInfo.some(col => col.name === 'context_prompt');
+        
+        if (!hasContextPrompt) {
+          db.exec('ALTER TABLE workspaces ADD COLUMN context_prompt TEXT');
+          console.log('[Database] Added context_prompt column to workspaces');
+        } else {
+          console.log('[Database] context_prompt column already exists');
+        }
+        
+        console.log('[Database] Migrated to v4 (context_prompt)');
+      } catch (error) {
+        console.error('[Database] Context prompt migration failed:', error);
+        throw error;
+      }
+    }
+    
+    // Update schema version only if all migrations succeed
+    db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
     
     // Only insert schema version if it doesn't exist (for fresh installs)
     if (!versionRow) {
@@ -142,6 +163,7 @@ function verifySchemaIntegrity(database: Database.Database): void {
           id INTEGER PRIMARY KEY AUTOINCREMENT,
           name TEXT NOT NULL,
           folder_path TEXT UNIQUE NOT NULL,
+          context_prompt TEXT,
           created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
           last_accessed DATETIME DEFAULT CURRENT_TIMESTAMP,
           asset_count INTEGER DEFAULT 0
@@ -168,14 +190,29 @@ function verifySchemaIntegrity(database: Database.Database): void {
     
     // Update schema version if needed
     const versionRow = database.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1').get() as { version: number } | undefined;
-    if (!versionRow || versionRow.version < 3) {
-      // Update or insert version 3
-      if (versionRow) {
-        database.prepare('UPDATE schema_version SET version = 3 WHERE version = ?').run(versionRow.version);
-      } else {
-        database.prepare('INSERT INTO schema_version (version) VALUES (3)').run();
+    if (!versionRow || versionRow.version < 4) {
+      // Ensure context_prompt column exists
+      const tableInfo = database.prepare("PRAGMA table_info(workspaces)").all() as Array<{ name: string }>;
+      const hasContextPrompt = tableInfo.some(col => col.name === 'context_prompt');
+      
+      if (!hasContextPrompt) {
+        try {
+          database.exec('ALTER TABLE workspaces ADD COLUMN context_prompt TEXT');
+          console.log('[Database] Added context_prompt column in verifySchemaIntegrity');
+        } catch (error: any) {
+          if (!error.message?.includes('duplicate column name')) {
+            console.error('[Database] Failed to add context_prompt column:', error);
+          }
+        }
       }
-      console.log('[Database] Schema version updated to 3');
+      
+      // Update or insert version 4
+      if (versionRow) {
+        database.prepare('UPDATE schema_version SET version = 4 WHERE version = ?').run(versionRow.version);
+      } else {
+        database.prepare('INSERT INTO schema_version (version) VALUES (4)').run();
+      }
+      console.log('[Database] Schema version updated to 4');
     }
   } catch (error) {
     console.error('[Database] Schema verification failed:', error);
@@ -252,8 +289,8 @@ export function upsertWorkspace(folderPath: string, name?: string): Workspace {
   }
   
   const result = database.prepare(`
-    INSERT INTO workspaces (name, folder_path)
-    VALUES (?, ?)
+    INSERT INTO workspaces (name, folder_path, context_prompt)
+    VALUES (?, ?, NULL)
   `).run(workspaceName, folderPath);
   
   return database.prepare('SELECT * FROM workspaces WHERE id = ?').get(result.lastInsertRowid) as Workspace;
@@ -292,6 +329,14 @@ export function getWorkspaceByPath(folderPath: string): Workspace | undefined {
 export function updateWorkspaceName(id: number, name: string): void {
   const database = getDatabase();
   database.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(name, id);
+}
+
+/**
+ * Update workspace context prompt
+ */
+export function updateWorkspaceContext(id: number, contextPrompt: string | null): void {
+  const database = getDatabase();
+  database.prepare('UPDATE workspaces SET context_prompt = ? WHERE id = ?').run(contextPrompt, id);
 }
 
 /**

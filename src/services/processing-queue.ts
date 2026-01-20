@@ -24,6 +24,7 @@ import {
   deleteCaptionsForAsset,
   deleteTranscriptsForAsset,
   getAssetByPath,
+  getWorkspaceById,
   type Asset,
 } from '../database';
 import { generateImageCaption, combineVideoCaptions, initVLMService } from './vlm-service';
@@ -205,9 +206,15 @@ class ProcessingQueue extends EventEmitter {
       let tags: string[] = [];
       let transcriptText = '';
 
+      // Get workspace context if available
+      const workspace = asset.workspace_id 
+        ? getWorkspaceById(asset.workspace_id) 
+        : null;
+      const contextPrompt = workspace?.context_prompt;
+
       if (asset.type === 'image') {
         // Process image
-        const result = await generateImageCaption(asset.path);
+        const result = await generateImageCaption(asset.path, contextPrompt);
         caption = result.caption;
         tags = result.tags;
 
@@ -222,7 +229,7 @@ class ProcessingQueue extends EventEmitter {
       } else {
         // Process video
         // 1. Extract keyframes and caption them
-        const keyframeCaptions = await this.processVideoKeyframes(asset.path);
+        const keyframeCaptions = await this.processVideoKeyframes(asset.path, contextPrompt);
 
         if (keyframeCaptions.length > 0) {
           const combined = combineVideoCaptions(keyframeCaptions);
@@ -233,9 +240,12 @@ class ProcessingQueue extends EventEmitter {
           addCaption(asset.id, caption);
 
           // Store individual keyframe captions
+          // Note: frameIndex is approximate since we use scene detection, not fixed intervals
           for (const kf of keyframeCaptions) {
             if (kf.caption) {
-              addCaption(asset.id, kf.caption, kf.frameIndex * 5); // Assuming 5s intervals
+              // Approximate timestamp: scene-detected frames are roughly distributed over video
+              // Using frameIndex * 5 is a reasonable approximation
+              addCaption(asset.id, kf.caption, kf.frameIndex * 5);
             }
           }
 
@@ -310,7 +320,8 @@ class ProcessingQueue extends EventEmitter {
    * Extract keyframes from video and caption them
    */
   private async processVideoKeyframes(
-    videoPath: string
+    videoPath: string,
+    contextPrompt?: string | null
   ): Promise<Array<{ frameIndex: number; caption: string; tags: string[] }>> {
     const results: Array<{ frameIndex: number; caption: string; tags: string[] }> = [];
 
@@ -327,10 +338,13 @@ class ProcessingQueue extends EventEmitter {
     await fs.mkdir(tempDir, { recursive: true });
 
     try {
-      // Extract keyframes using ffmpeg (1 frame every 5 seconds)
+      // Extract keyframes using scene change detection + first frame
+      // This captures frames at scene transitions (more meaningful) + first frame
       const outputPattern = path.join(tempDir, 'frame_%04d.jpg');
+      // Scene detection: select frames where scene change > 0.3 (significant transitions)
+      // Also capture first frame (n=0) and limit to 15 frames total
       await execAsync(
-        `ffmpeg -i "${videoPath}" -vf "fps=1/5" -frames:v 20 "${outputPattern}"`
+        `ffmpeg -i "${videoPath}" -vf "select='gt(scene,0.3)+eq(n,0)',showinfo" -vsync vfr -frames:v 15 "${outputPattern}"`
       );
 
       // Get list of extracted frames
@@ -345,7 +359,7 @@ class ProcessingQueue extends EventEmitter {
       // Caption each frame
       for (let i = 0; i < framePaths.length; i++) {
         try {
-          const { caption, tags } = await generateImageCaption(framePaths[i]);
+          const { caption, tags } = await generateImageCaption(framePaths[i], contextPrompt);
           results.push({ frameIndex: i, caption, tags });
         } catch (error) {
           console.error('[Processing Queue] Failed to caption frame', i, error);

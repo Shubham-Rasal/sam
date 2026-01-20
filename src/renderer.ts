@@ -49,6 +49,7 @@ declare global {
         getByPath: (folderPath: string) => Promise<Workspace | null>;
         upsert: (folderPath: string, name?: string) => Promise<Workspace | null>;
         updateName: (workspaceId: number, name: string) => Promise<{ success: boolean; error?: string }>;
+        updateContext: (workspaceId: number, contextPrompt: string | null) => Promise<{ success: boolean; error?: string }>;
         delete: (workspaceId: number) => Promise<{ success: boolean; error?: string }>;
       };
       vlm: {
@@ -58,7 +59,7 @@ declare global {
         getAssetTags: (assetPath: string) => Promise<AssetTagInfo>;
         getAssetsTags: (assetPaths: string[]) => Promise<Record<string, { tags: string[]; caption: string | null; status: string | null }>>;
         getTranscript: (assetPath: string) => Promise<{ segments: Array<{ text: string; start_time: number; end_time: number }>; fullText: string }>;
-        search: (query: string, useSemanticSearch?: boolean) => Promise<SearchResult[]>;
+        search: (query: string) => Promise<SearchResult[]>;
         isReady: () => Promise<{ modelsReady: boolean; isProcessing: boolean }>;
         initModels: () => Promise<{ success: boolean; error?: string }>;
         onQueueUpdated: (callback: (data: VLMQueueStatus) => void) => () => void;
@@ -89,6 +90,7 @@ interface Workspace {
   id: number;
   name: string;
   folder_path: string;
+  context_prompt: string | null;
   created_at: string;
   last_accessed: string;
   asset_count: number;
@@ -114,7 +116,6 @@ class AssetsManager {
   private modelsLoading = false;
   private loadingModel = '';
   private assetTags: Record<string, { tags: string[]; caption: string | null; status: string | null }> = {};
-  private useSemanticSearch = false;
   private searchResults: SearchResult[] = [];
   private isSearchingWithAI = false;
   private searchTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -283,6 +284,118 @@ class AssetsManager {
     }, 100);
   }
 
+  private showWorkspaceContextDialog() {
+    if (!this.currentWorkspace) return;
+    
+    const currentContext = this.currentWorkspace.context_prompt || '';
+    
+    // Create context editor modal
+    const modal = document.createElement('div');
+    modal.className = 'preferences-modal active';
+    modal.innerHTML = `
+      <div class="preferences-content" style="max-width: 600px;">
+        <div class="preferences-header">
+          <h2>Workspace Context Prompt</h2>
+          <button class="preferences-close">&times;</button>
+        </div>
+        <div class="preferences-body">
+          <div class="preference-item">
+            <label for="workspaceContextPrompt">
+              <strong>Context Description</strong>
+              <span class="preference-description">
+                Describe what kind of content this workspace contains. This helps the AI generate more accurate descriptions.
+                <br><br>
+                <strong>Examples:</strong>
+                <ul style="margin: 8px 0 0 20px; padding: 0;">
+                  <li>"This workspace contains anime episodes from Solo Leveling, a Korean action anime about a weak hunter named Sung Jin-Woo who gains the power to level up"</li>
+                  <li>"Nature documentary collection focusing on ocean wildlife"</li>
+                  <li>"Personal vacation videos from Japan 2024"</li>
+                </ul>
+              </span>
+            </label>
+            <textarea 
+              id="workspaceContextPrompt" 
+              class="preference-input" 
+              rows="6"
+              placeholder="Enter context description (optional)..."
+              style="resize: vertical; min-height: 120px; font-family: inherit;"
+            >${currentContext}</textarea>
+          </div>
+        </div>
+        <div class="preferences-footer">
+          <button class="btn btn-secondary preferences-cancel">Cancel</button>
+          <button class="btn btn-primary preferences-save">Save</button>
+        </div>
+      </div>
+    `;
+    
+    document.body.appendChild(modal);
+    
+    // Close button
+    const closeBtn = modal.querySelector('.preferences-close');
+    closeBtn?.addEventListener('click', () => {
+      modal.remove();
+    });
+    
+    // Cancel button
+    const cancelBtn = modal.querySelector('.preferences-cancel');
+    cancelBtn?.addEventListener('click', () => {
+      modal.remove();
+    });
+    
+    // Save button
+    const saveBtn = modal.querySelector('.preferences-save');
+    saveBtn?.addEventListener('click', async () => {
+      const textarea = modal.querySelector('#workspaceContextPrompt') as HTMLTextAreaElement;
+      if (textarea && this.currentWorkspace) {
+        const newContext = textarea.value.trim() || null;
+        try {
+          const result = await window.electronAPI.workspace.updateContext(
+            this.currentWorkspace.id,
+            newContext
+          );
+          
+          if (result.success) {
+            // Update current workspace
+            this.currentWorkspace.context_prompt = newContext;
+            // Reload workspaces to get updated data
+            await this.loadWorkspaces();
+            modal.remove();
+            this.showNotification('Workspace context updated successfully');
+          } else {
+            this.showNotification(`Error: ${result.error || 'Failed to update context'}`);
+          }
+        } catch (error) {
+          console.error('Error updating workspace context:', error);
+          this.showNotification(`Error: ${String(error)}`);
+        }
+      }
+    });
+    
+    // Close on backdrop click
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        modal.remove();
+      }
+    });
+    
+    // Close on Escape key
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        modal.remove();
+        document.removeEventListener('keydown', handleEscape);
+      }
+    };
+    document.addEventListener('keydown', handleEscape);
+    
+    // Focus textarea
+    setTimeout(() => {
+      const textarea = modal.querySelector('#workspaceContextPrompt') as HTMLTextAreaElement;
+      textarea?.focus();
+      textarea?.setSelectionRange(textarea.value.length, textarea.value.length);
+    }, 100);
+  }
+
   private showNotification(message: string) {
     const notification = document.createElement('div');
     notification.className = 'notification';
@@ -340,15 +453,6 @@ class AssetsManager {
       }
     });
 
-    window.electronAPI.on?.('menu:toggleAISearch', () => {
-      this.useSemanticSearch = !this.useSemanticSearch;
-      if (this.searchQuery && this.searchQuery.length >= 2) {
-        this.performSearch();
-      } else {
-        this.searchResults = [];
-        this.debouncedRender();
-      }
-    });
 
     // Preferences menu
     window.electronAPI.on?.('menu:preferences', () => {
@@ -560,6 +664,9 @@ Assets:
         <!-- Top Navigation -->
         <div class="top-nav">
           <div class="nav-brand">
+            <button id="homeBtn" class="home-btn" title="Home">
+              ⌂
+            </button>
             <span class="brand-icon">◆</span>
             <span class="brand-text">Assets</span>
           </div>
@@ -570,13 +677,10 @@ Assets:
                 type="text" 
                 id="searchBar" 
                 class="search-bar" 
-                placeholder="${this.useSemanticSearch ? 'Search with AI...' : 'Search assets...'}" 
+                placeholder="Search assets..." 
                 value="${this.searchQuery}"
               />
-            <button id="toggleSemanticSearch" class="search-mode ${this.useSemanticSearch ? 'active' : ''}" title="Toggle AI search">
-              ${this.useSemanticSearch ? '⚡' : '⌕'}
-            </button>
-            ${this.isSearchingWithAI ? '<span class="search-loading">⟳</span>' : ''}
+              ${this.isSearchingWithAI ? '<span class="search-loading">⟳</span>' : ''}
             </div>
           ` : '<div class="search-wrapper"></div>'}
 
@@ -596,9 +700,6 @@ Assets:
                 ${this.queueStatus.processing > 0 ? '⏱' : '⚡'}
               </button>
             ` : ''}
-            <button id="homeBtn" class="btn-action" title="Home">
-              ⌂
-            </button>
           </div>
         </div>
 
@@ -615,6 +716,7 @@ Assets:
         <!-- Info Bar -->
         <div class="info-bar">
           <span class="workspace-name-badge">${this.currentWorkspace.name}</span>
+          <button class="workspace-context-btn" title="Edit workspace context prompt" data-action="edit-context">⚙️</button>
           ${this.activeTab === 'assets' ? `
             <span class="asset-count">${allMediaFiles.length} assets</span>
             <span class="folder-path">${this.currentFolder}</span>
@@ -718,7 +820,12 @@ Assets:
     }
 
     if (this.viewMode === 'table') {
-      return this.renderTableView(filteredFiles);
+      // Table view with pagination for performance
+      const totalPages = Math.ceil(filteredFiles.length / this.itemsPerPage);
+      const startIndex = this.currentPage * this.itemsPerPage;
+      const endIndex = Math.min(startIndex + this.itemsPerPage, filteredFiles.length);
+      const paginatedFiles = filteredFiles.slice(startIndex, endIndex);
+      return this.renderTableView(paginatedFiles) + (totalPages > 1 ? this.renderPagination(totalPages) : '');
     }
 
     // Grid view with pagination for performance
@@ -836,7 +943,7 @@ Assets:
                       ${isImage 
                         ? `<img src="${fileUrl}" alt="${file.name}" loading="lazy" />`
                         : isVideo
-                        ? `<video src="${fileUrl}" muted preload="metadata" data-timestamp="${index * 10}"></video>
+                        ? `<video src="${fileUrl}" muted preload="none" data-src="${fileUrl}" data-timestamp="${index * 10}"></video>
                            <div class="play-overlay-small">▷</div>`
                         : ''
                       }
@@ -977,6 +1084,14 @@ Assets:
       this.attachEventListeners();
     });
 
+    // Workspace context button
+    const contextBtn = document.querySelector('.workspace-context-btn');
+    contextBtn?.addEventListener('click', () => {
+      if (this.currentWorkspace) {
+        this.showWorkspaceContextDialog();
+      }
+    });
+
     // Select folder button (for adding assets to current workspace)
     const selectFolderBtn = document.getElementById('selectFolderBtn');
     selectFolderBtn?.addEventListener('click', () => this.handleSelectFolder());
@@ -1011,8 +1126,29 @@ Assets:
             
             // Only render if we're actually clearing a valid search (going from 2+ chars to <2 chars)
             // This prevents reload when typing first character or building new query
+            // Check if search input is focused - if so, preserve focus after render
+            const searchInputFocused = document.activeElement === e.target;
             if (wasClearingValidSearch || hadActiveResults) {
-              this.debouncedRender();
+              if (searchInputFocused) {
+                // Use immediate render with focus restoration for better UX
+                this.render();
+                this.attachEventListeners();
+                const newSearchBar = document.getElementById('searchBar') as HTMLInputElement;
+                if (newSearchBar) {
+                  requestAnimationFrame(() => {
+                    newSearchBar.focus();
+                    const cursorPos = newQuery.length;
+                    if (newSearchBar.setSelectionRange) {
+                      newSearchBar.setSelectionRange(cursorPos, cursorPos);
+                    }
+                  });
+                }
+                if (this.activeTab === 'assets') {
+                  this.setupVideoThumbnails();
+                }
+              } else {
+                this.debouncedRender();
+              }
             }
           }
         };
@@ -1057,18 +1193,6 @@ Assets:
       searchBar.addEventListener('keydown', this.searchKeyDownHandler);
     }
 
-    // Toggle semantic search
-    const toggleSemanticBtn = document.getElementById('toggleSemanticSearch');
-    toggleSemanticBtn?.addEventListener('click', () => {
-      this.useSemanticSearch = !this.useSemanticSearch;
-      // Re-run search with new mode if there's a query
-      if (this.searchQuery && this.searchQuery.length >= 2) {
-        this.performSearch();
-      } else {
-        this.searchResults = [];
-        this.debouncedRender();
-      }
-    });
 
     // View toggle buttons
     const viewGridBtn = document.getElementById('viewGridBtn');
@@ -1176,15 +1300,32 @@ Assets:
     // Close modal
     const modal = document.getElementById('previewModal');
     const closeBtn = modal?.querySelector('.close');
-    closeBtn?.addEventListener('click', () => {
+    
+    const closeModal = () => {
+      // Pause any playing video in the modal
+      const video = modal?.querySelector('video');
+      if (video) {
+        video.pause();
+        video.currentTime = 0; // Reset to beginning
+      }
       modal?.classList.remove('active');
-    });
+    };
+    
+    closeBtn?.addEventListener('click', closeModal);
 
     modal?.addEventListener('click', (e) => {
       if (e.target === modal) {
-        modal.classList.remove('active');
+        closeModal();
       }
     });
+    
+    // Close modal on Escape key
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && modal?.classList.contains('active')) {
+        closeModal();
+      }
+    };
+    document.addEventListener('keydown', handleEscape);
 
     // Setup video thumbnails after render
     setTimeout(() => this.setupVideoThumbnails(), 100);
@@ -1194,21 +1335,25 @@ Assets:
     if (!this.searchQuery || this.searchQuery.length < 2) {
       this.searchResults = [];
       this.isSearchingWithAI = false;
+      this.updateSearchLoadingUI(false);
       this.debouncedRender();
       return;
     }
 
     try {
-      console.log('[Search] Performing search for:', this.searchQuery, 'semantic:', this.useSemanticSearch);
-      this.searchResults = await window.electronAPI.vlm.search(this.searchQuery, this.useSemanticSearch);
-      console.log('[Search] Results:', this.searchResults.length);
+      console.log('[Search] Performing unified hybrid search for:', this.searchQuery);
+      this.searchResults = await window.electronAPI.vlm.search(this.searchQuery);
+      console.log('[Search] Found', this.searchResults.length, 'results');
     } catch (error) {
       console.error('[Search] Error:', error);
       this.searchResults = [];
+      // Show error state (optional - could add error indicator)
+    } finally {
+      // Always update UI state regardless of success/failure
+      this.isSearchingWithAI = false;
+      this.updateSearchLoadingUI(false);
+      this.debouncedRender();
     }
-    
-    this.isSearchingWithAI = false;
-    this.debouncedRender();
   }
 
   private renderTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -1216,11 +1361,33 @@ Assets:
     if (this.renderTimeout) {
       clearTimeout(this.renderTimeout);
     }
+    
+    // Check if search input has focus before rendering
+    const searchBar = document.getElementById('searchBar') as HTMLInputElement;
+    const hadSearchFocus = searchBar && document.activeElement === searchBar;
+    
     // Use requestAnimationFrame for smoother rendering
     this.renderTimeout = setTimeout(() => {
       requestAnimationFrame(() => {
         this.render();
         this.attachEventListeners();
+        
+        // Restore focus to search input if it had focus before
+        if (hadSearchFocus) {
+          const newSearchBar = document.getElementById('searchBar') as HTMLInputElement;
+          if (newSearchBar) {
+            // Use setTimeout to ensure DOM is ready
+            setTimeout(() => {
+              newSearchBar.focus();
+              // Restore cursor position if possible
+              const cursorPos = this.searchQuery.length;
+              if (newSearchBar.setSelectionRange) {
+                newSearchBar.setSelectionRange(cursorPos, cursorPos);
+              }
+            }, 0);
+          }
+        }
+        
         if (this.activeTab === 'assets') {
           this.setupVideoThumbnails();
         }
@@ -1355,8 +1522,53 @@ Assets:
       }
     });
 
-    // Set video thumbnails for table view (already loaded)
-    document.querySelectorAll('.table-thumbnail video').forEach((video) => {
+    // Handle table view videos with lazy loading (data-src) using a single observer
+    const tableVideos = document.querySelectorAll('.table-thumbnail video[data-src]');
+    if (tableVideos.length > 0) {
+      // Create a single observer for all table rows
+      const tableObserver = new IntersectionObserver((entries) => {
+        entries.forEach(entry => {
+          if (entry.isIntersecting) {
+            const row = entry.target as HTMLElement;
+            const vid = row.querySelector('video[data-src]') as HTMLVideoElement;
+            
+            if (vid && vid.dataset.src) {
+              // Load video source when row is visible
+              vid.src = vid.dataset.src;
+              vid.preload = 'metadata';
+              vid.removeAttribute('data-src');
+              
+              const timestamp = parseInt(vid.getAttribute('data-timestamp') || '0');
+              vid.addEventListener('loadedmetadata', () => {
+                if (vid.duration > timestamp) {
+                  vid.currentTime = Math.min(timestamp, vid.duration * 0.1);
+                }
+              }, { once: true });
+              
+              // Try to seek immediately if metadata is already loaded
+              if (vid.readyState >= 1 && vid.duration > timestamp) {
+                vid.currentTime = Math.min(timestamp, vid.duration * 0.1);
+              }
+              
+              tableObserver.unobserve(row);
+            }
+          }
+        });
+      }, {
+        rootMargin: '100px'
+      });
+      
+      // Observe all table rows containing lazy videos
+      tableVideos.forEach(video => {
+        const tableRow = (video as HTMLElement).closest('.table-row');
+        if (tableRow) {
+          tableObserver.observe(tableRow);
+        }
+      });
+    }
+
+    // Set video thumbnails for table view videos already loaded (no data-src)
+    document.querySelectorAll('.table-thumbnail video:not([data-src])').forEach((video) => {
       const videoElement = video as HTMLVideoElement;
       const timestamp = parseInt(videoElement.getAttribute('data-timestamp') || '0');
       
