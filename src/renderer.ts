@@ -23,6 +23,19 @@ interface SearchResult {
   score: number;
 }
 
+interface KeyframeMatch {
+  timestamp: number;
+  caption: string;
+  score: number;
+}
+
+interface TimestampSearchResult {
+  path: string;
+  type: string;
+  matches: KeyframeMatch[];
+  totalScore: number;
+}
+
 // Type definitions for Electron API
 declare global {
   interface Window {
@@ -62,6 +75,9 @@ declare global {
         getAssetsTags: (assetPaths: string[]) => Promise<Record<string, { tags: string[]; caption: string | null; status: string | null }>>;
         getTranscript: (assetPath: string) => Promise<{ segments: Array<{ text: string; start_time: number; end_time: number }>; fullText: string }>;
         search: (query: string) => Promise<SearchResult[]>;
+        searchWithTimestamps: (query: string) => Promise<TimestampSearchResult[]>;
+        getVideoTimeline: (assetPath: string) => Promise<{ keyframes: Array<{ frame_time: number; caption: string }>; segments: Array<{ text: string; start_time: number; end_time: number }> }>;
+        reprocessForKeyframes: () => Promise<{ success: boolean; processed?: number; error?: string }>;
         isReady: () => Promise<{ modelsReady: boolean; isProcessing: boolean }>;
         initModels: () => Promise<{ success: boolean; error?: string }>;
         onQueueUpdated: (callback: (data: VLMQueueStatus) => void) => () => void;
@@ -103,7 +119,7 @@ class AssetsManager {
   private currentWorkspace: Workspace | null = null;
   private mediaFiles: MediaFile[] = [];
   private featuredFile: MediaFile | null = null;
-  private searchQuery: string = '';
+  private searchQuery = '';
   private viewMode: 'grid' | 'table' = 'grid';
   private activeTab: 'assets' | 'editor' = 'assets';
   private workspaces: Workspace[] = [];
@@ -119,6 +135,7 @@ class AssetsManager {
   private loadingModel = '';
   private assetTags: Record<string, { tags: string[]; caption: string | null; status: string | null }> = {};
   private searchResults: SearchResult[] = [];
+  private timestampSearchResults: TimestampSearchResult[] = [];
   private isSearchingWithAI = false;
   private searchTimeout: ReturnType<typeof setTimeout> | null = null;
   private searchInputHandler: ((e: Event) => void) | null = null;
@@ -890,6 +907,14 @@ Assets:
     `;
   }
 
+  private escapeHtml(text: string): string {
+    return text
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
+
   private renderMediaGrid(files: MediaFile[]): string {
     return files
       .map((file, index) => {
@@ -901,6 +926,41 @@ Assets:
         const tagInfo = this.assetTags[file.path];
         const tags = tagInfo?.tags || file.tags || [];
         const status = tagInfo?.status || file.processingStatus;
+        
+        const timestampResult = this.timestampSearchResults.find((r) => r.path === file.path);
+        let searchMatchHtml = '';
+        if (timestampResult && timestampResult.matches.length > 0) {
+          const firstMatch = timestampResult.matches[0];
+          const timeStr = this.formatTimestamp(firstMatch.timestamp);
+          const shortCaption =
+            firstMatch.caption.length > 72
+              ? this.escapeHtml(firstMatch.caption.slice(0, 72).trim()) + '…'
+              : this.escapeHtml(firstMatch.caption);
+          searchMatchHtml = `
+            <div class="search-match-inline">
+              <span class="match-timestamp">${timeStr}</span>
+              <span class="match-caption">${shortCaption}</span>
+            </div>`;
+          if (timestampResult.matches.length > 1) {
+            const timelineId = 'timeline-' + String(index).replace(/[^a-zA-Z0-9-_]/g, '_');
+            searchMatchHtml += `
+              <button type="button" class="expand-timeline-btn" data-path="${file.path}" data-timeline-id="${timelineId}">
+                +${timestampResult.matches.length - 1}
+              </button>
+              <div class="timeline-matches" id="${timelineId}" style="display: none;">
+                ${timestampResult.matches
+                  .slice(1)
+                  .map(
+                    (m) => `
+                  <div class="timeline-match-item">
+                    <span class="match-timestamp">${this.formatTimestamp(m.timestamp)}</span>
+                    <span class="match-caption">${this.escapeHtml(m.caption.length > 80 ? m.caption.slice(0, 80) + '…' : m.caption)}</span>
+                  </div>`
+                  )
+                  .join('')}
+              </div>`;
+          }
+        }
         
         // Use lazy loading for videos - only load when visible
         return `
@@ -922,9 +982,10 @@ Assets:
             <div class="media-info">
               <div class="media-name" title="${file.name}">${this.getDisplayName(file.name)}</div>
               <div class="media-tags">
-                ${tags.slice(0, 3).map(tag => `<span class="tag">${tag}</span>`).join('')}
-                ${tags.length > 3 ? `<span class="tag-more">+${tags.length - 3}</span>` : ''}
+                ${tags.slice(0, 2).map(tag => `<span class="tag">${tag}</span>`).join('')}
+                ${tags.length > 2 ? `<span class="tag-more">+${tags.length - 2}</span>` : ''}
               </div>
+              ${searchMatchHtml}
               <div class="media-meta">
                 <span>${sizeMB} MB</span>
               </div>
@@ -957,11 +1018,16 @@ Assets:
               const caption = tagInfo?.caption || file.caption || '';
               const status = tagInfo?.status || file.processingStatus;
               const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-              
+              const timestampResult = this.timestampSearchResults.find((r) => r.path === file.path);
+              const firstMatch = timestampResult?.matches[0];
+              const matchDesc = firstMatch
+                ? ` [${this.formatTimestamp(firstMatch.timestamp)}] ${firstMatch.caption}${timestampResult && timestampResult.matches.length > 1 ? ` (+${timestampResult.matches.length - 1} more)` : ''}`
+                : '';
               // Combine caption and tags into description
               const description = caption || this.generateDescription(file);
               const tagsText = tags.length > 0 ? tags.join(', ') : '';
-              const fullDescription = tagsText ? `${description} [Tags: ${tagsText}]` : description;
+              let fullDescription = tagsText ? `${description} [Tags: ${tagsText}]` : description;
+              if (matchDesc) fullDescription += matchDesc;
               
               return `
                 <tr class="table-row ${this.featuredFile?.path === file.path ? 'selected' : ''}" data-path="${file.path}">
@@ -1160,6 +1226,7 @@ Assets:
             }
             this.isSearchingWithAI = false;
             this.searchResults = [];
+            this.timestampSearchResults = [];
             this.lastSearchQuery = '';
             this.updateSearchLoadingUI(false);
             
@@ -1289,8 +1356,29 @@ Assets:
       }
     });
 
+    // Expand timeline button (search timestamp matches)
+    document.querySelectorAll('.expand-timeline-btn').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const timelineId = btn.getAttribute('data-timeline-id');
+        const path = btn.getAttribute('data-path');
+        if (timelineId) {
+          const timeline = document.getElementById(timelineId);
+          if (timeline) {
+            const isHidden = timeline.style.display === 'none';
+            timeline.style.display = isHidden ? 'block' : 'none';
+            const result = path ? this.timestampSearchResults.find((r) => r.path === path) : null;
+            btn.textContent = isHidden
+              ? (result ? `Hide matches` : 'Hide matches')
+              : (result ? `+${result.matches.length - 1} more matches` : '+ more matches');
+          }
+        }
+      });
+    });
+
     // Media item clicks
     document.addEventListener('click', (e) => {
+      if ((e.target as HTMLElement).closest('.expand-timeline-btn')) return;
       const mediaItem = (e.target as HTMLElement).closest('.media-item');
       if (mediaItem) {
         const filePath = mediaItem.getAttribute('data-path');
@@ -1380,12 +1468,19 @@ Assets:
     }
 
     try {
-      console.log('[Search] Performing unified hybrid search for:', this.searchQuery);
-      this.searchResults = await window.electronAPI.vlm.search(this.searchQuery);
-      console.log('[Search] Found', this.searchResults.length, 'results');
+      console.log('[Search] Performing timestamp search for:', this.searchQuery);
+      this.timestampSearchResults = await window.electronAPI.vlm.searchWithTimestamps(this.searchQuery);
+      this.searchResults = this.timestampSearchResults.map((r) => ({
+        path: r.path,
+        tags: [],
+        caption: r.matches[0]?.caption ?? null,
+        score: r.totalScore,
+      }));
+      console.log('[Search] Found', this.timestampSearchResults.length, 'results with timestamps');
     } catch (error) {
       console.error('[Search] Error:', error);
       this.searchResults = [];
+      this.timestampSearchResults = [];
       // Show error state (optional - could add error indicator)
     } finally {
       // Always update UI state regardless of success/failure
@@ -1595,6 +1690,7 @@ Assets:
           </div>
           <div class="preferences-footer">
             <button class="btn btn-secondary preferences-close">Close</button>
+            <button class="btn btn-secondary" id="reprocessKeyframesBtn" title="Generate keyframe embeddings for existing videos (enables timestamp search)">Generate Keyframe Embeddings</button>
             <button class="btn btn-primary" id="refreshQueueBtn">Refresh</button>
           </div>
         </div>
@@ -1613,6 +1709,24 @@ Assets:
       refreshBtn?.addEventListener('click', () => {
         modal.remove();
         this.showQueueView();
+      });
+
+      // Generate keyframe embeddings (one-time for existing videos)
+      const reprocessBtn = modal.querySelector('#reprocessKeyframesBtn');
+      reprocessBtn?.addEventListener('click', async () => {
+        (reprocessBtn as HTMLButtonElement).disabled = true;
+        (reprocessBtn as HTMLButtonElement).textContent = 'Generating…';
+        try {
+          const result = await window.electronAPI.vlm.reprocessForKeyframes();
+          if (result.success) {
+            this.showNotification(`Keyframe embeddings generated for ${result.processed ?? 0} videos.`);
+          } else {
+            this.showNotification(`Failed: ${result.error ?? 'Unknown error'}`, true);
+          }
+        } finally {
+          (reprocessBtn as HTMLButtonElement).disabled = false;
+          (reprocessBtn as HTMLButtonElement).textContent = 'Generate Keyframe Embeddings';
+        }
       });
       
       // Retry buttons
@@ -1880,6 +1994,32 @@ Assets:
     }
   }
 
+  /**
+   * Format timestamp in seconds to MM:SS or HH:MM:SS format
+   */
+  private formatTimestamp(seconds: number): string {
+    const hours = Math.floor(seconds / 3600);
+    const minutes = Math.floor((seconds % 3600) / 60);
+    const secs = Math.floor(seconds % 60);
+    
+    if (hours > 0) {
+      return `${hours}:${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+    }
+    return `${minutes}:${secs.toString().padStart(2, '0')}`;
+  }
+
+  /**
+   * Find transcript segments that overlap with a given timestamp
+   */
+  private findOverlappingTranscripts(
+    timestamp: number,
+    segments: Array<{ text: string; start_time: number; end_time: number }>
+  ): Array<{ text: string; start_time: number; end_time: number }> {
+    return segments.filter(
+      seg => seg.start_time <= timestamp && timestamp <= seg.end_time
+    );
+  }
+
   private async showPreview(file: MediaFile) {
     const modal = document.getElementById('previewModal');
     const previewContent = document.getElementById('previewContent');
@@ -1910,12 +2050,74 @@ Assets:
 
     // Get transcript for videos
     let transcript = '';
+    let timelineData: { keyframes: Array<{ frame_time: number; caption: string }>; segments: Array<{ text: string; start_time: number; end_time: number }> } | null = null;
+    
     if (isVideo) {
       try {
         const transcriptData = await window.electronAPI.vlm.getTranscript(file.path);
         transcript = transcriptData.fullText;
+        
+        // Get timeline data (keyframes + segments)
+        timelineData = await window.electronAPI.vlm.getVideoTimeline(file.path);
       } catch (e) {
-        console.error('Error loading transcript:', e);
+        console.error('Error loading transcript/timeline:', e);
+      }
+    }
+
+    // Build timeline HTML for videos
+    let timelineHTML = '';
+    if (isVideo && timelineData) {
+      const { keyframes, segments } = timelineData;
+      
+      if (keyframes.length > 0 || segments.length > 0) {
+        timelineHTML = '<div class="info-section"><span class="info-label">Timeline:</span>';
+        
+        // Show keyframes with linked transcripts
+        if (keyframes.length > 0) {
+          timelineHTML += '<div class="timeline-keyframes" style="margin-top: 8px;">';
+          timelineHTML += '<strong style="display: block; margin-bottom: 8px;">Keyframes:</strong>';
+          
+          for (const kf of keyframes) {
+            const timeStr = this.formatTimestamp(kf.frame_time);
+            const overlappingSegs = this.findOverlappingTranscripts(kf.frame_time, segments);
+            
+            timelineHTML += `<div class="timeline-item" style="margin-bottom: 12px; padding: 8px; background: #f5f5f5; border-radius: 4px;">`;
+            timelineHTML += `<div style="font-weight: 600; color: #333; margin-bottom: 4px;">${timeStr}</div>`;
+            timelineHTML += `<div style="color: #666; font-size: 0.9em; margin-bottom: 4px;">${kf.caption || '(no caption)'}</div>`;
+            
+            if (overlappingSegs.length > 0) {
+              timelineHTML += `<div style="color: #888; font-size: 0.85em; font-style: italic; margin-top: 4px; padding-left: 8px; border-left: 2px solid #ccc;">`;
+              timelineHTML += overlappingSegs.map(seg => 
+                `"${seg.text}"`
+              ).join(' ');
+              timelineHTML += `</div>`;
+            }
+            
+            timelineHTML += `</div>`;
+          }
+          
+          timelineHTML += '</div>';
+        }
+        
+        // Show transcript segments with timestamps
+        if (segments.length > 0) {
+          timelineHTML += '<div class="timeline-transcript" style="margin-top: 16px;">';
+          timelineHTML += '<strong style="display: block; margin-bottom: 8px;">Transcript Segments:</strong>';
+          
+          for (const seg of segments) {
+            const startStr = this.formatTimestamp(seg.start_time);
+            const endStr = this.formatTimestamp(seg.end_time);
+            
+            timelineHTML += `<div class="transcript-segment" style="margin-bottom: 8px; padding: 6px; background: #fafafa; border-radius: 4px;">`;
+            timelineHTML += `<span style="color: #666; font-size: 0.85em; font-weight: 600;">[${startStr} – ${endStr}]</span> `;
+            timelineHTML += `<span style="color: #333;">${seg.text}</span>`;
+            timelineHTML += `</div>`;
+          }
+          
+          timelineHTML += '</div>';
+        }
+        
+        timelineHTML += '</div>';
       }
     }
 
@@ -1943,10 +2145,12 @@ Assets:
       
       ${transcript ? `
         <div class="info-section">
-          <span class="info-label">Transcript:</span>
+          <span class="info-label">Full Transcript:</span>
           <p class="ai-transcript">${transcript}</p>
         </div>
       ` : ''}
+      
+      ${timelineHTML}
       
       <div class="info-row">
         <span class="info-label">Size:</span>

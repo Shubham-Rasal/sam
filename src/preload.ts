@@ -126,9 +126,21 @@ try {
       getTranscript: (assetPath: string) => 
         ipcRenderer.invoke('vlm:getTranscript', assetPath),
       
+      // Get video timeline (keyframes with timestamps + transcript segments)
+      getVideoTimeline: (assetPath: string) => 
+        ipcRenderer.invoke('vlm:getVideoTimeline', assetPath),
+      
       // Search assets by text query (unified hybrid search)
       search: (query: string) => 
         ipcRenderer.invoke('vlm:search', query),
+      
+      // Search with timestamps (keyframe-level, returns matching moments)
+      searchWithTimestamps: (query: string) => 
+        ipcRenderer.invoke('vlm:searchWithTimestamps', query),
+      
+      // Generate keyframe embeddings for existing videos (one-time reprocess)
+      reprocessForKeyframes: () => 
+        ipcRenderer.invoke('vlm:reprocessForKeyframes'),
       
       // Check if models are ready
       isReady: () => 

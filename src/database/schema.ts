@@ -66,11 +66,13 @@ CREATE TABLE IF NOT EXISTS transcripts (
 CREATE TABLE IF NOT EXISTS embeddings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   asset_id INTEGER NOT NULL,
+  caption_id INTEGER,
   embedding BLOB NOT NULL,
-  embedding_type TEXT NOT NULL CHECK (embedding_type IN ('caption', 'transcript', 'combined')),
+  embedding_type TEXT NOT NULL CHECK (embedding_type IN ('caption', 'transcript', 'combined', 'keyframe')),
   dimension INTEGER NOT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
+  FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE,
+  FOREIGN KEY (caption_id) REFERENCES captions(id) ON DELETE CASCADE
 );
 
 -- Schema version tracking
@@ -143,8 +145,9 @@ export interface Transcript {
 export interface Embedding {
   id: number;
   asset_id: number;
+  caption_id: number | null;
   embedding: Buffer;
-  embedding_type: 'caption' | 'transcript' | 'combined';
+  embedding_type: 'caption' | 'transcript' | 'combined' | 'keyframe';
   dimension: number;
   created_at: string;
 }

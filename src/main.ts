@@ -1,9 +1,9 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, net, session, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, session, Menu } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
-import { pathToFileURL } from 'node:url';
+import { Readable } from 'node:stream';
 import started from 'electron-squirrel-startup';
 
 // Database and services imports
@@ -15,8 +15,11 @@ import {
   getTagsForAsset,
   getCaptionsForAsset,
   getTranscriptsForAsset,
+  getCompletedVideoAssets,
+  storeKeyframeEmbedding,
   searchAssets,
   hybridSearch,
+  hybridKeyframeSearch,
   resetProcessingStatus,
   hasPendingAssets,
   upsertWorkspace,
@@ -105,23 +108,83 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
-// Register custom protocol handler for local files with range support
+// Register custom protocol handler for local files with Range support for video seeking
 function registerAssetProtocol() {
-  session.defaultSession.protocol.handle('asset', (request) => {
+  session.defaultSession.protocol.handle('asset', async (request) => {
+    let filePath: string;
     try {
       const url = new URL(request.url);
-      const decodedPath = decodeURI(url.pathname);
-      const normalizedPath = decodedPath.startsWith('/')
-        ? decodedPath
-        : `/${decodedPath}`;
-      const filePath = path.normalize(normalizedPath);
-      const fileUrl = pathToFileURL(filePath).toString();
+      const decodedPath = decodeURIComponent(url.pathname);
+      const normalizedPath = decodedPath.startsWith('/') ? decodedPath : `/${decodedPath}`;
+      // On Windows, pathname may be /C:/foo/bar → C:\foo\bar
+      if (process.platform === 'win32' && /^\/[A-Za-z]:\//i.test(normalizedPath)) {
+        filePath = path.normalize(normalizedPath.slice(1).replace(/\//g, path.sep));
+      } else {
+        filePath = path.normalize(normalizedPath);
+      }
+    } catch (e) {
+      console.error('[Asset Protocol] Parse error:', request.url, e);
+      return new Response('Bad request', { status: 400 });
+    }
 
-      // Pass through headers (including Range) so video playback can seek
-      return net.fetch(fileUrl, { headers: request.headers });
+    try {
+      const stat = await fs.stat(filePath);
+      if (!stat.isFile()) {
+        return new Response('Not found', { status: 404 });
+      }
+      const fileSize = stat.size;
+      const rangeHeader = request.headers.get('Range') || request.headers.get('range');
+      const ext = path.extname(filePath).toLowerCase();
+      const mime: Record<string, string> = {
+        '.mp4': 'video/mp4',
+        '.webm': 'video/webm',
+        '.ogg': 'video/ogg',
+        '.mov': 'video/quicktime',
+        '.avi': 'video/x-msvideo',
+        '.mkv': 'video/x-matroska',
+      };
+      const contentType = mime[ext] || 'application/octet-stream';
+
+      const headers: Record<string, string> = {
+        'Accept-Ranges': 'bytes',
+        'Cache-Control': 'no-cache',
+        'Content-Type': contentType,
+      };
+
+      if (rangeHeader && rangeHeader.startsWith('bytes=')) {
+        const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
+        if (match) {
+          const [, startStr, endStr] = match;
+          const start = startStr === '' ? 0 : Math.min(parseInt(startStr, 10), fileSize - 1);
+          const end = endStr === '' ? fileSize - 1 : Math.min(parseInt(endStr, 10), fileSize - 1);
+          if (start <= end) {
+            const contentLength = end - start + 1;
+            headers['Content-Range'] = `bytes ${start}-${end}/${fileSize}`;
+            headers['Content-Length'] = String(contentLength);
+            const stream = fsSync.createReadStream(filePath, { start, end });
+            const webStream = Readable.toWeb(stream);
+            return new Response(webStream as unknown as ReadableStream<Uint8Array>, {
+              status: 206,
+              headers: { ...headers },
+            });
+          }
+        }
+      }
+
+      // No range or invalid range: return full file so video can load and seek later
+      headers['Content-Length'] = String(fileSize);
+      const stream = fsSync.createReadStream(filePath);
+      const webStream = Readable.toWeb(stream);
+      return new Response(webStream as unknown as ReadableStream<Uint8Array>, {
+        status: 200,
+        headers: { ...headers },
+      });
     } catch (error) {
-      console.error('[Asset Protocol] Error:', error, 'URL:', request.url);
-      return new Response('Not found', { status: 404 });
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        return new Response('Not found', { status: 404 });
+      }
+      console.error('[Asset Protocol] Error:', request.url, error);
+      return new Response('Internal error', { status: 500 });
     }
   });
 
@@ -387,6 +450,39 @@ function registerIpcHandlers() {
     }
   });
 
+  // Get video timeline (keyframes with timestamps + transcript segments)
+  ipcMain.handle('vlm:getVideoTimeline', (_event, assetPath: string) => {
+    try {
+      const asset = getAssetByPath(assetPath);
+      if (!asset || asset.type !== 'video') {
+        return { keyframes: [], segments: [] };
+      }
+      
+      const captions = getCaptionsForAsset(asset.id);
+      const transcripts = getTranscriptsForAsset(asset.id);
+      
+      // Filter keyframes: captions with frame_time > 0 (summary caption has frame_time: 0)
+      const keyframes = captions
+        .filter(c => c.frame_time > 0)
+        .map(c => ({
+          frame_time: c.frame_time,
+          caption: c.caption
+        }));
+      
+      // Get transcript segments
+      const segments = transcripts.map(t => ({
+        text: t.text,
+        start_time: t.start_time,
+        end_time: t.end_time
+      }));
+      
+      return { keyframes, segments };
+    } catch (error) {
+      console.error('Error getting video timeline:', error);
+      return { keyframes: [], segments: [] };
+    }
+  });
+
   // Search assets by text query
   ipcMain.handle('vlm:search', async (_event, query: string) => {
     try {
@@ -413,12 +509,61 @@ function registerIpcHandlers() {
     }
   });
 
+  // Search with timestamps (keyframe-level, returns matching moments)
+  ipcMain.handle('vlm:searchWithTimestamps', async (_event, query: string) => {
+    try {
+      let queryEmbedding: Float32Array | undefined;
+      try {
+        queryEmbedding = await generateEmbedding(query);
+      } catch (error) {
+        console.warn('[Search] Failed to generate embedding, using FTS only:', error);
+      }
+      const results = hybridKeyframeSearch(query, queryEmbedding, 20);
+      return results.map((r) => ({
+        path: r.asset.path,
+        type: r.asset.type,
+        matches: r.matches.map((m) => ({
+          timestamp: m.frameTime,
+          caption: m.caption,
+          score: m.score,
+        })),
+        totalScore: r.totalScore,
+      }));
+    } catch (error) {
+      console.error('Error searching with timestamps:', error);
+      return [];
+    }
+  });
+
   // Check if models are ready
   ipcMain.handle('vlm:isReady', () => {
     return {
       modelsReady: processingQueue.areModelsReady(),
       isProcessing: processingQueue.isActive(),
     };
+  });
+
+  // Reprocess existing videos to generate keyframe embeddings (one-time)
+  ipcMain.handle('vlm:reprocessForKeyframes', async () => {
+    try {
+      const videos = getCompletedVideoAssets();
+      console.log('[Reprocess] Generating keyframe embeddings for', videos.length, 'videos');
+      for (const video of videos) {
+        const keyframes = getCaptionsForAsset(video.id).filter((c) => c.frame_time > 0);
+        for (const kf of keyframes) {
+          try {
+            const embedding = await generateEmbedding(kf.caption);
+            storeKeyframeEmbedding(video.id, kf.id, embedding);
+          } catch (err) {
+            console.error('[Reprocess] Failed for keyframe', kf.id, err);
+          }
+        }
+      }
+      return { success: true, processed: videos.length };
+    } catch (error) {
+      console.error('[Reprocess] Error:', error);
+      return { success: false, error: String(error) };
+    }
   });
 
   // Initialize models proactively

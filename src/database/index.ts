@@ -44,6 +44,9 @@ export function initDatabase(): Database.Database {
   // Create tables
   db.exec(CREATE_TABLES_SQL);
 
+  // Migration: add caption_id and keyframe type to embeddings (for existing DBs)
+  migrateToKeyframeEmbeddings(db);
+
   // Check and update schema version
   const versionRow = db.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1').get() as { version: number } | undefined;
   
@@ -139,6 +142,54 @@ export function initDatabase(): Database.Database {
   
   console.log('[Database] Database initialized successfully');
   return db;
+}
+
+/**
+ * Migration: add caption_id and 'keyframe' embedding type to embeddings table.
+ * Safe to run multiple times (idempotent).
+ */
+export function migrateToKeyframeEmbeddings(database: Database.Database): void {
+  try {
+    const columns = database.prepare('PRAGMA table_info(embeddings)').all() as Array<{ name: string }>;
+    const hasCaptionId = columns.some(col => col.name === 'caption_id');
+
+    if (hasCaptionId) {
+      console.log('[Database] Keyframe embeddings migration already applied');
+      database.exec('CREATE INDEX IF NOT EXISTS idx_embeddings_caption_id ON embeddings(caption_id)');
+      return;
+    }
+
+    console.log('[Database] Applying keyframe embeddings migration...');
+
+    database.exec(`
+      CREATE TABLE embeddings_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        asset_id INTEGER NOT NULL,
+        caption_id INTEGER,
+        embedding BLOB NOT NULL,
+        embedding_type TEXT NOT NULL CHECK (embedding_type IN ('caption', 'transcript', 'combined', 'keyframe')),
+        dimension INTEGER NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE,
+        FOREIGN KEY (caption_id) REFERENCES captions(id) ON DELETE CASCADE
+      );
+
+      INSERT INTO embeddings_new (id, asset_id, caption_id, embedding, embedding_type, dimension, created_at)
+      SELECT id, asset_id, NULL, embedding, embedding_type, dimension, created_at
+      FROM embeddings;
+
+      DROP TABLE embeddings;
+      ALTER TABLE embeddings_new RENAME TO embeddings;
+
+      CREATE INDEX IF NOT EXISTS idx_embeddings_caption_id ON embeddings(caption_id);
+      CREATE INDEX IF NOT EXISTS idx_embeddings_asset_id ON embeddings(asset_id);
+    `);
+
+    console.log('[Database] Keyframe embeddings migration completed');
+  } catch (error) {
+    console.error('[Database] Keyframe embeddings migration failed:', error);
+    throw error;
+  }
 }
 
 /**
@@ -399,6 +450,16 @@ export function getAssetById(id: number): Asset | undefined {
 }
 
 /**
+ * Get all completed video assets (for keyframe embedding reprocess)
+ */
+export function getCompletedVideoAssets(): Array<{ id: number; path: string }> {
+  const database = getDatabase();
+  return database.prepare(
+    `SELECT id, path FROM assets WHERE type = 'video' AND processing_status = 'completed'`
+  ).all() as Array<{ id: number; path: string }>;
+}
+
+/**
  * Update asset processing status
  */
 export function updateAssetStatus(id: number, status: Asset['processing_status']): void {
@@ -584,29 +645,50 @@ export function deleteTranscriptsForAsset(assetId: number): void {
 // ============ Embedding Operations ============
 
 /**
- * Store an embedding for an asset
+ * Store an embedding for an asset (optionally linked to a caption for keyframe embeddings)
  */
-export function storeEmbedding(assetId: number, embedding: Float32Array, embeddingType: Embedding['embedding_type']): void {
+export function storeEmbedding(
+  assetId: number,
+  captionId: number | null,
+  embedding: Float32Array,
+  embeddingType: Embedding['embedding_type']
+): void {
   const database = getDatabase();
   const buffer = Buffer.from(embedding.buffer);
-  
-  // Delete existing embedding of same type
-  database.prepare('DELETE FROM embeddings WHERE asset_id = ? AND embedding_type = ?').run(assetId, embeddingType);
-  
-  database.prepare(`
-    INSERT INTO embeddings (asset_id, embedding, embedding_type, dimension)
-    VALUES (?, ?, ?, ?)
-  `).run(assetId, buffer, embeddingType, embedding.length);
+
+  if (captionId != null) {
+    database.prepare('DELETE FROM embeddings WHERE caption_id = ?').run(captionId);
+  } else {
+    database
+      .prepare('DELETE FROM embeddings WHERE asset_id = ? AND embedding_type = ? AND caption_id IS NULL')
+      .run(assetId, embeddingType);
+  }
+
+  database
+    .prepare(
+      `INSERT INTO embeddings (asset_id, caption_id, embedding, embedding_type, dimension)
+       VALUES (?, ?, ?, ?, ?)`
+    )
+    .run(assetId, captionId, buffer, embeddingType, embedding.length);
 }
 
 /**
- * Get embedding for an asset
+ * Store a keyframe embedding (convenience wrapper)
+ */
+export function storeKeyframeEmbedding(assetId: number, captionId: number, embedding: Float32Array): void {
+  storeEmbedding(assetId, captionId, embedding, 'keyframe');
+}
+
+/**
+ * Get embedding for an asset (asset-level only; for keyframe use caption_id in query)
  */
 export function getEmbedding(assetId: number, embeddingType: Embedding['embedding_type']): Float32Array | null {
   const database = getDatabase();
-  const row = database.prepare(`
-    SELECT embedding FROM embeddings WHERE asset_id = ? AND embedding_type = ?
-  `).get(assetId, embeddingType) as { embedding: Buffer } | undefined;
+  const row = database
+    .prepare(
+      `SELECT embedding FROM embeddings WHERE asset_id = ? AND embedding_type = ? AND caption_id IS NULL`
+    )
+    .get(assetId, embeddingType) as { embedding: Buffer } | undefined;
 
   if (!row) return null;
   return new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength / 4);
@@ -750,6 +832,213 @@ export function searchByEmbedding(queryEmbedding: Float32Array, limit = 20): Arr
 
   return results
     .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, limit);
+}
+
+/** Keyframe-level search result (asset + matching keyframes with timestamps) */
+export interface KeyframeSearchResult {
+  asset: Asset;
+  matches: Array<{
+    captionId: number;
+    caption: string;
+    frameTime: number;
+    score: number;
+  }>;
+  totalScore: number;
+}
+
+/**
+ * Search keyframe embeddings by vector similarity
+ */
+export function searchKeyframesByEmbedding(
+  queryEmbedding: Float32Array,
+  limit = 50
+): Array<{
+  assetId: number;
+  captionId: number;
+  caption: string;
+  frameTime: number;
+  similarity: number;
+}> {
+  const database = getDatabase();
+
+  const keyframes = database
+    .prepare(
+      `
+    SELECT
+      e.asset_id,
+      e.caption_id,
+      e.embedding,
+      c.caption,
+      c.frame_time
+    FROM embeddings e
+    JOIN captions c ON c.id = e.caption_id
+    WHERE e.embedding_type = 'keyframe'
+  `
+    )
+    .all() as Array<{
+    asset_id: number;
+    caption_id: number;
+    embedding: Buffer;
+    caption: string;
+    frame_time: number;
+  }>;
+
+  const results: Array<{
+    assetId: number;
+    captionId: number;
+    caption: string;
+    frameTime: number;
+    similarity: number;
+  }> = [];
+
+  for (const kf of keyframes) {
+    const embedding = new Float32Array(
+      kf.embedding.buffer,
+      kf.embedding.byteOffset,
+      kf.embedding.byteLength / 4
+    );
+    const similarity = cosineSimilarity(queryEmbedding, embedding);
+    results.push({
+      assetId: kf.asset_id,
+      captionId: kf.caption_id,
+      caption: kf.caption,
+      frameTime: kf.frame_time,
+      similarity,
+    });
+  }
+
+  return results
+    .sort((a, b) => b.similarity - a.similarity)
+    .slice(0, limit);
+}
+
+/**
+ * Search keyframe captions by text (LIKE match)
+ */
+export function searchKeyframesByFTS(
+  query: string,
+  limit = 50
+): Array<{
+  assetId: number;
+  captionId: number;
+  caption: string;
+  frameTime: number;
+  score: number;
+}> {
+  const database = getDatabase();
+
+  if (!query.trim()) {
+    return [];
+  }
+
+  const likePattern = `%${query.trim()}%`;
+
+  const rows = database
+    .prepare(
+      `
+    SELECT
+      c.asset_id,
+      c.id AS caption_id,
+      c.caption,
+      c.frame_time
+    FROM captions c
+    WHERE c.frame_time > 0 AND c.caption LIKE ?
+    ORDER BY c.frame_time
+    LIMIT ?
+  `
+    )
+    .all(likePattern, limit) as Array<{
+    asset_id: number;
+    caption_id: number;
+    caption: string;
+    frame_time: number;
+  }>;
+
+  return rows.map((r) => ({
+    assetId: r.asset_id,
+    captionId: r.caption_id,
+    caption: r.caption,
+    frameTime: r.frame_time,
+    score: 1.0,
+  }));
+}
+
+/**
+ * Hybrid keyframe search: combine FTS and embedding matches, group by asset
+ */
+export function hybridKeyframeSearch(
+  query: string,
+  queryEmbedding?: Float32Array,
+  limit = 20
+): KeyframeSearchResult[] {
+  const ftsMatches = searchKeyframesByFTS(query, limit * 3);
+  const embeddingMatches = queryEmbedding
+    ? searchKeyframesByEmbedding(queryEmbedding, limit * 3)
+    : [];
+
+  const assetMatches = new Map<
+    number,
+    {
+      asset: Asset | undefined;
+      matches: Array<{ captionId: number; caption: string; frameTime: number; score: number }>;
+      totalScore: number;
+    }
+  >();
+
+  for (const match of ftsMatches) {
+    if (!assetMatches.has(match.assetId)) {
+      assetMatches.set(match.assetId, {
+        asset: getAssetById(match.assetId),
+        matches: [],
+        totalScore: 0,
+      });
+    }
+    const entry = assetMatches.get(match.assetId)!;
+    entry.matches.push({
+      captionId: match.captionId,
+      caption: match.caption,
+      frameTime: match.frameTime,
+      score: match.score * 0.6,
+    });
+    entry.totalScore += match.score * 0.6;
+  }
+
+  for (const match of embeddingMatches) {
+    if (!assetMatches.has(match.assetId)) {
+      assetMatches.set(match.assetId, {
+        asset: getAssetById(match.assetId),
+        matches: [],
+        totalScore: 0,
+      });
+    }
+    const entry = assetMatches.get(match.assetId)!;
+    const existing = entry.matches.find((m) => m.captionId === match.captionId);
+    if (existing) {
+      existing.score += match.similarity * 0.4;
+    } else {
+      entry.matches.push({
+        captionId: match.captionId,
+        caption: match.caption,
+        frameTime: match.frameTime,
+        score: match.similarity * 0.4,
+      });
+    }
+    entry.totalScore += match.similarity * 0.4;
+  }
+
+  for (const entry of assetMatches.values()) {
+    entry.matches.sort((a, b) => b.score - a.score);
+  }
+
+  return Array.from(assetMatches.values())
+    .filter((entry): entry is typeof entry & { asset: Asset } => entry.asset != null)
+    .map((entry) => ({
+      asset: entry.asset,
+      matches: entry.matches,
+      totalScore: entry.totalScore,
+    }))
+    .sort((a, b) => b.totalScore - a.totalScore)
     .slice(0, limit);
 }
 
