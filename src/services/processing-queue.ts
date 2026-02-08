@@ -7,7 +7,7 @@ import { EventEmitter } from 'node:events';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import os from 'node:os';
-import { exec } from 'node:child_process';
+import { exec, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 
 import {
@@ -18,6 +18,7 @@ import {
   addCaption,
   addTranscriptSegments,
   storeEmbedding,
+  storeKeyframeEmbedding,
   updateFTSIndex,
   getPendingAssets,
   deleteTagsForAsset,
@@ -30,7 +31,7 @@ import {
 } from '../database';
 import { generateImageCaption, combineVideoCaptions, initVLMService } from './vlm-service';
 import { transcribeVideo, extractTagsFromTranscript, initWhisperService } from './whisper-service';
-import { generateCombinedEmbedding, initEmbeddingService } from './embedding-service';
+import { generateEmbedding, generateCombinedEmbedding, initEmbeddingService } from './embedding-service';
 
 const execAsync = promisify(exec);
 
@@ -271,63 +272,62 @@ class ProcessingQueue extends EventEmitter {
           tags.map((tag) => ({ tag, confidence: 1.0, source: 'vlm' as const }))
         );
       } else {
-        // Process video
-        // 1. Extract keyframes and caption them
-        const keyframeCaptions = await this.processVideoKeyframes(asset.path, contextPrompt);
-
-        if (keyframeCaptions.length > 0) {
-          const combined = combineVideoCaptions(keyframeCaptions);
-          caption = combined.summary;
-          tags = combined.tags;
-
-          // Store combined caption
-          addCaption(asset.id, caption);
-
-          // Store individual keyframe captions
-          // Note: frameIndex is approximate since we use scene detection, not fixed intervals
-          for (const kf of keyframeCaptions) {
-            if (kf.caption) {
-              // Approximate timestamp: scene-detected frames are roughly distributed over video
-              // Using frameIndex * 5 is a reasonable approximation
-              addCaption(asset.id, kf.caption, kf.frameIndex * 5);
-            }
-          }
-
-          // Store VLM tags
-          addTags(
-            asset.id,
-            tags.map((tag) => ({ tag, confidence: 1.0, source: 'vlm' as const }))
-          );
-        }
-
-        // 2. Transcribe audio
+        // Process video: transcribe first so we can use audio to guide keyframe captioning
+        let transcriptSegments: Array<{ text: string; start_time: number; end_time: number }> = [];
         try {
           const transcription = await transcribeVideo(asset.path);
           transcriptText = transcription.text;
-
+          transcriptSegments = transcription.segments;
           if (transcription.segments.length > 0) {
             addTranscriptSegments(asset.id, transcription.segments);
           }
-
-          // Extract tags from transcript
           const transcriptTags = extractTagsFromTranscript(transcriptText);
           if (transcriptTags.length > 0) {
             addTags(
               asset.id,
               transcriptTags.map((tag) => ({ tag, confidence: 0.8, source: 'whisper' as const }))
             );
-            tags = [...tags, ...transcriptTags];
+            tags = [...transcriptTags];
           }
         } catch (error) {
           console.error('[Processing Queue] Transcription failed:', error);
-          // Continue without transcription
+        }
+
+        // Extract keyframes and caption them using transcript to guide the prompt per timestamp
+        const keyframeCaptions = await this.processVideoKeyframes(
+          asset.path,
+          contextPrompt,
+          transcriptSegments
+        );
+
+        if (keyframeCaptions.length > 0) {
+          const combined = combineVideoCaptions(keyframeCaptions);
+          caption = combined.summary;
+          tags = [...tags, ...combined.tags];
+
+          addCaption(asset.id, caption, 0);
+          for (const kf of keyframeCaptions) {
+            if (kf.caption) {
+              const captionRecord = addCaption(asset.id, kf.caption, kf.timestampSeconds);
+              try {
+                const keyframeEmbedding = await generateEmbedding(kf.caption);
+                storeKeyframeEmbedding(asset.id, captionRecord.id, keyframeEmbedding);
+              } catch (error) {
+                console.error('[Processing Queue] Failed to generate keyframe embedding:', error);
+              }
+            }
+          }
+          addTags(
+            asset.id,
+            combined.tags.map((tag) => ({ tag, confidence: 1.0, source: 'vlm' as const }))
+          );
         }
       }
 
-      // 3. Generate embedding
+      // 3. Generate asset-level combined embedding
       try {
         const embedding = await generateCombinedEmbedding(caption, transcriptText);
-        storeEmbedding(asset.id, embedding, 'combined');
+        storeEmbedding(asset.id, null, embedding, 'combined');
       } catch (error) {
         console.error('[Processing Queue] Embedding generation failed:', error);
       }
@@ -361,13 +361,123 @@ class ProcessingQueue extends EventEmitter {
   }
 
   /**
-   * Extract keyframes from video and caption them
+   * Get video duration using ffprobe
    */
+  private async getVideoDuration(videoPath: string): Promise<number | null> {
+    try {
+      const { stdout } = await execAsync(
+        `ffprobe -v error -show_entries format=duration -of default=noprint_wrappers=1:nokey=1 "${videoPath}"`
+      );
+      const duration = parseFloat(stdout.trim());
+      return isNaN(duration) ? null : duration;
+    } catch (error) {
+      console.warn('[Processing Queue] Failed to get video duration:', error);
+      return null;
+    }
+  }
+
+  /**
+   * Extract keyframes from video using ffmpeg with spawn to capture stderr
+   * Returns array of { framePath, timestamp } pairs
+   */
+  private async extractKeyframesWithTimestamps(
+    videoPath: string,
+    tempDir: string,
+    filter: string,
+    maxFrames: number
+  ): Promise<Array<{ framePath: string; timestamp: number }>> {
+    return new Promise((resolve, reject) => {
+      const outputPattern = path.join(tempDir, 'frame_%04d.jpg');
+      const timestamps: number[] = [];
+      let stderrBuffer = '';
+
+      const ffmpeg = spawn('ffmpeg', [
+        '-i', videoPath,
+        '-vf', `${filter},showinfo`,
+        '-vsync', 'vfr',
+        '-frames:v', maxFrames.toString(),
+        outputPattern
+      ], {
+        stdio: ['ignore', 'pipe', 'pipe']
+      });
+
+      // Parse stderr for pts_time
+      ffmpeg.stderr?.on('data', (data: Buffer) => {
+        stderrBuffer += data.toString();
+        const lines = stderrBuffer.split('\n');
+        stderrBuffer = lines.pop() || ''; // Keep incomplete line
+
+        for (const line of lines) {
+          // Look for pts_time in showinfo output
+          // Format: "pts_time:12.345" or "n:123 pts_time:12.345"
+          const match = line.match(/pts_time:([\d.]+)/);
+          if (match) {
+            const timestamp = parseFloat(match[1]);
+            if (!isNaN(timestamp)) {
+              timestamps.push(timestamp);
+            }
+          }
+        }
+      });
+
+      ffmpeg.on('close', (code) => {
+        // Get list of extracted frames (even if exit code is non-zero, frames might have been extracted)
+        fs.readdir(tempDir)
+          .then(frames => {
+            const framePaths = frames
+              .filter((f) => f.endsWith('.jpg'))
+              .sort()
+              .map((f) => path.join(tempDir, f));
+
+            // If no frames extracted and exit code indicates error, reject
+            if (framePaths.length === 0 && code !== 0 && code !== null) {
+              reject(new Error(`ffmpeg exited with code ${code} and no frames were extracted`));
+              return;
+            }
+
+            // Match frames with timestamps (order should match)
+            const results: Array<{ framePath: string; timestamp: number }> = [];
+            for (let i = 0; i < framePaths.length; i++) {
+              const timestamp = i < timestamps.length ? timestamps[i] : 0;
+              results.push({ framePath: framePaths[i], timestamp });
+            }
+
+            resolve(results);
+          })
+          .catch(reject);
+      });
+
+      ffmpeg.on('error', reject);
+    });
+  }
+
+  /**
+   * Extract keyframes from video and caption them
+   * Returns keyframes with real timestamps from ffmpeg
+   */
+  /**
+   * Get transcript text overlapping a given timestamp (for prompt context)
+   */
+  private getTranscriptAtTimestamp(
+    timestampSeconds: number,
+    segments: Array<{ text: string; start_time: number; end_time: number }>
+  ): string {
+    const overlapping = segments.filter(
+      (s) => s.start_time <= timestampSeconds && timestampSeconds <= s.end_time
+    );
+    if (overlapping.length === 0) return '';
+    return overlapping
+      .map((s) => s.text.trim())
+      .filter(Boolean)
+      .join(' ');
+  }
+
   private async processVideoKeyframes(
     videoPath: string,
-    contextPrompt?: string | null
-  ): Promise<Array<{ frameIndex: number; caption: string; tags: string[] }>> {
-    const results: Array<{ frameIndex: number; caption: string; tags: string[] }> = [];
+    contextPrompt?: string | null,
+    transcriptSegments: Array<{ text: string; start_time: number; end_time: number }> = []
+  ): Promise<Array<{ frameIndex: number; caption: string; tags: string[]; timestampSeconds: number }>> {
+    const results: Array<{ frameIndex: number; caption: string; tags: string[]; timestampSeconds: number }> = [];
 
     // Check if ffmpeg is available
     try {
@@ -382,32 +492,81 @@ class ProcessingQueue extends EventEmitter {
     await fs.mkdir(tempDir, { recursive: true });
 
     try {
-      // Extract keyframes using scene change detection + first frame
-      // This captures frames at scene transitions (more meaningful) + first frame
-      const outputPattern = path.join(tempDir, 'frame_%04d.jpg');
-      // Scene detection: select frames where scene change > 0.3 (significant transitions)
-      // Also capture first frame (n=0) and limit to 15 frames total
-      await execAsync(
-        `ffmpeg -i "${videoPath}" -vf "select='gt(scene,0.3)+eq(n,0)',showinfo" -vsync vfr -frames:v 15 "${outputPattern}"`
+      // Get video duration for periodic sampling
+      const duration = await this.getVideoDuration(videoPath);
+      const allKeyframes: Array<{ framePath: string; timestamp: number }> = [];
+
+      // Phase 1: Scene detection (up to 40 frames, threshold 0.25 for more frames)
+      const sceneFrames = await this.extractKeyframesWithTimestamps(
+        videoPath,
+        tempDir,
+        "select='gt(scene,0.25)+eq(n,0)'",
+        40
       );
+      allKeyframes.push(...sceneFrames);
 
-      // Get list of extracted frames
-      const frames = await fs.readdir(tempDir);
-      const framePaths = frames
-        .filter((f) => f.endsWith('.jpg'))
-        .sort()
-        .map((f) => path.join(tempDir, f));
+      // Phase 2: Periodic sampling (one frame every 30 seconds) if video is long enough
+      if (duration && duration > 60) {
+        const periodicDir = path.join(tempDir, 'periodic');
+        await fs.mkdir(periodicDir, { recursive: true });
 
-      console.log('[Processing Queue] Extracted', framePaths.length, 'keyframes');
+        // Extract periodic frames: one every 30 seconds
+        const periodicFrames = await this.extractKeyframesWithTimestamps(
+          videoPath,
+          periodicDir,
+          "select='not(mod(t,30))'",
+          Math.ceil(duration / 30)
+        );
 
-      // Caption each frame
-      for (let i = 0; i < framePaths.length; i++) {
+        // Merge and dedupe: remove periodic frames that are within 2 seconds of scene frames
+        for (const periodic of periodicFrames) {
+          const tooClose = allKeyframes.some(
+            scene => Math.abs(scene.timestamp - periodic.timestamp) < 2
+          );
+          if (!tooClose) {
+            allKeyframes.push(periodic);
+          }
+        }
+      }
+
+      // Sort by timestamp and cap at 80 frames total
+      allKeyframes.sort((a, b) => a.timestamp - b.timestamp);
+      const finalKeyframes = allKeyframes.slice(0, 80);
+
+      console.log('[Processing Queue] Extracted', finalKeyframes.length, 'keyframes (transcript-guided prompts:', transcriptSegments.length > 0, ')');
+
+      // Caption each frame with a prompt guided by what is being said at that timestamp
+      for (let i = 0; i < finalKeyframes.length; i++) {
+        const frameTime = finalKeyframes[i].timestamp;
+        const transcriptAtTime = this.getTranscriptAtTimestamp(frameTime, transcriptSegments);
+        let framePrompt: string | undefined;
+        if (transcriptAtTime) {
+          framePrompt = `At this moment the speaker says: "${transcriptAtTime}". Describe the visual scene and how it relates to what is being said.`;
+          if (contextPrompt) {
+            framePrompt += ` Also consider: ${contextPrompt}.`;
+          }
+        } else {
+          framePrompt = contextPrompt ?? undefined;
+        }
         try {
-          const { caption, tags } = await generateImageCaption(framePaths[i], contextPrompt);
-          results.push({ frameIndex: i, caption, tags });
+          const { caption, tags } = await generateImageCaption(
+            finalKeyframes[i].framePath,
+            framePrompt
+          );
+          results.push({
+            frameIndex: i,
+            caption,
+            tags,
+            timestampSeconds: frameTime
+          });
         } catch (error) {
           console.error('[Processing Queue] Failed to caption frame', i, error);
-          results.push({ frameIndex: i, caption: '', tags: [] });
+          results.push({
+            frameIndex: i,
+            caption: '',
+            tags: [],
+            timestampSeconds: frameTime
+          });
         }
       }
     } catch (error) {
