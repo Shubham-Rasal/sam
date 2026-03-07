@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import { app, BrowserWindow, dialog, ipcMain, protocol, session, Menu } from 'electron';
 import path from 'node:path';
 import fs from 'node:fs/promises';
@@ -5,6 +6,8 @@ import fsSync from 'node:fs';
 import os from 'node:os';
 import { Readable } from 'node:stream';
 import started from 'electron-squirrel-startup';
+import ffmpeg from 'fluent-ffmpeg';
+import ffmpegStaticPath from 'ffmpeg-static';
 
 // Database and services imports
 import { 
@@ -32,6 +35,7 @@ import {
 } from './database';
 import { processingQueue } from './services/processing-queue';
 import { generateEmbedding } from './services/embedding-service';
+import { parsePromptToJson } from './services/gemini-service';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -236,6 +240,42 @@ function registerIpcHandlers() {
       return fileDetails.filter((file) => file !== null);
     } catch (error) {
       console.error('Error reading directory:', error);
+      return [];
+    }
+  });
+
+  ipcMain.handle('fs:readDirectoryRecursive', async (_event, folderPath: string) => {
+    try {
+      if (!folderPath || typeof folderPath !== 'string') {
+        throw new Error('Invalid folder path');
+      }
+      const results: Array<{ name: string; path: string; isDirectory: boolean; size: number; modified: Date }> = [];
+      const walk = async (dir: string) => {
+        const entries = await fs.readdir(dir, { withFileTypes: true });
+        for (const ent of entries) {
+          const filePath = path.join(dir, ent.name);
+          try {
+            if (ent.isDirectory()) {
+              await walk(filePath);
+            } else {
+              const stats = await fs.stat(filePath);
+              results.push({
+                name: ent.name,
+                path: filePath,
+                isDirectory: false,
+                size: stats.size,
+                modified: stats.mtime,
+              });
+            }
+          } catch {
+            /* skip inaccessible files */
+          }
+        }
+      };
+      await walk(folderPath);
+      return results;
+    } catch (error) {
+      console.error('Error reading directory recursively:', error);
       return [];
     }
   });
@@ -576,6 +616,207 @@ function registerIpcHandlers() {
       return { success: false, error: String(error) };
     }
   });
+
+  // Video Editor IPC handlers
+  let currentFfmpegProcess: { kill: () => void } | null = null;
+
+  // ffmpeg-static path can be wrong when main process is bundled (__dirname → .vite/build)
+  const ffmpegPath =
+    ffmpegStaticPath &&
+    typeof ffmpegStaticPath === 'string' &&
+    fsSync.existsSync(ffmpegStaticPath)
+      ? ffmpegStaticPath
+      : 'ffmpeg'; // fallback to system PATH
+  ffmpeg.setFfmpegPath(ffmpegPath);
+
+  ipcMain.handle('editor:parsePrompt', async (_event, prompt: string) => {
+    try {
+      return await parsePromptToJson(prompt);
+    } catch (error) {
+      console.error('Error parsing prompt with Gemini:', error);
+      throw error;
+    }
+  });
+
+  ipcMain.handle('editor:selectOutputPath', async () => {
+    try {
+      const result = await dialog.showSaveDialog({
+        title: 'Save Rendered Video',
+        defaultPath: path.join(os.homedir(), 'rendered-video.mp4'),
+        filters: [{ name: 'Video', extensions: ['mp4'] }],
+      });
+      if (!result.canceled && result.filePath) {
+        return result.filePath;
+      }
+      return null;
+    } catch (error) {
+      console.error('Error in editor:selectOutputPath:', error);
+      return null;
+    }
+  });
+
+  ipcMain.handle(
+    'editor:render',
+    async (
+      event: Electron.IpcMainInvokeEvent,
+      spec: {
+        clips: Array<{ videoPath: string; start: number; end: number }>;
+        captions: Array<{ text: string; start: number; end: number }>;
+        overlays: Array<{ text: string; start: number; end: number }>;
+      },
+      outputPath: string
+    ) => {
+      const sendProgress = (data: {
+        status: string;
+        progress: number;
+        message?: string;
+        outputPath?: string;
+        error?: string;
+      }) => {
+        event.sender.send('editor:renderProgress', data);
+      };
+
+      try {
+        sendProgress({
+          status: 'ffmpeg_processing',
+          progress: 0,
+          message: 'Starting render...',
+        });
+
+        if (!spec.clips || spec.clips.length === 0) {
+          throw new Error('No clips in spec');
+        }
+
+        const filterParts: string[] = [];
+        const clipOutputs: string[] = [];
+        const OUTPUT_WIDTH = 1280;
+        const OUTPUT_HEIGHT = 720;
+        const OUTPUT_FPS = 30;
+
+        // Trim each clip, normalize to same resolution/fps for concat compatibility
+        spec.clips.forEach((clip, i) => {
+          const outLabel = `v${i}`;
+          filterParts.push(
+            `[${i}:v]trim=start=${clip.start}:end=${clip.end},setpts=PTS-STARTPTS,` +
+            `scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
+            `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
+            `format=yuv420p,fps=${OUTPUT_FPS}[${outLabel}]`
+          );
+          clipOutputs.push(`[${outLabel}]`);
+        });
+
+        const concatInputs = clipOutputs.join('');
+        filterParts.push(
+          `${concatInputs}concat=n=${spec.clips.length}:v=1:a=0[vout]`
+        );
+
+        const textItems = [...(spec.captions || []), ...(spec.overlays || [])];
+        let lastLabel = 'vout';
+        textItems.forEach((item, i) => {
+          const escaped = (item.text || '')
+            .replace(/'/g, "'\\''")
+            .replace(/\\/g, '\\\\')
+            .replace(/:/g, '\\:');
+          const enable = `between(t\\,${item.start}\\,${item.end})`;
+          const nextLabel = i < textItems.length - 1 ? `vt${i}` : 'vfinal';
+          filterParts.push(
+            `[${lastLabel}]drawtext=text='${escaped}':fontsize=24:fontcolor=white:x=(w-text_w)/2:y=h-80:enable='${enable}'[${nextLabel}]`
+          );
+          lastLabel = nextLabel;
+        });
+
+        const mapLabel = textItems.length > 0 ? '[vfinal]' : '[vout]';
+
+        const filterComplex = filterParts.join(';');
+
+        await new Promise<void>((resolve, reject) => {
+          let cmd = ffmpeg();
+          spec.clips.forEach((clip) => {
+            cmd = cmd.input(clip.videoPath);
+          });
+          cmd = cmd
+            .outputOptions([
+              '-filter_complex',
+              filterComplex,
+              '-map',
+              mapLabel,
+              '-c:v',
+              'libx264',
+              '-preset',
+              'medium',
+              '-crf',
+              '23',
+              '-r',
+              String(OUTPUT_FPS),
+              '-an',
+              '-movflags',
+              '+faststart',
+            ])
+            .output(outputPath)
+            .on('start', () => {
+              sendProgress({
+                status: 'ffmpeg_processing',
+                progress: 5,
+                message: 'Encoding...',
+              });
+            })
+            .on('progress', (progress) => {
+              const pct = progress.percent
+                ? Math.min(95, progress.percent)
+                : 50;
+              sendProgress({
+                status: 'ffmpeg_processing',
+                progress: pct,
+                message: progress.currentFrames
+                  ? `Frame ${progress.currentFrames}`
+                  : 'Encoding...',
+              });
+            })
+            .on('end', () => {
+              sendProgress({
+                status: 'completed',
+                progress: 100,
+                outputPath,
+                message: 'Done',
+              });
+              currentFfmpegProcess = null;
+              resolve();
+            })
+            .on('error', (err) => {
+              currentFfmpegProcess = null;
+              sendProgress({
+                status: 'failed',
+                progress: 0,
+                error: err.message,
+              });
+              reject(err);
+            });
+
+          currentFfmpegProcess = cmd;
+          cmd.run();
+        });
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : String(error);
+        sendProgress({
+          status: 'failed',
+          progress: 0,
+          error: msg,
+        });
+        throw error;
+      }
+    }
+  );
+
+  ipcMain.handle('editor:cancelRender', () => {
+    if (currentFfmpegProcess && typeof currentFfmpegProcess.kill === 'function') {
+      try {
+        currentFfmpegProcess.kill('SIGKILL');
+      } catch {
+        // ignore
+      }
+      currentFfmpegProcess = null;
+    }
+  });
 }
 
 // Register processing queue event listeners
@@ -602,6 +843,10 @@ function setupProcessingEvents(mainWindow: BrowserWindow) {
 
   processingQueue.on('models:ready', () => {
     mainWindow.webContents.send('vlm:modelsReady');
+  });
+
+  processingQueue.on('models:failed', (data: { error: string }) => {
+    mainWindow.webContents.send('vlm:modelsFailed', data);
   });
 }
 
@@ -1032,8 +1277,8 @@ app.whenReady().then(async () => {
       console.log('[Resume] Starting processing queue to resume tagging operations');
       // Small delay to ensure window is fully ready
       setTimeout(() => {
-        processingQueue.resumeProcessing().catch((error) => {
-          console.error('[Resume] Failed to resume processing:', error);
+        processingQueue.resumeProcessing().catch(() => {
+          console.log('[Resume] AI tagging unavailable - skipping auto-resume');
         });
       }, 1000);
     }
