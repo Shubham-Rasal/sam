@@ -251,11 +251,12 @@ export async function initVLMService(): Promise<void> {
         
         // Check if process died
         if (!pythonProcess || pythonProcess.killed) {
-          console.error('[VLM Service] Python process died during initialization');
-          if (stderrBuffer) {
-            console.error('[VLM Service] Python stderr output:', stderrBuffer.substring(0, 1000));
-          }
-          initError = new Error(`Python service process exited. Check stderr for details.`);
+          const hint =
+            stderrBuffer?.includes('torch') || stderrBuffer?.includes('PyTorch')
+              ? 'PyTorch not installed. Run: pip install -r requirements.txt'
+              : 'Python service exited. Check python_service logs.';
+          console.warn('[VLM Service]', hint);
+          initError = new Error(hint);
           isInitializing = false;
           throw initError;
         }
@@ -289,8 +290,10 @@ export async function initVLMService(): Promise<void> {
         throw new Error('Python service failed to initialize - process exited');
       }
     } catch (error) {
-      console.error('[VLM Service] Failed to initialize Python service:', error);
       initError = error instanceof Error ? error : new Error(String(error));
+      if (!initError.message.includes('pip install')) {
+        console.warn('[VLM Service]', initError.message);
+      }
       throw error;
     } finally {
       isInitializing = false;

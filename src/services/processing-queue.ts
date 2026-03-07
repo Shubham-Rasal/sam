@@ -43,6 +43,7 @@ export interface ProcessingEvents {
   'asset:failed': { assetId: number; path: string; error: string };
   'models:loading': { model: string };
   'models:ready': void;
+  'models:failed': { error: string };
 }
 
 class ProcessingQueue extends EventEmitter {
@@ -82,7 +83,13 @@ class ProcessingQueue extends EventEmitter {
       this.emit('models:ready');
       console.log('[Processing Queue] All models initialized');
     } catch (error) {
-      console.error('[Processing Queue] Failed to initialize models:', error);
+      const msg = error instanceof Error ? error.message : String(error);
+      const friendly =
+        msg.includes('torch') || msg.includes('PyTorch') || msg.includes('Python')
+          ? 'AI tagging unavailable. Install Python deps: pip install -r requirements.txt'
+          : msg;
+      this.emit('models:failed', { error: friendly });
+      console.warn('[Processing Queue]', friendly);
       throw error;
     } finally {
       this.modelsInitializing = false;
@@ -206,8 +213,13 @@ class ProcessingQueue extends EventEmitter {
         }
       }
     } catch (error) {
-      console.error('[Processing Queue] Processing error:', error);
-      // Reset stuck processing status on error
+      const msg = error instanceof Error ? error.message : String(error);
+      if (msg.includes('torch') || msg.includes('PyTorch') || msg.includes('Python')) {
+        this.emit('models:failed', { error: 'AI tagging unavailable' });
+        console.warn('[Processing Queue] AI tagging unavailable - skipping');
+      } else {
+        console.error('[Processing Queue] Processing error:', error);
+      }
       resetProcessingStatus();
     } finally {
       // Reset any assets that were marked as processing back to pending
