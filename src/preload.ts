@@ -42,15 +42,18 @@ try {
     
     // Read directory contents
     readDirectory: (folderPath: string) => ipcRenderer.invoke('fs:readDirectory', folderPath),
+    readDirectoryRecursive: (folderPath: string) => ipcRenderer.invoke('fs:readDirectoryRecursive', folderPath),
     
     // Get file stats
     getFileStats: (filePath: string) => ipcRenderer.invoke('fs:getFileStats', filePath),
     
     // Get file path for display (convert to custom protocol URL)
     getFileUrl: (filePath: string) => {
-      // Use a fixed host to avoid URL parsing quirks
+      // Normalize path for URL: use forward slashes, ensure leading slash for absolute paths
+      const normalized = filePath.replace(/\\/g, '/');
+      const pathForUrl = normalized.startsWith('/') ? normalized : `/${normalized}`;
       const url = new URL('asset://local');
-      url.pathname = filePath;
+      url.pathname = pathForUrl;
       return url.toString();
     },
     
@@ -185,6 +188,36 @@ try {
         const handler = (_event: Electron.IpcRendererEvent) => callback({});
         ipcRenderer.on('vlm:modelsReady', handler);
         return () => ipcRenderer.removeListener('vlm:modelsReady', handler);
+      },
+
+      onModelsFailed: (callback: (data: { error: string }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: { error: string }) =>
+          callback(data);
+        ipcRenderer.on('vlm:modelsFailed', handler);
+        return () => ipcRenderer.removeListener('vlm:modelsFailed', handler);
+      },
+    },
+
+    // ============ Video Editor API ============
+
+    editor: {
+      parsePrompt: (prompt: string) =>
+        ipcRenderer.invoke('editor:parsePrompt', prompt),
+
+      selectOutputPath: () =>
+        ipcRenderer.invoke('editor:selectOutputPath'),
+
+      render: (spec: unknown, outputPath: string) =>
+        ipcRenderer.invoke('editor:render', spec, outputPath),
+
+      cancelRender: () =>
+        ipcRenderer.invoke('editor:cancelRender'),
+
+      onProgress: (callback: VLMCallback) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: unknown) =>
+          callback(data);
+        ipcRenderer.on('editor:renderProgress', handler);
+        return () => ipcRenderer.removeListener('editor:renderProgress', handler);
       },
     },
 

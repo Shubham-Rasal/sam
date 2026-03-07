@@ -1,4 +1,7 @@
 import './index.css';
+import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { VideoEditor } from './editor/VideoEditor';
 
 console.log('Renderer script loaded!');
 
@@ -48,6 +51,13 @@ declare global {
         size: number;
         modified: Date;
       }>>;
+      readDirectoryRecursive?: (folderPath: string) => Promise<Array<{
+        name: string;
+        path: string;
+        isDirectory: boolean;
+        size: number;
+        modified: Date;
+      }>>;
       getFileStats: (filePath: string) => Promise<{
         size: number;
         modified: Date;
@@ -86,6 +96,14 @@ declare global {
         onAssetFailed: (callback: (data: { assetId: number; path: string; error: string }) => void) => () => void;
         onModelsLoading: (callback: (data: { model: string }) => void) => () => void;
         onModelsReady: (callback: () => void) => () => void;
+        onModelsFailed?: (callback: (data: { error: string }) => void) => () => void;
+      };
+      editor?: {
+        parsePrompt: (prompt: string) => Promise<{ searchQuery: string; action: string }>;
+        render: (spec: import('./editor/types').EditSpec, outputPath: string) => Promise<void>;
+        cancelRender: () => void;
+        onProgress: (callback: (data: import('./editor/types').RenderProgress) => void) => () => void;
+        selectOutputPath: () => Promise<string | null>;
       };
       on?: (channel: string, callback: (...args: unknown[]) => void) => () => void;
     };
@@ -133,6 +151,7 @@ class AssetsManager {
   private modelsReady = false;
   private modelsLoading = false;
   private loadingModel = '';
+  private modelsFailedMessage = '';
   private assetTags: Record<string, { tags: string[]; caption: string | null; status: string | null }> = {};
   private searchResults: SearchResult[] = [];
   private timestampSearchResults: TimestampSearchResult[] = [];
@@ -600,6 +619,17 @@ Assets:
       this.updateModelsStatusUI();
     });
     this.cleanupFunctions.push(cleanupReady);
+
+    // Models failed (e.g. PyTorch not installed)
+    const cleanupFailedModels =
+      window.electronAPI.vlm.onModelsFailed?.((data) => {
+        this.modelsReady = false;
+        this.modelsLoading = false;
+        this.loadingModel = '';
+        this.modelsFailedMessage = data?.error ?? 'AI unavailable';
+        this.updateModelsStatusUI();
+      });
+    if (cleanupFailedModels) this.cleanupFunctions.push(cleanupFailedModels);
   }
 
   private updateQueueStatusUI() {
@@ -643,6 +673,12 @@ Assets:
         `;
       } else if (this.modelsReady) {
         statusEl.innerHTML = `<div class="models-status ready">AI Ready</div>`;
+      } else if (this.modelsFailedMessage) {
+        statusEl.innerHTML = `
+          <div class="models-status unavailable" title="${this.modelsFailedMessage}">
+            AI unavailable
+          </div>
+        `;
       } else {
         statusEl.innerHTML = '';
       }
@@ -768,7 +804,7 @@ Assets:
         </div>
 
         <!-- Content -->
-        <div class="content">
+        <div class="content ${this.activeTab === 'editor' ? 'content--full' : ''}">
           ${this.activeTab === 'assets' 
             ? (this.mediaFiles.length === 0 
                 ? '<div class="empty-state"><p>No media files found</p></div>'
@@ -839,16 +875,48 @@ Assets:
   }
 
   private renderVideoEditor(): string {
-    return `
-      <div class="video-editor-placeholder">
-        <div class="placeholder-content">
-          <div class="placeholder-icon">◐</div>
-          <h2>Video Editor</h2>
-          <p>Video editing features coming soon</p>
-          <p class="placeholder-hint">This section will allow you to edit and compose videos from your assets</p>
-        </div>
-      </div>
-    `;
+    return `<div id="video-editor-root" class="video-editor-container" style="height:100%"></div>`;
+  }
+
+  private videoEditorRoot: ReturnType<typeof createRoot> | null = null;
+
+  private async mountVideoEditor(): Promise<void> {
+    const el = document.getElementById('video-editor-root');
+    if (!el || !window.electronAPI?.isVideo) return;
+    if (this.videoEditorRoot) {
+      this.unmountVideoEditor();
+    }
+    let videoAssets: Array<{ path: string; name: string; size: number }>;
+    if (this.currentFolder && window.electronAPI.readDirectoryRecursive) {
+      const allFiles = await window.electronAPI.readDirectoryRecursive(this.currentFolder);
+      videoAssets = allFiles
+        .filter((f) => !f.isDirectory && window.electronAPI.isVideo(f.name))
+        .map((f) => ({ path: f.path, name: f.name, size: f.size }));
+    } else {
+      videoAssets = this.mediaFiles
+        .filter((f) => window.electronAPI.isVideo(f.name))
+        .map((f) => ({ path: f.path, name: f.name, size: f.size }));
+    }
+    const assetTags: Record<string, { tags: string[]; caption: string | null; status: string | null }> = {};
+    for (const [path, info] of Object.entries(this.assetTags)) {
+      assetTags[path] = {
+        tags: Array.isArray(info?.tags) ? info.tags : [],
+        caption: info?.caption ?? null,
+        status: info?.status ?? null,
+      };
+    }
+    this.videoEditorRoot = createRoot(el);
+    this.videoEditorRoot.render(
+      React.createElement(VideoEditor, { videoAssets, assetTags })
+    );
+  }
+
+  private unmountVideoEditor(): void {
+    const el = document.getElementById('video-editor-root');
+    if (el && this.videoEditorRoot) {
+      this.videoEditorRoot.unmount();
+      this.videoEditorRoot = null;
+    }
   }
 
   private renderContent(): string {
@@ -1153,14 +1221,20 @@ Assets:
 
     // Tab navigation
     document.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const tab = btn.getAttribute('data-tab');
         if (tab === 'assets' || tab === 'editor') {
+          if (tab === 'assets' && this.activeTab === 'editor') {
+            this.unmountVideoEditor();
+          }
           this.activeTab = tab;
           this.render();
           this.attachEventListeners();
           if (tab === 'assets') {
             this.setupVideoThumbnails();
+          }
+          if (tab === 'editor') {
+            await this.mountVideoEditor();
           }
         }
       });
@@ -1169,6 +1243,7 @@ Assets:
     // Home button
     const homeBtn = document.getElementById('homeBtn');
     homeBtn?.addEventListener('click', () => {
+      this.unmountVideoEditor();
       this.currentWorkspace = null;
       this.currentFolder = null;
       this.mediaFiles = [];
