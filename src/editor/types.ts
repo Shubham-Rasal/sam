@@ -44,3 +44,10 @@ export interface RenderProgress {
   outputPath?: string;
   error?: string;
 }
+
+export interface SearchResult {
+  path: string;
+  tags: string[];
+  caption: string | null;
+  score: number;
+}
