@@ -1,0 +1,164 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+
+export interface VideoAsset {
+  path: string;
+  name: string;
+  size?: number;
+}
+
+export interface AssetTags {
+  tags?: string[];
+  caption?: string | null;
+  status?: string | null;
+}
+
+interface ClipBinProps {
+  videos: VideoAsset[];
+  clipsInTimeline: string[];
+  onAddClip: (path: string) => void;
+  assetTags?: Record<string, AssetTags>;
+}
+
+function formatSize(bytes?: number): string {
+  if (bytes == null) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function getDisplayName(name: string): string {
+  return name.length > 28 ? name.slice(0, 25) + '…' : name;
+}
+
+const VideoPreview: React.FC<{ path: string }> = ({ path }) => {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [hasError, setHasError] = useState(false);
+
+  useEffect(() => {
+    setHasError(false);
+  }, [path]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || hasError) return;
+    const handleLoaded = () => {
+      if (v.duration >= 1) v.currentTime = 1;
+    };
+    v.addEventListener('loadedmetadata', handleLoaded);
+    if (v.readyState >= 1 && v.duration >= 1) v.currentTime = 1;
+    return () => v.removeEventListener('loadedmetadata', handleLoaded);
+  }, [path, hasError]);
+
+  const url =
+    typeof window !== 'undefined' && window.electronAPI?.getFileUrl
+      ? window.electronAPI.getFileUrl(path)
+      : path;
+
+  return (
+    <div className="media-preview editor-asset-preview">
+      {!hasError && (
+        <video
+          ref={videoRef}
+          src={url}
+          muted
+          preload="metadata"
+          playsInline
+          onError={() => setHasError(true)}
+        />
+      )}
+      <div className="play-overlay">▷</div>
+      {hasError && (
+        <span className="editor-clip-thumb-fallback editor-clip-thumb-fallback-visible">▶</span>
+      )}
+    </div>
+  );
+};
+
+export const ClipBin: React.FC<ClipBinProps> = ({
+  videos,
+  clipsInTimeline,
+  onAddClip,
+  assetTags = {},
+}) => {
+  const [searchQuery, setSearchQuery] = useState('');
+  const clipsInTimelineSet = useMemo(
+    () => new Set(clipsInTimeline),
+    [clipsInTimeline]
+  );
+
+  const filteredVideos = useMemo(() => {
+    if (!searchQuery.trim()) return videos;
+    const q = searchQuery.toLowerCase();
+    return videos.filter(
+      (v) =>
+        v.name.toLowerCase().includes(q) ||
+        v.path.toLowerCase().includes(q) ||
+        (assetTags[v.path]?.tags ?? []).some((t) =>
+          t.toLowerCase().includes(q)
+        )
+    );
+  }, [videos, searchQuery, assetTags]);
+
+  return (
+    <div className="editor-asset-panel">
+      <div className="editor-asset-panel-header">
+        <h3 className="editor-asset-panel-title">Assets</h3>
+        <span className="editor-asset-panel-count">{videos.length} videos</span>
+      </div>
+      <div className="editor-asset-panel-search">
+        <span className="editor-clip-bin-search-icon">🔍</span>
+        <input
+          type="text"
+          className="editor-clip-bin-search-input"
+          placeholder="Search assets..."
+          value={searchQuery}
+          onChange={(e) => setSearchQuery(e.target.value)}
+        />
+      </div>
+      <div className="media-grid editor-asset-grid">
+        {filteredVideos.length === 0 ? (
+          <p className="editor-empty-hint">No videos in workspace</p>
+        ) : (
+          filteredVideos.map((v) => {
+            const inTimeline = clipsInTimelineSet.has(v.path);
+            const tags = assetTags[v.path]?.tags ?? [];
+            return (
+              <button
+                key={v.path}
+                type="button"
+                className={`media-item editor-asset-item ${inTimeline ? 'editor-clip-in-timeline' : ''}`}
+                onClick={() => onAddClip(v.path)}
+                title={`Add ${v.name} to timeline`}
+              >
+                <div className="editor-asset-thumb">
+                  <VideoPreview path={v.path} />
+                </div>
+                <div className="media-info editor-asset-info">
+                  <div className="media-name editor-asset-name" title={v.name}>
+                    {getDisplayName(v.name)}
+                  </div>
+                  <div className="media-meta editor-asset-meta">
+                    {v.size != null && <span>{formatSize(v.size)}</span>}
+                    {inTimeline && <span className="editor-asset-in-timeline">✓ In timeline</span>}
+                  </div>
+                  {tags.length > 0 && (
+                    <div className="media-tags editor-asset-tags">
+                      {tags.slice(0, 2).map((tag) => (
+                        <span key={tag} className="tag">
+                          {tag}
+                        </span>
+                      ))}
+                      {tags.length > 2 && (
+                        <span className="tag-more">+{tags.length - 2}</span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </button>
+            );
+          })
+        )}
+      </div>
+    </div>
+  );
+};
