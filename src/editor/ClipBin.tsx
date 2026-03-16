@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { IconSearch, IconCheck, IconPlay } from './EditorIcons';
 
 export interface VideoAsset {
   path: string;
@@ -66,9 +67,13 @@ const VideoPreview: React.FC<{ path: string }> = ({ path }) => {
           onError={() => setHasError(true)}
         />
       )}
-      <div className="play-overlay">▷</div>
+      <div className="play-overlay">
+        <IconPlay />
+      </div>
       {hasError && (
-        <span className="editor-clip-thumb-fallback editor-clip-thumb-fallback-visible">▶</span>
+        <span className="editor-clip-thumb-fallback editor-clip-thumb-fallback-visible">
+          <IconPlay />
+        </span>
       )}
     </div>
   );
@@ -106,7 +111,7 @@ export const ClipBin: React.FC<ClipBinProps> = ({
         <span className="editor-asset-panel-count">{videos.length} videos</span>
       </div>
       <div className="editor-asset-panel-search">
-        <span className="editor-clip-bin-search-icon">🔍</span>
+        <IconSearch className="editor-clip-bin-search-icon" />
         <input
           type="text"
           className="editor-clip-bin-search-input"
@@ -139,7 +144,12 @@ export const ClipBin: React.FC<ClipBinProps> = ({
                   </div>
                   <div className="media-meta editor-asset-meta">
                     {v.size != null && <span>{formatSize(v.size)}</span>}
-                    {inTimeline && <span className="editor-asset-in-timeline">✓ In timeline</span>}
+                    {inTimeline && (
+                    <span className="editor-asset-in-timeline">
+                      <IconCheck className="editor-asset-in-timeline-icon" />
+                      In timeline
+                    </span>
+                  )}
                   </div>
                   {tags.length > 0 && (
                     <div className="media-tags editor-asset-tags">

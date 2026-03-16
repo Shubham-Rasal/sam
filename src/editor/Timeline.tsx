@@ -9,8 +9,15 @@ function formatTimeMMSS(seconds: number): string {
   return `${m}:${s.toString().padStart(2, '0')}`;
 }
 
-function getSnapPoints(clips: { start: number; end: number }[], totalDuration: number): number[] {
+function getSnapPoints(
+  clips: { start: number; end: number }[],
+  totalDuration: number,
+  playheadTime?: number
+): number[] {
   const points = new Set<number>([0, totalDuration]);
+  if (playheadTime != null && playheadTime >= 0 && playheadTime <= totalDuration) {
+    points.add(playheadTime);
+  }
   let acc = 0;
   for (const c of clips) {
     const dur = c.end - c.start;
@@ -49,6 +56,9 @@ interface TimelineProps {
   onDuplicateClip?: (clipId: string) => void;
   canSplitClip?: (clipId: string) => boolean;
   pixelsPerSecond?: number;
+  scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+  inPoint?: number | null;
+  outPoint?: number | null;
 }
 
 interface DragRef {
@@ -78,6 +88,9 @@ export const Timeline: React.FC<TimelineProps> = ({
   onDuplicateClip,
   canSplitClip,
   pixelsPerSecond: pixelsPerSecondProp,
+  scrollContainerRef,
+  inPoint = null,
+  outPoint = null,
 }) => {
   const rulerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -90,7 +103,9 @@ export const Timeline: React.FC<TimelineProps> = ({
   const [tooltip, setTooltip] = useState<{ clipId: string; x: number; y: number } | null>(null);
   const dragRef = useRef<DragRef | null>(null);
   const specRef = useRef(spec);
+  const currentTimeRef = useRef(currentTime);
   specRef.current = spec;
+  currentTimeRef.current = currentTime;
 
   const pixelsPerSecond =
     pixelsPerSecondProp ?? (totalDuration > 0 ? 80 / totalDuration : 80);
@@ -138,6 +153,20 @@ export const Timeline: React.FC<TimelineProps> = ({
   }, [contextMenu]);
 
   React.useEffect(() => {
+    if (isDragging || isPlayheadDragging) return;
+    const scrollEl = scrollRef.current;
+    if (!scrollEl || totalDuration <= 0) return;
+    const playheadPx = currentTime * pixelsPerSecond;
+    const { scrollLeft, clientWidth } = scrollEl;
+    const margin = clientWidth * 0.2;
+    if (playheadPx < scrollLeft + margin) {
+      scrollEl.scrollLeft = Math.max(0, playheadPx - margin);
+    } else if (playheadPx > scrollLeft + clientWidth - margin) {
+      scrollEl.scrollLeft = playheadPx - clientWidth + margin;
+    }
+  }, [currentTime, pixelsPerSecond, isDragging, isPlayheadDragging, totalDuration]);
+
+  React.useEffect(() => {
     if (!isDragging) return;
     if (dragRef.current?.handle === 'body') {
       document.body.style.cursor = 'grabbing';
@@ -166,7 +195,7 @@ export const Timeline: React.FC<TimelineProps> = ({
         const contentX = scrollEl.scrollLeft + (e.clientX - rect.left);
         const time = contentX / pixelsPerSecond;
         const totalDur = clips.reduce((a, c) => a + (c.end - c.start), 0);
-        const snapPoints = getSnapPoints(clips, totalDur);
+        const snapPoints = getSnapPoints(clips, totalDur, currentTimeRef.current);
         const thresholdSec = SNAP_THRESHOLD_PX / pixelsPerSecond;
         const { value: snappedTime, snapped } = snapToNearest(time, snapPoints, thresholdSec);
         if (snapped) setSnapLineTime(snappedTime);
@@ -194,7 +223,7 @@ export const Timeline: React.FC<TimelineProps> = ({
           .reduce((acc, c) => acc + (c.end - c.start), 0);
         const thresholdSec = SNAP_THRESHOLD_PX / pixelsPerSecond;
         const totalDur = clips.reduce((a, c) => a + (c.end - c.start), 0);
-        const snapPoints = getSnapPoints(clips, totalDur);
+        const snapPoints = getSnapPoints(clips, totalDur, currentTimeRef.current);
 
         if (d.handle === 'left') {
           let rawStart = d.startStart + deltaSeconds;
@@ -361,7 +390,13 @@ export const Timeline: React.FC<TimelineProps> = ({
             <div className="editor-timeline-ruler-spacer" />
             <span className="editor-track-label editor-track-label-video">Video</span>
           </div>
-          <div ref={scrollRef} className="editor-timeline-scroll">
+          <div
+          ref={(el) => {
+            (scrollRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+            if (scrollContainerRef) (scrollContainerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+          }}
+          className="editor-timeline-scroll"
+        >
             <div ref={rulerRef} className="editor-timeline-ruler" style={{ minWidth: 200 }}>
               <span>0:00</span>
             </div>
@@ -460,7 +495,13 @@ export const Timeline: React.FC<TimelineProps> = ({
             <span className="editor-track-label editor-track-label-overlays">Overlays</span>
           )}
         </div>
-        <div ref={scrollRef} className="editor-timeline-scroll">
+        <div
+          ref={(el) => {
+            (scrollRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+            if (scrollContainerRef) (scrollContainerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+          }}
+          className="editor-timeline-scroll"
+        >
           <div
             className="editor-timeline-scroll-inner"
             style={{ minWidth: totalWidth }}
@@ -481,6 +522,29 @@ export const Timeline: React.FC<TimelineProps> = ({
               }}
             >
               {rulerMarks}
+              {inPoint != null && outPoint != null && inPoint < outPoint && (
+                <div
+                  className="editor-timeline-io-range"
+                  style={{
+                    left: `${inPoint * pixelsPerSecond}px`,
+                    width: `${(outPoint - inPoint) * pixelsPerSecond}px`,
+                  }}
+                />
+              )}
+              {inPoint != null && (
+                <div
+                  className="editor-timeline-io-marker editor-timeline-io-in"
+                  style={{ left: `${inPoint * pixelsPerSecond}px` }}
+                  title={`In: ${formatTimeMMSS(inPoint)}`}
+                />
+              )}
+              {outPoint != null && (
+                <div
+                  className="editor-timeline-io-marker editor-timeline-io-out"
+                  style={{ left: `${outPoint * pixelsPerSecond}px` }}
+                  title={`Out: ${formatTimeMMSS(outPoint)}`}
+                />
+              )}
             </div>
             {totalDuration > 0 && (
               <div
@@ -500,6 +564,15 @@ export const Timeline: React.FC<TimelineProps> = ({
               <div
                 className="editor-timeline-snap-line"
                 style={{ left: `${snapLineTime * pixelsPerSecond}px` }}
+              />
+            )}
+            {inPoint != null && outPoint != null && inPoint < outPoint && (
+              <div
+                className="editor-timeline-io-range-overlay"
+                style={{
+                  left: `${inPoint * pixelsPerSecond}px`,
+                  width: `${(outPoint - inPoint) * pixelsPerSecond}px`,
+                }}
               />
             )}
             <div className="editor-timeline-tracks">

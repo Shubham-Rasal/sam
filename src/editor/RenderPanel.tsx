@@ -1,5 +1,6 @@
 import React from 'react';
 import type { EditSpec, RenderProgress } from './types';
+import { IconPlay, IconLoader } from './EditorIcons';
 
 interface RenderPanelProps {
   spec: EditSpec;
@@ -33,7 +34,13 @@ export const RenderPanel: React.FC<RenderPanelProps> = ({
           onClick={onRender}
           disabled={!canRender}
         >
-          <span>{isProcessing ? '◐' : '⏵'}</span>
+          <span className="editor-render-btn-icon">
+            {isProcessing ? (
+              <IconLoader className="editor-render-spinner" />
+            ) : (
+              <IconPlay />
+            )}
+          </span>
           {isProcessing ? 'Rendering…' : 'Render Video'}
         </button>
         {isProcessing && (

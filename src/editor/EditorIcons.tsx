@@ -1,0 +1,217 @@
+import React from 'react';
+
+const size = 18;
+const stroke = 2;
+const defaultProps = {
+  width: size,
+  height: size,
+  strokeWidth: stroke,
+  fill: 'none' as const,
+  stroke: 'currentColor',
+  strokeLinecap: 'round' as const,
+  strokeLinejoin: 'round' as const,
+};
+
+export const IconUndo: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M3 10h10a5 5 0 0 1 5 5v0a5 5 0 0 1-5 5H3" />
+    <path d="M3 10l4-4M3 10l4 4" />
+  </svg>
+);
+
+export const IconRedo: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M21 10H11a5 5 0 0 0-5 5v0a5 5 0 0 0 5 5h10" />
+    <path d="M21 10l-4-4M21 10l-4 4" />
+  </svg>
+);
+
+export const IconLayers: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M12 2L2 7l10 5 10-5-10-5z" />
+    <path d="M2 17l10 5 10-5" />
+  </svg>
+);
+
+export const IconHeart: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+export const IconHome: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
+    <path d="M9 22V12h6v10" />
+  </svg>
+);
+
+export const IconSettings: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+  </svg>
+);
+
+export const IconPlay: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <polygon points="5 3 19 12 5 21 5 3" />
+  </svg>
+);
+
+export const IconPause: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <rect x="6" y="4" width="4" height="16" />
+    <rect x="14" y="4" width="4" height="16" />
+  </svg>
+);
+
+export const IconStepBack: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <line x1="19" y1="12" x2="5" y2="12" />
+    <polyline points="12 19 5 12 12 5" />
+  </svg>
+);
+
+export const IconStepForward: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <line x1="5" y1="12" x2="19" y2="12" />
+    <polyline points="12 5 19 12 12 19" />
+  </svg>
+);
+
+export const IconScissors: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <circle cx="6" cy="6" r="3" />
+    <circle cx="6" cy="18" r="3" />
+    <line x1="20" y1="4" x2="8.12" y2="15.88" />
+    <line x1="14.47" y1="14.48" x2="20" y2="20" />
+  </svg>
+);
+
+export const IconCopy: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <rect x="9" y="9" width="13" height="13" rx="2" ry="2" />
+    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
+  </svg>
+);
+
+export const IconZoomIn: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <circle cx="11" cy="11" r="8" />
+    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+    <line x1="11" y1="8" x2="11" y2="14" />
+    <line x1="8" y1="11" x2="14" y2="11" />
+  </svg>
+);
+
+export const IconZoomOut: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <circle cx="11" cy="11" r="8" />
+    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+    <line x1="8" y1="11" x2="14" y2="11" />
+  </svg>
+);
+
+export const IconMaximize2: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <polyline points="15 3 21 3 21 9" />
+    <polyline points="9 21 3 21 3 15" />
+    <line x1="21" y1="3" x2="14" y2="10" />
+    <line x1="3" y1="21" x2="10" y2="14" />
+  </svg>
+);
+
+export const IconSearch: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <circle cx="11" cy="11" r="8" />
+    <line x1="21" y1="21" x2="16.65" y2="16.65" />
+  </svg>
+);
+
+export const IconExport: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+    <polyline points="7 10 12 15 17 10" />
+    <line x1="12" y1="15" x2="12" y2="3" />
+  </svg>
+);
+
+export const IconClose: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <line x1="18" y1="6" x2="6" y2="18" />
+    <line x1="6" y1="6" x2="18" y2="18" />
+  </svg>
+);
+
+export const IconChevronDown: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <polyline points="6 9 12 15 18 9" />
+  </svg>
+);
+
+export const IconChevronRight: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <polyline points="9 18 15 12 9 6" />
+  </svg>
+);
+
+export const IconCheck: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <polyline points="20 6 9 17 4 12" />
+  </svg>
+);
+
+export const IconFilm: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18" />
+    <line x1="7" y1="2" x2="7" y2="22" />
+    <line x1="17" y1="2" x2="17" y2="22" />
+    <line x1="2" y1="12" x2="22" y2="12" />
+    <line x1="2" y1="7" x2="7" y2="7" />
+    <line x1="2" y1="17" x2="7" y2="17" />
+    <line x1="17" y1="17" x2="22" y2="17" />
+    <line x1="17" y1="7" x2="22" y2="7" />
+  </svg>
+);
+
+export const IconArrowLeft: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <line x1="19" y1="12" x2="5" y2="12" />
+    <polyline points="12 19 5 12 12 5" />
+  </svg>
+);
+
+export const IconLoader: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <line x1="12" y1="2" x2="12" y2="6" />
+    <line x1="12" y1="18" x2="12" y2="22" />
+    <line x1="4.93" y1="4.93" x2="7.76" y2="7.76" />
+    <line x1="16.24" y1="16.24" x2="19.07" y2="19.07" />
+    <line x1="2" y1="12" x2="6" y2="12" />
+    <line x1="18" y1="12" x2="22" y2="12" />
+    <line x1="4.93" y1="19.07" x2="7.76" y2="16.24" />
+    <line x1="16.24" y1="7.76" x2="19.07" y2="4.93" />
+  </svg>
+);
+
+export const IconPlayCircle: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="10" />
+    <polygon points="10 8 16 12 10 16 10 8" />
+  </svg>
+);
+
+export const IconCode: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <polyline points="16 18 22 12 16 6" />
+    <polyline points="8 6 2 12 8 18" />
+  </svg>
+);
+
+export const IconEye: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
+    <circle cx="12" cy="12" r="3" />
+  </svg>
+);

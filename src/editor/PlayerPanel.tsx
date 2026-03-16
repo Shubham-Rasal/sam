@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { Player } from '@remotion/player';
 import type { PlayerRef } from '@remotion/player';
 import { MainComposition, getMainCompositionDuration } from './compositions/MainComposition';
+import { IconPlayCircle, IconArrowLeft } from './EditorIcons';
 import type { EditSpec, Clip } from './types';
 
 const FPS = 30;
@@ -11,7 +12,6 @@ interface PlayerPanelProps {
   selectedClip?: Clip;
   onClearSelection?: () => void;
   playerRef?: React.RefObject<PlayerRef | null>;
-  onFrameUpdate?: (frame: number) => void;
 }
 
 const COMPOSITION_WIDTH = 1280;
@@ -22,7 +22,6 @@ export const PlayerPanel: React.FC<PlayerPanelProps> = ({
   selectedClip,
   onClearSelection,
   playerRef,
-  onFrameUpdate,
 }) => {
   const durationInFrames = useMemo(
     () => getMainCompositionDuration(spec),
@@ -37,18 +36,12 @@ export const PlayerPanel: React.FC<PlayerPanelProps> = ({
     v.currentTime = selectedClip.start;
   }, [selectedClip?.id, selectedClip?.start]);
 
-  useEffect(() => {
-    const p = playerRef?.current;
-    if (!p || !onFrameUpdate) return;
-    const handler = () => onFrameUpdate(p.getCurrentFrame());
-    p.addEventListener('frameupdate', handler);
-    return () => p.removeEventListener('frameupdate', handler);
-  }, [playerRef, onFrameUpdate]);
-
   if (spec.clips.length === 0) {
     return (
       <div className="editor-player-panel editor-player-empty">
-        <div className="editor-player-empty-icon">▶</div>
+        <div className="editor-player-empty-icon">
+          <IconPlayCircle />
+        </div>
         <p>Add clips from the bin or search above to preview</p>
       </div>
     );
@@ -83,7 +76,8 @@ export const PlayerPanel: React.FC<PlayerPanelProps> = ({
             onClick={onClearSelection}
             title="Back to composition"
           >
-            ← Back to composition
+            <IconArrowLeft className="editor-player-back-btn-icon" />
+            Back to composition
           </button>
         </div>
       </div>

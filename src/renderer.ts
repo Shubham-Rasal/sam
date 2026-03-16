@@ -2,6 +2,7 @@ import './index.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { VideoEditor } from './editor/VideoEditor';
+import { navIcons } from './nav-icons';
 
 console.log('Renderer script loaded!');
 
@@ -732,71 +733,49 @@ Assets:
 
     app.innerHTML = `
       <div class="assets-manager">
-        <!-- Top Navigation -->
+        <!-- Top Navigation (Adobe-style premium bar) -->
         <div class="top-nav">
           <div class="nav-brand">
-            <button id="homeBtn" class="home-btn" title="Home">
-              ⌂
-            </button>
-            <span class="brand-icon">◆</span>
+            <button id="homeBtn" class="nav-icon-btn" title="Home">${navIcons.home}</button>
+            <span class="brand-icon">${navIcons.brand}</span>
             <span class="brand-text">Assets</span>
           </div>
-          
+
+          <div class="tab-nav-inline">
+            <button class="tab-btn ${this.activeTab === 'assets' ? 'active' : ''}" data-tab="assets">Asset Manager</button>
+            <button class="tab-btn ${this.activeTab === 'editor' ? 'active' : ''}" data-tab="editor">Video Editor</button>
+          </div>
+
           ${this.activeTab === 'assets' ? `
             <div class="search-wrapper">
-              <input 
-                type="text" 
-                id="searchBar" 
-                class="search-bar" 
-                placeholder="Search assets..." 
-                value="${this.searchQuery}"
-              />
-              ${this.isSearchingWithAI ? '<span class="search-loading">⟳</span>' : ''}
+              <span class="search-icon">${navIcons.search}</span>
+              <input type="text" id="searchBar" class="search-bar" placeholder="Search assets..." value="${this.searchQuery}"/>
+              ${this.isSearchingWithAI ? `<span class="search-loading">${navIcons.loading}</span>` : ''}
             </div>
           ` : '<div class="search-wrapper"></div>'}
 
           <div class="nav-actions">
             ${this.activeTab === 'assets' ? `
               <div class="view-toggle">
-                <button id="viewGridBtn" class="view-btn ${this.viewMode === 'grid' ? 'active' : ''}" title="Grid view">
-                  ⊞
-                </button>
-                <button id="viewTableBtn" class="view-btn ${this.viewMode === 'table' ? 'active' : ''}" title="Table view">
-                  ☰
-                </button>
+                <button id="viewGridBtn" class="view-btn ${this.viewMode === 'grid' ? 'active' : ''}" title="Grid view">${navIcons.grid}</button>
+                <button id="viewTableBtn" class="view-btn ${this.viewMode === 'table' ? 'active' : ''}" title="Table view">${navIcons.table}</button>
               </div>
               <div id="vlmQueueStatus"></div>
               <div id="vlmModelsStatus"></div>
               ${this.queueStatus.processing > 0 ? `
-                <button id="stopProcessingBtn" class="btn-action stop" title="Stop processing">
-                  ⏹
-                </button>
+                <button id="stopProcessingBtn" class="btn-action stop" title="Stop processing">${navIcons.stop}</button>
               ` : `
-                <button id="processAllBtn" class="btn-action" title="Auto-tag all assets">
-                  ⚡
-                </button>
+                <button id="processAllBtn" class="btn-action" title="Auto-tag all assets">${navIcons.lightning}</button>
               `}
-              <button id="queueViewBtn" class="btn-action" title="View processing queue">
-                📋
-              </button>
+              <button id="queueViewBtn" class="btn-action" title="View processing queue">${navIcons.queue}</button>
             ` : ''}
           </div>
-        </div>
-
-        <!-- Tab Navigation -->
-        <div class="tab-nav">
-          <button class="tab-btn ${this.activeTab === 'assets' ? 'active' : ''}" data-tab="assets">
-            Asset Manager
-          </button>
-          <button class="tab-btn ${this.activeTab === 'editor' ? 'active' : ''}" data-tab="editor">
-            Video Editor
-          </button>
         </div>
 
         <!-- Info Bar -->
         <div class="info-bar">
           <span class="workspace-name-badge">${this.currentWorkspace.name}</span>
-          <button class="workspace-context-btn" title="Edit workspace context prompt" data-action="edit-context">⚙️</button>
+          <button class="workspace-context-btn" title="Edit workspace context prompt" data-action="edit-context">${navIcons.settings}</button>
           ${this.activeTab === 'assets' ? `
             <span class="asset-count">${allMediaFiles.length} assets</span>
             <span class="folder-path">${this.currentFolder}</span>

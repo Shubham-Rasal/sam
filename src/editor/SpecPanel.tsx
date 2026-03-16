@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { EditSpec } from './types';
+import { IconChevronDown, IconChevronRight, IconEye, IconCode } from './EditorIcons';
 
 interface SpecPanelProps {
   spec: EditSpec;
@@ -47,7 +48,9 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
           className="editor-panel-title editor-panel-title-collapsible"
           onClick={() => setCollapsed((c) => !c)}
         >
-          <span>{collapsed ? '▶' : '▼'}</span>
+          <span className="editor-spec-chevron">
+            {collapsed ? <IconChevronRight /> : <IconChevronDown />}
+          </span>
           Spec
         </h3>
         {!collapsed && (
@@ -57,6 +60,7 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
               className={viewMode === 'readable' ? 'active' : ''}
               onClick={() => setViewMode('readable')}
             >
+              <IconEye className="editor-spec-toggle-icon" />
               View
             </button>
             <button
@@ -64,6 +68,7 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
               className={viewMode === 'json' ? 'active' : ''}
               onClick={() => setViewMode('json')}
             >
+              <IconCode className="editor-spec-toggle-icon" />
               JSON
             </button>
           </div>

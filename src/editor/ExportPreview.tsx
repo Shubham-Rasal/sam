@@ -25,6 +25,8 @@ function getFileName(path: string): string {
 interface ExportPreviewProps {
   spec: EditSpec;
   totalDuration: number;
+  inPoint?: number | null;
+  outPoint?: number | null;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -32,9 +34,14 @@ interface ExportPreviewProps {
 export const ExportPreview: React.FC<ExportPreviewProps> = ({
   spec,
   totalDuration,
+  inPoint = null,
+  outPoint = null,
   onConfirm,
   onCancel,
 }) => {
+  const hasRange = inPoint != null && outPoint != null && inPoint < outPoint;
+  const exportDuration = hasRange ? outPoint - inPoint : totalDuration;
+
   return (
     <div className="editor-export-preview-overlay">
       <div className="editor-export-preview">
@@ -44,10 +51,20 @@ export const ExportPreview: React.FC<ExportPreviewProps> = ({
         </p>
 
         <div className="editor-export-preview-summary">
+          {hasRange && (
+            <div className="editor-export-preview-row editor-export-preview-range">
+              <span className="editor-export-preview-label">Export range</span>
+              <span className="editor-export-preview-value">
+                {formatDuration(inPoint)} – {formatDuration(outPoint)}
+              </span>
+            </div>
+          )}
           <div className="editor-export-preview-row">
-            <span className="editor-export-preview-label">Total duration</span>
+            <span className="editor-export-preview-label">
+              {hasRange ? 'Export duration' : 'Total duration'}
+            </span>
             <span className="editor-export-preview-value">
-              {formatDuration(totalDuration)}
+              {formatDuration(exportDuration)}
             </span>
           </div>
           <div className="editor-export-preview-row">
