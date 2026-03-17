@@ -41,6 +41,142 @@ body {
   --nav-accent-hover: #818cf8;
 }
 
+/* Unified thin navbar - single row */
+.unified-nav {
+  background: var(--nav-bar-bg);
+  border-bottom: var(--nav-border);
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 36px;
+  flex-shrink: 0;
+}
+
+.unified-nav .nav-brand {
+  padding-right: 12px;
+  margin-right: 0;
+}
+
+.unified-nav .brand-icon .nav-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.unified-nav .brand-text {
+  font-size: 0.75rem;
+}
+
+.unified-nav .nav-icon-btn {
+  width: 28px;
+  height: 28px;
+}
+
+.unified-nav .nav-icon-btn .nav-icon {
+  width: 16px;
+  height: 16px;
+}
+
+.unified-nav .tab-nav-inline {
+  margin-right: 0;
+}
+
+.unified-nav .tab-nav-inline .tab-btn {
+  padding: 4px 10px;
+  font-size: 0.75rem;
+}
+
+.unified-nav .workspace-name-badge--inline {
+  padding: 3px 8px;
+  font-size: 0.7rem;
+  margin-left: 4px;
+}
+
+.unified-nav .workspace-context-btn--inline {
+  width: 28px;
+  height: 28px;
+  margin-left: 0;
+}
+
+.unified-nav .workspace-context-btn--inline .nav-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.unified-nav .folder-path--inline {
+  font-size: 0.65rem;
+  max-width: 120px;
+}
+
+.unified-nav .asset-count {
+  font-size: 0.7rem;
+}
+
+.unified-nav .search-wrapper {
+  max-width: 240px;
+  margin: 0 8px;
+}
+
+.unified-nav .search-bar {
+  padding: 4px 32px 4px 34px;
+  font-size: 0.75rem;
+}
+
+.unified-nav .nav-actions {
+  margin-left: auto;
+}
+
+.unified-nav .view-btn,
+.unified-nav .btn-action {
+  width: 28px;
+  height: 28px;
+}
+
+.unified-nav .view-btn .nav-icon,
+.unified-nav .btn-action .nav-icon {
+  width: 14px;
+  height: 14px;
+}
+
+.editor-nav-slot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.editor-nav-slot .editor-project-title {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: #d4d4d8;
+  margin-right: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-nav-slot .editor-mode-tabs {
+  padding: 2px;
+  border-radius: 6px;
+}
+
+.editor-nav-slot .editor-mode-tab {
+  padding: 4px 12px;
+  font-size: 0.75rem;
+}
+
+.editor-nav-slot .editor-export-btn {
+  padding: 4px 12px;
+  font-size: 0.75rem;
+}
+
+.editor-nav-slot .editor-export-btn-icon {
+  width: 14px;
+  height: 14px;
+}
+
 .top-nav {
   background: var(--nav-bar-bg);
   border-bottom: var(--nav-border);
@@ -868,9 +1004,6 @@ body {
 ::-webkit-scrollbar-thumb:hover {
   background: #4a4a4a;
 }
-
-/* ============ VLM Auto-Tagging Styles ============ */
-
 
 .btn-small {
   padding: 0.35rem 0.6rem;
@@ -2126,6 +2259,51 @@ body {
   background: #0c0c0e;
 }
 
+.editor-player-aspect-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid #2a2a2e;
+  flex-shrink: 0;
+}
+
+.editor-player-aspect-label {
+  font-size: 0.75rem;
+  color: #71717a;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+
+.editor-player-aspect-btns {
+  display: flex;
+  gap: 4px;
+}
+
+.editor-player-aspect-btn {
+  padding: 6px 12px;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #a1a1aa;
+  background: transparent;
+  border: 1px solid #3f3f46;
+  border-radius: 6px;
+  cursor: pointer;
+  transition: color 150ms, background 150ms, border-color 150ms;
+}
+
+.editor-player-aspect-btn:hover {
+  color: #d4d4d8;
+  background: #27272a;
+  border-color: #52525b;
+}
+
+.editor-player-aspect-btn.active {
+  color: #fff;
+  background: var(--editor-accent);
+  border-color: var(--editor-accent);
+}
+
 .editor-right-panel {
   border-left: var(--editor-border);
   overflow-y: auto;
@@ -2237,6 +2415,10 @@ body {
   height: 18px;
   flex-shrink: 0;
   display: block;
+}
+
+.editor-toolbar-icon-saved {
+  color: #22c55e;
 }
 
 .editor-transport {
@@ -3117,7 +3299,19 @@ body {
   font-size: 0.7rem;
   color: #a1a1aa;
   transform: translateX(-50%);
+}
+
+.editor-timeline-mark-minor {
+  top: 0;
+  width: 0;
+  height: 6px;
+  border-left: 1px solid rgba(161, 161, 170, 0.35);
+}
+
+.editor-timeline-mark-major {
   top: 6px;
+  height: 12px;
+  border-left: 1px solid rgba(161, 161, 170, 0.5);
 }
 
 .editor-timeline-io-range {
@@ -3203,6 +3397,7 @@ body {
   flex: 1;
   position: relative;
   height: 44px;
+  cursor: pointer;
   background: repeating-linear-gradient(
     90deg,
     transparent,
@@ -3376,6 +3571,28 @@ body {
 
 .editor-track-label-audio {
   color: #a78bfa;
+}
+
+.editor-track-label-selected {
+  background: rgba(99, 102, 241, 0.2);
+  border-radius: 4px;
+}
+
+.editor-track-add-btn {
+  padding: 2px 8px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: #71717a;
+  background: transparent;
+  border: 1px dashed #3f3f46;
+  border-radius: 4px;
+  cursor: pointer;
+  transition: color 160ms, border-color 160ms;
+}
+
+.editor-track-add-btn:hover {
+  color: var(--editor-accent);
+  border-color: rgba(99, 102, 241, 0.5);
 }
 
 .editor-spec-panel {

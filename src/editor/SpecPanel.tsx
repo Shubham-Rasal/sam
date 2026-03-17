@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import type { EditSpec } from './types';
+import { createDefaultTracks } from './spec-utils';
 import { IconChevronDown, IconChevronRight, IconEye, IconCode } from './EditorIcons';
 
 interface SpecPanelProps {
@@ -33,6 +34,7 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
       ) {
         onChange({
           ...parsed,
+          tracks: Array.isArray(parsed.tracks) && parsed.tracks.length > 0 ? parsed.tracks : createDefaultTracks(),
           audioClips: Array.isArray(parsed.audioClips) ? parsed.audioClips : [],
         });
         setParseError(null);
@@ -81,6 +83,18 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
         <>
           {viewMode === 'readable' ? (
             <div className="editor-spec-readable">
+              {(spec.tracks?.length ?? 0) > 0 && (
+                <section className="editor-spec-section">
+                  <h4>Tracks ({(spec.tracks ?? []).length})</h4>
+                  <ul>
+                    {(spec.tracks ?? []).map((t) => (
+                      <li key={t.id}>
+                        {t.name ?? t.id} ({t.type})
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
               <section className="editor-spec-section">
                 <h4>Clips ({spec.clips.length})</h4>
                 {spec.clips.length === 0 ? (

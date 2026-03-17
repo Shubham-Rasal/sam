@@ -18,14 +18,6 @@ import {
   getAssetByPath,
   getTagsForAsset,
   getCaptionsForAsset,
-  getTranscriptsForAsset,
-  getCompletedVideoAssets,
-  storeKeyframeEmbedding,
-  searchAssets,
-  hybridSearch,
-  hybridKeyframeSearch,
-  resetProcessingStatus,
-  hasPendingAssets,
   upsertWorkspace,
   getAllWorkspaces,
   getWorkspaceByPath,
@@ -34,8 +26,6 @@ import {
   deleteWorkspace,
   type Workspace,
 } from './database';
-import { processingQueue } from './services/processing-queue';
-import { generateEmbedding } from './services/embedding-service';
 import { parsePromptToJson } from './services/gemini-service';
 import { startBridge, updateBridgeState, stopBridge } from './services/opencode-bridge';
 import {
@@ -373,261 +363,6 @@ function registerIpcHandlers() {
     }
   });
 
-  // ============ VLM Auto-Tagging IPC Handlers ============
-
-  // Queue a folder for processing
-  ipcMain.handle('vlm:queueFolder', async (_event, folderPath: string) => {
-    try {
-      // Create or update workspace when queueing folder
-      const workspace = upsertWorkspace(folderPath);
-      
-      const count = await processingQueue.queueFolder(folderPath, workspace.id);
-      return { success: true, queued: count, workspace };
-    } catch (error) {
-      console.error('Error queuing folder:', error);
-      return { success: false, error: String(error) };
-    }
-  });
-
-  // Queue a single asset for processing/reprocessing
-  ipcMain.handle('vlm:queueAsset', async (_event, assetPath: string, forceReprocess = false) => {
-    try {
-      await processingQueue.queueAsset(assetPath, forceReprocess);
-      return { success: true };
-    } catch (error) {
-      console.error('Error queuing asset:', error);
-      return { success: false, error: String(error) };
-    }
-  });
-
-  // Get processing queue status
-  ipcMain.handle('vlm:getQueueStatus', () => {
-    return processingQueue.getQueueStatus();
-  });
-
-  // Get queue items (detailed queue view)
-  ipcMain.handle('vlm:getQueueItems', () => {
-    console.log('[IPC] vlm:getQueueItems handler called');
-    try {
-      const items = processingQueue.getQueueItems();
-      console.log('[IPC] Returning queue items:', {
-        pending: items.pending.length,
-        processing: items.processing.length,
-        failed: items.failed.length,
-      });
-      return items;
-    } catch (error) {
-      console.error('[IPC] Error getting queue items:', error);
-      throw error;
-    }
-  });
-
-  // Stop processing
-  ipcMain.handle('vlm:stopProcessing', () => {
-    try {
-      processingQueue.stopProcessing();
-      return { success: true };
-    } catch (error) {
-      console.error('Error stopping processing:', error);
-      return { success: false, error: String(error) };
-    }
-  });
-
-  // Get tags for a specific asset
-  ipcMain.handle('vlm:getAssetTags', (_event, assetPath: string) => {
-    try {
-      const asset = getAssetByPath(assetPath);
-      if (!asset) {
-        return { tags: [], caption: null, status: null };
-      }
-      
-      const tags = getTagsForAsset(asset.id);
-      const captions = getCaptionsForAsset(asset.id);
-      
-      return {
-        tags: tags.map(t => ({ tag: t.tag, confidence: t.confidence, source: t.source })),
-        caption: captions.length > 0 ? captions[0].caption : null,
-        status: asset.processing_status,
-      };
-    } catch (error) {
-      console.error('Error getting asset tags:', error);
-      return { tags: [], caption: null, status: null };
-    }
-  });
-
-  // Get tags for multiple assets
-  ipcMain.handle('vlm:getAssetsTags', (_event, assetPaths: string[]) => {
-    try {
-      const results: Record<string, { tags: string[]; caption: string | null; status: string | null }> = {};
-      
-      for (const assetPath of assetPaths) {
-        const asset = getAssetByPath(assetPath);
-        if (asset) {
-          const tags = getTagsForAsset(asset.id);
-          const captions = getCaptionsForAsset(asset.id);
-          results[assetPath] = {
-            tags: tags.map(t => t.tag),
-            caption: captions.length > 0 ? captions[0].caption : null,
-            status: asset.processing_status,
-          };
-        } else {
-          results[assetPath] = { tags: [], caption: null, status: null };
-        }
-      }
-      
-      return results;
-    } catch (error) {
-      console.error('Error getting assets tags:', error);
-      return {};
-    }
-  });
-
-  // Get transcript for a video asset
-  ipcMain.handle('vlm:getTranscript', (_event, assetPath: string) => {
-    try {
-      const asset = getAssetByPath(assetPath);
-      if (!asset) {
-        return { segments: [], fullText: '' };
-      }
-      
-      const transcripts = getTranscriptsForAsset(asset.id);
-      return {
-        segments: transcripts,
-        fullText: transcripts.map(t => t.text).join(' '),
-      };
-    } catch (error) {
-      console.error('Error getting transcript:', error);
-      return { segments: [], fullText: '' };
-    }
-  });
-
-  // Get video timeline (keyframes with timestamps + transcript segments)
-  ipcMain.handle('vlm:getVideoTimeline', (_event, assetPath: string) => {
-    try {
-      const asset = getAssetByPath(assetPath);
-      if (!asset || asset.type !== 'video') {
-        return { keyframes: [], segments: [] };
-      }
-      
-      const captions = getCaptionsForAsset(asset.id);
-      const transcripts = getTranscriptsForAsset(asset.id);
-      
-      // Filter keyframes: captions with frame_time > 0 (summary caption has frame_time: 0)
-      const keyframes = captions
-        .filter(c => c.frame_time > 0)
-        .map(c => ({
-          frame_time: c.frame_time,
-          caption: c.caption
-        }));
-      
-      // Get transcript segments
-      const segments = transcripts.map(t => ({
-        text: t.text,
-        start_time: t.start_time,
-        end_time: t.end_time
-      }));
-      
-      return { keyframes, segments };
-    } catch (error) {
-      console.error('Error getting video timeline:', error);
-      return { keyframes: [], segments: [] };
-    }
-  });
-
-  // Search assets by text query
-  ipcMain.handle('vlm:search', async (_event, query: string) => {
-    try {
-      // Always use hybrid search (combines FTS + semantic)
-      // Generate embedding for semantic search
-      let queryEmbedding: Float32Array | undefined;
-      try {
-        queryEmbedding = await generateEmbedding(query);
-      } catch (embeddingError) {
-        console.warn('[Search] Failed to generate embedding, using FTS only:', embeddingError);
-        // Continue with FTS-only search if embedding fails
-      }
-      
-      const results = hybridSearch(query, queryEmbedding, 50);
-      return results.map(r => ({
-        path: r.asset.path,
-        tags: r.tags.map(t => t.tag),
-        caption: r.captions.length > 0 ? r.captions[0].caption : null,
-        score: r.score,
-      }));
-    } catch (error) {
-      console.error('Error searching assets:', error);
-      return [];
-    }
-  });
-
-  // Search with timestamps (keyframe-level, returns matching moments)
-  ipcMain.handle('vlm:searchWithTimestamps', async (_event, query: string) => {
-    try {
-      let queryEmbedding: Float32Array | undefined;
-      try {
-        queryEmbedding = await generateEmbedding(query);
-      } catch (error) {
-        console.warn('[Search] Failed to generate embedding, using FTS only:', error);
-      }
-      const results = hybridKeyframeSearch(query, queryEmbedding, 20);
-      return results.map((r) => ({
-        path: r.asset.path,
-        type: r.asset.type,
-        matches: r.matches.map((m) => ({
-          timestamp: m.frameTime,
-          caption: m.caption,
-          score: m.score,
-        })),
-        totalScore: r.totalScore,
-      }));
-    } catch (error) {
-      console.error('Error searching with timestamps:', error);
-      return [];
-    }
-  });
-
-  // Check if models are ready
-  ipcMain.handle('vlm:isReady', () => {
-    return {
-      modelsReady: processingQueue.areModelsReady(),
-      isProcessing: processingQueue.isActive(),
-    };
-  });
-
-  // Reprocess existing videos to generate keyframe embeddings (one-time)
-  ipcMain.handle('vlm:reprocessForKeyframes', async () => {
-    try {
-      const videos = getCompletedVideoAssets();
-      console.log('[Reprocess] Generating keyframe embeddings for', videos.length, 'videos');
-      for (const video of videos) {
-        const keyframes = getCaptionsForAsset(video.id).filter((c) => c.frame_time > 0);
-        for (const kf of keyframes) {
-          try {
-            const embedding = await generateEmbedding(kf.caption);
-            storeKeyframeEmbedding(video.id, kf.id, embedding);
-          } catch (err) {
-            console.error('[Reprocess] Failed for keyframe', kf.id, err);
-          }
-        }
-      }
-      return { success: true, processed: videos.length };
-    } catch (error) {
-      console.error('[Reprocess] Error:', error);
-      return { success: false, error: String(error) };
-    }
-  });
-
-  // Initialize models proactively
-  ipcMain.handle('vlm:initModels', async () => {
-    try {
-      await processingQueue.initializeModels();
-      return { success: true };
-    } catch (error) {
-      console.error('Error initializing models:', error);
-      return { success: false, error: String(error) };
-    }
-  });
-
   // Video Editor IPC handlers
   let currentFfmpegProcess: { kill: () => void } | null = null;
 
@@ -815,6 +550,42 @@ function registerIpcHandlers() {
     }
   });
 
+  const PROJECT_FILE = '.sam/project.json';
+
+  ipcMain.handle('editor:saveProject', async (_event, workspaceFolder: string | null, state: unknown) => {
+    try {
+      if (!workspaceFolder || typeof workspaceFolder !== 'string') {
+        return { success: false, error: 'No workspace folder' };
+      }
+      const projectDir = path.join(workspaceFolder, '.sam');
+      await fs.mkdir(projectDir, { recursive: true });
+      const projectPath = path.join(projectDir, 'project.json');
+      const json = JSON.stringify(state, null, 2);
+      await fs.writeFile(projectPath, json, 'utf-8');
+      return { success: true };
+    } catch (error) {
+      console.error('Error saving project:', error);
+      return { success: false, error: String(error) };
+    }
+  });
+
+  ipcMain.handle('editor:loadProject', async (_event, workspaceFolder: string | null) => {
+    try {
+      if (!workspaceFolder || typeof workspaceFolder !== 'string') {
+        return null;
+      }
+      const projectPath = path.join(workspaceFolder, PROJECT_FILE);
+      const data = await fs.readFile(projectPath, 'utf-8');
+      return JSON.parse(data) as unknown;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        return null;
+      }
+      console.error('Error loading project:', err);
+      return null;
+    }
+  });
+
   ipcMain.handle(
     'editor:render',
     async (
@@ -824,7 +595,8 @@ function registerIpcHandlers() {
         captions: Array<{ text: string; start: number; end: number }>;
         overlays: Array<{ text: string; start: number; end: number }>;
       },
-      outputPath: string
+      outputPath: string,
+      options?: { width?: number; height?: number }
     ) => {
       const sendProgress = (data: {
         status: string;
@@ -848,26 +620,48 @@ function registerIpcHandlers() {
         }
 
         const filterParts: string[] = [];
-        const clipOutputs: string[] = [];
-        const OUTPUT_WIDTH = 1280;
-        const OUTPUT_HEIGHT = 720;
+        const OUTPUT_WIDTH = options?.width ?? 1280;
+        const OUTPUT_HEIGHT = options?.height ?? 720;
         const OUTPUT_FPS = 30;
 
+        // Use first video track's clips sorted by timelineStart (multi-track overlay not yet supported in ffmpeg path)
+        const videoTracks = (spec.tracks ?? []).filter((t: { type?: string }) => t.type === 'video');
+        const firstTrackId = videoTracks[0]?.id;
+        const allClips = spec.clips ?? [];
+        const clipsToRender = (firstTrackId
+          ? allClips.filter((c: { trackId?: string }) => c.trackId === firstTrackId)
+          : allClips
+        ).sort((a: { timelineStart?: number }, b: { timelineStart?: number }) =>
+          (a.timelineStart ?? 0) - (b.timelineStart ?? 0)
+        );
+
         // Trim each clip, normalize to same resolution/fps for concat compatibility
-        spec.clips.forEach((clip, i) => {
-          const outLabel = `v${i}`;
+        const videoOutputs: string[] = [];
+        const audioOutputs: string[] = [];
+        clipsToRender.forEach((clip: { videoPath: string; start: number; end: number }, i: number) => {
+          const vLabel = `v${i}`;
+          const aLabel = `a${i}`;
           filterParts.push(
             `[${i}:v]trim=start=${clip.start}:end=${clip.end},setpts=PTS-STARTPTS,` +
             `scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
             `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
-            `format=yuv420p,fps=${OUTPUT_FPS}[${outLabel}]`
+            `format=yuv420p,fps=${OUTPUT_FPS}[${vLabel}]`
           );
-          clipOutputs.push(`[${outLabel}]`);
+          videoOutputs.push(`[${vLabel}]`);
+          // Trim and normalize audio for concat (48kHz stereo for compatibility)
+          filterParts.push(
+            `[${i}:a]atrim=start=${clip.start}:end=${clip.end},asetpts=PTS-STARTPTS,` +
+            `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[${aLabel}]`
+          );
+          audioOutputs.push(`[${aLabel}]`);
         });
 
-        const concatInputs = clipOutputs.join('');
+        // Concat video + audio (interleave v0,a0,v1,a1,...)
+        const concatInputs = videoOutputs
+          .map((v, i) => v + audioOutputs[i])
+          .join('');
         filterParts.push(
-          `${concatInputs}concat=n=${spec.clips.length}:v=1:a=0[vout]`
+          `${concatInputs}concat=n=${clipsToRender.length}:v=1:a=1[vout][aout]`
         );
 
         const textItems = [...(spec.captions || []), ...(spec.overlays || [])];
@@ -885,76 +679,202 @@ function registerIpcHandlers() {
           lastLabel = nextLabel;
         });
 
-        const mapLabel = textItems.length > 0 ? '[vfinal]' : '[vout]';
+        const videoMapLabel = textItems.length > 0 ? '[vfinal]' : '[vout]';
 
         const filterComplex = filterParts.join(';');
 
-        await new Promise<void>((resolve, reject) => {
-          let cmd = ffmpeg();
-          spec.clips.forEach((clip) => {
-            cmd = cmd.input(clip.videoPath);
-          });
-          cmd = cmd
-            .outputOptions([
-              '-filter_complex',
-              filterComplex,
-              '-map',
-              mapLabel,
-              '-c:v',
-              'libx264',
-              '-preset',
-              'medium',
-              '-crf',
-              '23',
-              '-r',
-              String(OUTPUT_FPS),
-              '-an',
-              '-movflags',
-              '+faststart',
-            ])
-            .output(outputPath)
-            .on('start', () => {
-              sendProgress({
-                status: 'ffmpeg_processing',
-                progress: 5,
-                message: 'Encoding...',
-              });
-            })
-            .on('progress', (progress) => {
-              const pct = progress.percent
-                ? Math.min(95, progress.percent)
-                : 50;
-              sendProgress({
-                status: 'ffmpeg_processing',
-                progress: pct,
-                message: progress.currentFrames
-                  ? `Frame ${progress.currentFrames}`
-                  : 'Encoding...',
-              });
-            })
-            .on('end', () => {
-              sendProgress({
-                status: 'completed',
-                progress: 100,
-                outputPath,
-                message: 'Done',
-              });
-              currentFfmpegProcess = null;
-              resolve();
-            })
-            .on('error', (err) => {
-              currentFfmpegProcess = null;
-              sendProgress({
-                status: 'failed',
-                progress: 0,
-                error: err.message,
-              });
-              reject(err);
+        const runFfmpegWithAudio = (): Promise<void> =>
+          new Promise((resolve, reject) => {
+            let cmd = ffmpeg();
+            clipsToRender.forEach((clip: { videoPath: string }) => {
+              cmd = cmd.input(clip.videoPath);
             });
+            cmd = cmd
+              .outputOptions([
+                '-filter_complex',
+                filterComplex,
+                '-map',
+                videoMapLabel,
+                '-map',
+                '[aout]',
+                '-c:v',
+                'libx264',
+                '-preset',
+                'medium',
+                '-crf',
+                '23',
+                '-r',
+                String(OUTPUT_FPS),
+                '-c:a',
+                'aac',
+                '-b:a',
+                '192k',
+                '-movflags',
+                '+faststart',
+              ])
+              .output(outputPath)
+              .on('start', () => {
+                sendProgress({
+                  status: 'ffmpeg_processing',
+                  progress: 5,
+                  message: 'Encoding...',
+                });
+              })
+              .on('progress', (progress) => {
+                const pct = progress.percent
+                  ? Math.min(95, progress.percent)
+                  : 50;
+                sendProgress({
+                  status: 'ffmpeg_processing',
+                  progress: pct,
+                  message: progress.currentFrames
+                    ? `Frame ${progress.currentFrames}`
+                    : 'Encoding...',
+                });
+              })
+              .on('end', () => {
+                sendProgress({
+                  status: 'completed',
+                  progress: 100,
+                  outputPath,
+                  message: 'Done',
+                });
+                currentFfmpegProcess = null;
+                resolve();
+              })
+              .on('error', (err) => {
+                currentFfmpegProcess = null;
+                reject(err);
+              });
 
-          currentFfmpegProcess = cmd;
-          cmd.run();
-        });
+            currentFfmpegProcess = cmd;
+            cmd.run();
+          });
+
+        const runFfmpegVideoOnly = (): Promise<void> => {
+          const videoOnlyFilterParts: string[] = [];
+          clipsToRender.forEach((clip: { videoPath: string; start: number; end: number }, i: number) => {
+            const outLabel = `v${i}`;
+            videoOnlyFilterParts.push(
+              `[${i}:v]trim=start=${clip.start}:end=${clip.end},setpts=PTS-STARTPTS,` +
+              `scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
+              `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
+              `format=yuv420p,fps=${OUTPUT_FPS}[${outLabel}]`
+            );
+          });
+          const concatInputsVideoOnly = videoOutputs.join('');
+          videoOnlyFilterParts.push(
+            `${concatInputsVideoOnly}concat=n=${clipsToRender.length}:v=1:a=0[vout]`
+          );
+          let lastLabel = 'vout';
+          textItems.forEach((item, i) => {
+            const escaped = (item.text || '')
+              .replace(/'/g, "'\\''")
+              .replace(/\\/g, '\\\\')
+              .replace(/:/g, '\\:');
+            const enable = `between(t\\,${item.start}\\,${item.end})`;
+            const nextLabel = i < textItems.length - 1 ? `vt${i}` : 'vfinal';
+            videoOnlyFilterParts.push(
+              `[${lastLabel}]drawtext=text='${escaped}':fontsize=24:fontcolor=white:x=(w-text_w)/2:y=h-80:enable='${enable}'[${nextLabel}]`
+            );
+            lastLabel = nextLabel;
+          });
+          const videoOnlyMapLabel = textItems.length > 0 ? '[vfinal]' : '[vout]';
+          const videoOnlyFilterComplex = videoOnlyFilterParts.join(';');
+
+          return new Promise((resolve, reject) => {
+            let cmd = ffmpeg();
+            clipsToRender.forEach((clip: { videoPath: string }) => {
+              cmd = cmd.input(clip.videoPath);
+            });
+            cmd = cmd
+              .outputOptions([
+                '-filter_complex',
+                videoOnlyFilterComplex,
+                '-map',
+                videoOnlyMapLabel,
+                '-c:v',
+                'libx264',
+                '-preset',
+                'medium',
+                '-crf',
+                '23',
+                '-r',
+                String(OUTPUT_FPS),
+                '-an',
+                '-movflags',
+                '+faststart',
+              ])
+              .output(outputPath)
+              .on('start', () => {
+                sendProgress({
+                  status: 'ffmpeg_processing',
+                  progress: 5,
+                  message: 'Encoding (video only)...',
+                });
+              })
+              .on('progress', (progress) => {
+                const pct = progress.percent
+                  ? Math.min(95, progress.percent)
+                  : 50;
+                sendProgress({
+                  status: 'ffmpeg_processing',
+                  progress: pct,
+                  message: progress.currentFrames
+                    ? `Frame ${progress.currentFrames}`
+                    : 'Encoding...',
+                });
+              })
+              .on('end', () => {
+                sendProgress({
+                  status: 'completed',
+                  progress: 100,
+                  outputPath,
+                  message: 'Done',
+                });
+                currentFfmpegProcess = null;
+                resolve();
+              })
+              .on('error', (err) => {
+                currentFfmpegProcess = null;
+                sendProgress({
+                  status: 'failed',
+                  progress: 0,
+                  error: err.message,
+                });
+                reject(err);
+              });
+
+            currentFfmpegProcess = cmd;
+            cmd.run();
+          });
+        };
+
+        try {
+          await runFfmpegWithAudio();
+        } catch (audioErr) {
+          const errMsg = audioErr instanceof Error ? audioErr.message : String(audioErr);
+          if (
+            errMsg.includes('does not contain any stream') ||
+            errMsg.includes('Stream specifier') ||
+            errMsg.includes('Invalid argument')
+          ) {
+            try {
+              await runFfmpegVideoOnly();
+            } catch (videoOnlyErr) {
+              const msg = videoOnlyErr instanceof Error ? videoOnlyErr.message : String(videoOnlyErr);
+              sendProgress({ status: 'failed', progress: 0, error: msg });
+              throw videoOnlyErr;
+            }
+          } else {
+            sendProgress({
+              status: 'failed',
+              progress: 0,
+              error: errMsg,
+            });
+            throw audioErr;
+          }
+        }
       } catch (error) {
         const msg = error instanceof Error ? error.message : String(error);
         sendProgress({
@@ -976,37 +896,6 @@ function registerIpcHandlers() {
       }
       currentFfmpegProcess = null;
     }
-  });
-}
-
-// Register processing queue event listeners
-function setupProcessingEvents(mainWindow: BrowserWindow) {
-  processingQueue.on('queue:updated', (status) => {
-    mainWindow.webContents.send('vlm:queueUpdated', status);
-  });
-
-  processingQueue.on('asset:processing', (data) => {
-    mainWindow.webContents.send('vlm:assetProcessing', data);
-  });
-
-  processingQueue.on('asset:completed', (data) => {
-    mainWindow.webContents.send('vlm:assetCompleted', data);
-  });
-
-  processingQueue.on('asset:failed', (data) => {
-    mainWindow.webContents.send('vlm:assetFailed', data);
-  });
-
-  processingQueue.on('models:loading', (data) => {
-    mainWindow.webContents.send('vlm:modelsLoading', data);
-  });
-
-  processingQueue.on('models:ready', () => {
-    mainWindow.webContents.send('vlm:modelsReady');
-  });
-
-  processingQueue.on('models:failed', (data: { error: string }) => {
-    mainWindow.webContents.send('vlm:modelsFailed', data);
   });
 }
 
@@ -1204,25 +1093,6 @@ function createMenu() {
       label: 'Assets',
       submenu: [
         {
-          label: 'Process All Assets',
-          accelerator: 'CmdOrCtrl+P',
-          click: async () => {
-            if (mainWindow) {
-              mainWindow.webContents.send('menu:processAll');
-            }
-          }
-        },
-        {
-          label: 'Stop Processing',
-          accelerator: 'CmdOrCtrl+Shift+P',
-          click: async () => {
-            if (mainWindow) {
-              mainWindow.webContents.send('menu:stopProcessing');
-            }
-          }
-        },
-        { type: 'separator' },
-        {
           label: 'Refresh Assets',
           accelerator: 'F5',
           click: async () => {
@@ -1386,9 +1256,6 @@ const createWindow = async () => {
     // Open the DevTools.
     mainWindow.webContents.openDevTools();
 
-    // Setup processing event listeners
-    setupProcessingEvents(mainWindow);
-
     // Start OpenCode HTTP bridge for tools
     startBridge(mainWindow);
   } catch (error) {
@@ -1407,17 +1274,6 @@ app.whenReady().then(async () => {
   try {
     initDatabase();
     console.log('Database initialized successfully');
-    
-    // Reset any "processing" status back to "pending" (recovery from app restart)
-    const resetCount = resetProcessingStatus();
-    if (resetCount > 0) {
-      console.log(`[Resume] Reset ${resetCount} assets from "processing" to "pending" status`);
-    }
-    
-    // Check if there are pending assets to resume processing
-    if (hasPendingAssets()) {
-      console.log('[Resume] Found pending assets, will resume processing after window is ready');
-    }
   } catch (error) {
     console.error('Failed to initialize database:', error);
   }
@@ -1433,21 +1289,6 @@ app.whenReady().then(async () => {
 
   registerIpcHandlers();
   await createWindow();
-  
-  // Resume processing if there are pending assets
-  try {
-    if (hasPendingAssets()) {
-      console.log('[Resume] Starting processing queue to resume tagging operations');
-      // Small delay to ensure window is fully ready
-      setTimeout(() => {
-        processingQueue.resumeProcessing().catch(() => {
-          console.log('[Resume] AI tagging unavailable - skipping auto-resume');
-        });
-      }, 1000);
-    }
-  } catch (error) {
-    console.error('[Resume] Error resuming processing:', error);
-  }
 }).catch((error) => {
   console.error('Error in app.whenReady():', error);
 });

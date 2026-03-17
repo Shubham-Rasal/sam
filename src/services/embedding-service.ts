@@ -114,30 +114,6 @@ export async function generateEmbeddings(texts: string[]): Promise<Float32Array[
 }
 
 /**
- * Generate a combined embedding for caption and transcript
- */
-export async function generateCombinedEmbedding(
-  caption: string,
-  transcript?: string
-): Promise<Float32Array> {
-  // Combine caption and transcript with weighting
-  let combinedText = caption;
-
-  if (transcript && transcript.trim().length > 0) {
-    // Limit transcript to first 500 chars to avoid overwhelming the caption
-    const truncatedTranscript = transcript.slice(0, 500);
-    combinedText = `${caption} ${truncatedTranscript}`;
-  }
-
-  if (!combinedText || combinedText.trim().length === 0) {
-    // Return zero vector if no text
-    return new Float32Array(384);
-  }
-
-  return generateEmbedding(combinedText);
-}
-
-/**
  * Compute cosine similarity between two embeddings
  */
 export function cosineSimilarity(a: Float32Array, b: Float32Array): number {

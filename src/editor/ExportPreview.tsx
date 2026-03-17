@@ -1,9 +1,8 @@
 import React from 'react';
-import type { EditSpec } from './types';
+import type { EditSpec, AspectRatioId } from './types';
+import { ASPECT_RATIO_PRESETS } from './types';
 
 const OUTPUT_FPS = 30;
-const OUTPUT_WIDTH = 1280;
-const OUTPUT_HEIGHT = 720;
 
 function formatDuration(seconds: number): string {
   const h = Math.floor(seconds / 3600);
@@ -27,6 +26,7 @@ interface ExportPreviewProps {
   totalDuration: number;
   inPoint?: number | null;
   outPoint?: number | null;
+  aspectRatio?: AspectRatioId;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -36,9 +36,11 @@ export const ExportPreview: React.FC<ExportPreviewProps> = ({
   totalDuration,
   inPoint = null,
   outPoint = null,
+  aspectRatio = '16:9',
   onConfirm,
   onCancel,
 }) => {
+  const preset = ASPECT_RATIO_PRESETS[aspectRatio];
   const hasRange = inPoint != null && outPoint != null && inPoint < outPoint;
   const exportDuration = hasRange ? outPoint - inPoint : totalDuration;
 
@@ -74,7 +76,7 @@ export const ExportPreview: React.FC<ExportPreviewProps> = ({
           <div className="editor-export-preview-row">
             <span className="editor-export-preview-label">Resolution</span>
             <span className="editor-export-preview-value">
-              {OUTPUT_WIDTH} × {OUTPUT_HEIGHT}
+              {preset.width} × {preset.height} ({preset.label})
             </span>
           </div>
           <div className="editor-export-preview-row">

@@ -89,6 +89,11 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
   const [pendingPermission, setPendingPermission] = useState<PermissionRequest | null>(null);
   const [activeTools, setActiveTools] = useState<ToolActivity[]>([]);
   const [streamingTodos, setStreamingTodos] = useState<TodoItem[]>([]);
+  const completedToolsThisTurnRef = useRef<ChatMessage[]>([]);
+  const completedReasoningPartsRef = useRef<ChatMessage[]>([]);
+  const streamingReasoningRef = useRef('');
+  const streamingTodosRef = useRef<TodoItem[]>([]);
+  const streamingTextRef = useRef('');
   const sessionIdRef = useRef(`session_${Date.now()}`);
   const inputRef = useRef<HTMLInputElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -123,20 +128,29 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
     const unsubDelta = api.onStreamDelta?.((data) => {
       const delta = data.delta ?? data.text ?? '';
       if (data.kind === 'reasoning') {
-        setStreamingReasoning((prev) => prev + delta);
+        setStreamingReasoning((prev) => {
+          const next = prev + delta;
+          streamingReasoningRef.current = next;
+          return next;
+        });
       } else {
-        setStreamingText((prev) => prev + delta);
+        setStreamingText((prev) => {
+          const next = prev + delta;
+          streamingTextRef.current = next;
+          return next;
+        });
       }
     });
 
     const unsubPart = api.onPart?.((data) => {
       if (data.type === 'reasoning' && data.text) {
-        setMessages((m) => [...m, { role: 'assistant', kind: 'reasoning', text: data.text! }]);
+        completedReasoningPartsRef.current.push({ role: 'assistant', kind: 'reasoning', text: data.text });
       }
     });
 
     const unsubTodo = api.onTodo?.((data) => {
       if (data.items?.length) {
+        streamingTodosRef.current = data.items;
         setStreamingTodos(data.items);
       }
     });
@@ -144,23 +158,35 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
     const unsubDone = api.onDone?.(() => {
       setIsRunning(false);
       setActiveTools([]);
-      setStreamingReasoning((prev) => {
-        if (prev) {
-          setMessages((m) => [...m, { role: 'assistant', kind: 'reasoning', text: prev }]);
+      const reasoning = streamingReasoningRef.current;
+      const todos = streamingTodosRef.current;
+      const text = streamingTextRef.current;
+      setStreamingReasoning('');
+      setStreamingTodos([]);
+      setStreamingText('');
+      streamingReasoningRef.current = '';
+      streamingTodosRef.current = [];
+      streamingTextRef.current = '';
+      setMessages((m) => {
+        const next = [...m];
+        for (const msg of completedReasoningPartsRef.current) {
+          next.push(msg);
         }
-        return '';
-      });
-      setStreamingTodos((prev) => {
-        if (prev.length) {
-          setMessages((m) => [...m, { role: 'assistant', kind: 'todo', text: '', todoItems: prev }]);
+        completedReasoningPartsRef.current = [];
+        if (reasoning) {
+          next.push({ role: 'assistant', kind: 'reasoning', text: reasoning });
         }
-        return [];
-      });
-      setStreamingText((prev) => {
-        if (prev) {
-          setMessages((m) => [...m, { role: 'assistant', text: prev }]);
+        for (const msg of completedToolsThisTurnRef.current) {
+          next.push(msg);
         }
-        return '';
+        completedToolsThisTurnRef.current = [];
+        if (todos.length) {
+          next.push({ role: 'assistant', kind: 'todo', text: '', todoItems: todos });
+        }
+        if (text) {
+          next.push({ role: 'assistant', text });
+        }
+        return next;
       });
     });
 
@@ -168,9 +194,14 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
       setIsRunning(false);
       setActiveTools([]);
       setStreamingTodos([]);
-      setMessages((m) => [...m, { role: 'assistant', text: `Error: ${data.error}` }]);
       setStreamingText('');
       setStreamingReasoning('');
+      completedToolsThisTurnRef.current = [];
+      completedReasoningPartsRef.current = [];
+      streamingReasoningRef.current = '';
+      streamingTodosRef.current = [];
+      streamingTextRef.current = '';
+      setMessages((m) => [...m, { role: 'assistant', text: `Error: ${data.error}` }]);
     });
 
     const unsubTool = api.onTool?.((data) => {
@@ -187,10 +218,14 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
       } else if (data.status === 'completed' || data.status === 'error') {
         setActiveTools((prev) => prev.filter((t) => t.tool !== data.tool));
         if (data.status === 'completed') {
-          setMessages((m) => [
-            ...m,
-            { role: 'tool', kind: 'tool', text: `✓ ${data.title}`, toolName: data.tool, toolStatus: 'completed', toolInput: data.input },
-          ]);
+          completedToolsThisTurnRef.current.push({
+            role: 'tool',
+            kind: 'tool',
+            text: `✓ ${data.title}`,
+            toolName: data.tool,
+            toolStatus: 'completed',
+            toolInput: data.input,
+          });
         }
       }
     });
@@ -223,6 +258,11 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
       setStreamingReasoning('');
       setStreamingTodos([]);
       setActiveTools([]);
+      completedToolsThisTurnRef.current = [];
+      completedReasoningPartsRef.current = [];
+      streamingReasoningRef.current = '';
+      streamingTodosRef.current = [];
+      streamingTextRef.current = '';
       setIsRunning(true);
 
       try {
@@ -274,10 +314,16 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
     [pendingPermission]
   );
 
+  // Allow input when agent is waiting for a question answer (question tool running)
+  const isWaitingForQuestion = activeTools.some(
+    (t) => t.status === 'running' && (t.tool === 'question' || t.tool?.toLowerCase?.().includes?.('question'))
+  );
+  const inputDisabled = (isRunning && !isWaitingForQuestion) || !!pendingPermission;
+
   return (
     <div className="editor-prompt-chat editor-agent-chat">
       <div className="editor-prompt-header">
-        <span className="editor-prompt-title">OpenCode Agent</span>
+        <span className="editor-prompt-title">Editor Agent</span>
         <div className="editor-prompt-header-actions">
           <button type="button" className="editor-prompt-header-btn" title="New chat" onClick={handleNewChat}>
             +
@@ -301,14 +347,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
           <MessageBlock key={i} msg={msg} />
         ))}
 
-        {/* Active tool calls */}
-        {activeTools.map((t) => (
-          <div key={t.tool} className="editor-prompt-message editor-prompt-message-tool editor-prompt-message-tool-running">
-            ⚙ {t.title || t.tool}…
-          </div>
-        ))}
-
-        {/* Streaming reasoning (thinking) */}
+        {/* Streaming reasoning (thinking) - first */}
         {streamingReasoning && (
           <div className="editor-prompt-message editor-prompt-message-reasoning editor-prompt-message-streaming">
             <details className="editor-agent-reasoning-details" open>
@@ -317,6 +356,13 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
             </details>
           </div>
         )}
+
+        {/* Active tool calls - after reasoning */}
+        {activeTools.map((t) => (
+          <div key={t.tool} className="editor-prompt-message editor-prompt-message-tool editor-prompt-message-tool-running">
+            ⚙ {t.title || t.tool}…
+          </div>
+        ))}
 
         {/* Streaming todos */}
         {streamingTodos.length > 0 && (
@@ -334,7 +380,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
           </div>
         )}
 
-        {/* Streaming text */}
+        {/* Streaming text (final answer) - last */}
         {streamingText && (
           <div className="editor-prompt-message editor-prompt-message-assistant editor-prompt-message-streaming">
             {streamingText}
@@ -388,8 +434,8 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
           ref={inputRef}
           type="text"
           className="editor-prompt-input"
-          placeholder="Describe what you want to create…"
-          disabled={isRunning || !!pendingPermission}
+          placeholder={isWaitingForQuestion ? 'Answer the question…' : 'Describe what you want to create…'}
+          disabled={inputDisabled}
           autoComplete="off"
           autoCorrect="off"
           autoCapitalize="off"

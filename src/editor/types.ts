@@ -1,5 +1,21 @@
 export type TrackType = 'video' | 'audio';
 
+/** Standard aspect ratio presets for preview and export */
+export type AspectRatioId = '16:9' | '9:16' | '1:1';
+
+export interface AspectRatioPreset {
+  id: AspectRatioId;
+  label: string;
+  width: number;
+  height: number;
+}
+
+export const ASPECT_RATIO_PRESETS: Record<AspectRatioId, AspectRatioPreset> = {
+  '16:9': { id: '16:9', label: '16:9', width: 1280, height: 720 },
+  '9:16': { id: '9:16', label: '9:16', width: 720, height: 1280 },
+  '1:1': { id: '1:1', label: '1:1', width: 1080, height: 1080 },
+};
+
 export interface Track {
   id: string;
   type: TrackType;

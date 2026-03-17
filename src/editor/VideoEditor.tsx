@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createPortal } from 'react-dom';
 import type { PlayerRef } from '@remotion/player';
 import { ClipBin, type VideoAsset } from './ClipBin';
 import { AgentChat } from './AgentChat';
@@ -35,9 +36,16 @@ import {
   getVideoTracks,
   getAudioTracks,
   getClipsForTrack,
-  getAudioClipsForTrack,
 } from './spec-utils';
-import type { EditSpec, RenderProgress, Caption, Overlay, Clip } from './types';
+import type {
+  EditSpec,
+  RenderProgress,
+  Caption,
+  Overlay,
+  Clip,
+  AspectRatioId,
+} from './types';
+import { ASPECT_RATIO_PRESETS } from './types';
 
 const FPS = 30;
 const DEFAULT_CLIP_DURATION = 10;
@@ -159,6 +167,7 @@ interface VideoEditorProps {
   videoAssets: VideoAsset[];
   assetTags?: Record<string, { tags?: string[]; caption?: string | null; status?: string | null }>;
   workspaceFolder?: string | null;
+  workspaceName?: string | null;
 }
 
 const initialSpec: EditSpec = {
@@ -171,12 +180,29 @@ const initialSpec: EditSpec = {
 
 const MAX_HISTORY = 50;
 
-export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVideoAssets, assetTags = {}, workspaceFolder = null }) => {
+const SAVED_STATE_VERSION = 1;
+
+interface SavedProjectState {
+  version: number;
+  savedAt: string;
+  spec: EditSpec;
+  videoAssets: VideoAsset[];
+  currentTime?: number;
+  timelineZoom?: number;
+  activeTab?: 'timeline' | 'storyboard';
+  inPoint?: number | null;
+  outPoint?: number | null;
+  aspectRatio?: AspectRatioId;
+}
+
+export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVideoAssets, assetTags = {}, workspaceFolder = null, workspaceName = null }) => {
   const [videoAssets, setVideoAssets] = useState<VideoAsset[]>(initialVideoAssets);
   const [isLoadingAssets, setIsLoadingAssets] = useState(false);
   const [spec, setSpecState] = useState<EditSpec>(initialSpec);
   const historyRef = useRef<EditSpec[]>([initialSpec]);
   const historyIndexRef = useRef(0);
+  const [isSaving, setIsSaving] = useState(false);
+  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
 
   const commitSpec = useCallback((updater: EditSpec | ((prev: EditSpec) => EditSpec)) => {
     setSpecState((prev) => {
@@ -207,6 +233,38 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
     updateHistoryButtons();
   }, [spec, updateHistoryButtons]);
 
+  // Load saved project on mount
+  React.useEffect(() => {
+    if (!workspaceFolder || !window.electronAPI?.editor?.loadProject) return;
+    window.electronAPI.editor.loadProject(workspaceFolder).then((data: unknown) => {
+      if (!data || typeof data !== 'object') return;
+      const saved = data as Partial<SavedProjectState>;
+      if (saved.spec && typeof saved.spec === 'object') {
+        const loadedSpec = normalizeSpec(saved.spec as EditSpec);
+        setSpecState(loadedSpec);
+        historyRef.current = [loadedSpec];
+        historyIndexRef.current = 0;
+      }
+      if (Array.isArray(saved.videoAssets)) {
+        setVideoAssets(saved.videoAssets);
+      }
+      if (typeof saved.currentTime === 'number' && saved.currentTime >= 0) {
+        setCurrentTimeState(saved.currentTime);
+      }
+      if (typeof saved.timelineZoom === 'number' && saved.timelineZoom >= 0.1) {
+        setTimelineZoom(saved.timelineZoom);
+      }
+      if (saved.activeTab === 'timeline' || saved.activeTab === 'storyboard') {
+        setActiveTab(saved.activeTab);
+      }
+      if (saved.inPoint != null) setInPoint(saved.inPoint);
+      if (saved.outPoint != null) setOutPoint(saved.outPoint);
+      if (saved.aspectRatio && ['16:9', '9:16', '1:1'].includes(saved.aspectRatio)) {
+        setAspectRatio(saved.aspectRatio as AspectRatioId);
+      }
+    });
+  }, [workspaceFolder]);
+
   const handleUndo = useCallback(() => {
     if (historyIndexRef.current <= 0) return;
     historyIndexRef.current--;
@@ -230,6 +288,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [currentTimeState, setCurrentTimeState] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
+  const TIMELINE_ZOOM_MIN = 0.1;
+  const TIMELINE_ZOOM_MAX = 8;
   const [timelineZoom, setTimelineZoom] = useState(1);
   const [showSpecPanel, setShowSpecPanel] = useState(false);
   const [showExportPreview, setShowExportPreview] = useState(false);
@@ -238,6 +298,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
   const [activeTab, setActiveTab] = useState<'timeline' | 'storyboard'>('timeline');
   const [inPoint, setInPoint] = useState<number | null>(null);
   const [outPoint, setOutPoint] = useState<number | null>(null);
+  const [aspectRatio, setAspectRatio] = useState<AspectRatioId>('16:9');
   const playerRef = useRef<PlayerRef>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
 
@@ -250,12 +311,23 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
       (onStoreChange: () => void) => {
         const p = playerRef.current;
         if (!p) return () => undefined;
-        const handler = () => onStoreChange();
-        p.addEventListener('frameupdate', handler);
-        p.addEventListener('play', handler);
+        let rafId: number | null = null;
+        const throttledHandler = () => {
+          if (rafId != null) return;
+          rafId = requestAnimationFrame(() => {
+            rafId = null;
+            onStoreChange();
+          });
+        };
+        const immediateHandler = () => onStoreChange();
+        p.addEventListener('frameupdate', throttledHandler);
+        p.addEventListener('play', immediateHandler);
+        p.addEventListener('pause', immediateHandler);
         return () => {
-          p.removeEventListener('frameupdate', handler);
-          p.removeEventListener('play', handler);
+          if (rafId != null) cancelAnimationFrame(rafId);
+          p.removeEventListener('frameupdate', throttledHandler);
+          p.removeEventListener('play', immediateHandler);
+          p.removeEventListener('pause', immediateHandler);
         };
       },
       [hasPlayer]
@@ -279,6 +351,33 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
     spec.clips.length > 0 && !selectedClipId
       ? playerFrame / FPS
       : currentTimeState;
+
+  const handleSave = useCallback(async () => {
+    if (!workspaceFolder || !window.electronAPI?.editor?.saveProject) return;
+    setIsSaving(true);
+    try {
+      const state: SavedProjectState = {
+        version: SAVED_STATE_VERSION,
+        savedAt: new Date().toISOString(),
+        spec,
+        videoAssets,
+        currentTime,
+        timelineZoom,
+        activeTab,
+        inPoint,
+        outPoint,
+        aspectRatio,
+      };
+      const result = await window.electronAPI.editor.saveProject(workspaceFolder, state);
+      if (result?.success) {
+        setLastSavedAt(new Date());
+      }
+    } catch (err) {
+      console.warn('[VideoEditor] Save failed:', err);
+    } finally {
+      setIsSaving(false);
+    }
+  }, [workspaceFolder, spec, videoAssets, currentTime, timelineZoom, activeTab, inPoint, outPoint, aspectRatio]);
 
   const setCurrentTime = useCallback((t: number | ((prev: number) => number)) => {
     setCurrentTimeState(t);
@@ -356,6 +455,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
 
   const currentTimeRef = useRef(currentTime);
   currentTimeRef.current = currentTime;
+  const specRef = useRef(spec);
+  specRef.current = spec;
   const shuttleIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const handleRippleDelete = useCallback(() => {
@@ -466,19 +567,54 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
     }
   }, [selectedClipId, spec.clips.length]);
 
+  const cutPoints = useMemo(() => {
+    const points = new Set<number>([0, totalDuration]);
+    for (const c of spec.clips) {
+      const ts = c.timelineStart ?? 0;
+      points.add(ts);
+      points.add(ts + (c.end - c.start));
+    }
+    for (const a of spec.audioClips ?? []) {
+      points.add(a.start);
+      points.add(a.end);
+    }
+    for (const cap of spec.captions) {
+      points.add(cap.start);
+      points.add(cap.end);
+    }
+    for (const o of spec.overlays) {
+      points.add(o.start);
+      points.add(o.end);
+    }
+    return [...points].sort((a, b) => a - b);
+  }, [spec.clips, spec.audioClips, spec.captions, spec.overlays, totalDuration]);
+
+  const handlePrevCut = useCallback(() => {
+    const t = currentTime;
+    const prev = cutPoints.filter((p) => p < t - 0.001).pop();
+    if (prev != null) handleSeek(prev);
+  }, [cutPoints, currentTime, handleSeek]);
+
+  const handleNextCut = useCallback(() => {
+    const t = currentTime;
+    const next = cutPoints.find((p) => p > t + 0.001);
+    if (next != null) handleSeek(next);
+  }, [cutPoints, currentTime, handleSeek]);
+
   const handlePlayPause = useCallback(() => {
     const p = playerRef.current;
     if (!p) return;
     if (isPlaying) {
       p.pause();
+      setIsPlaying(false);
     } else {
       const hasRange = inPoint != null && outPoint != null && inPoint < outPoint;
       if (hasRange && (currentTime < inPoint || currentTime >= outPoint)) {
         p.seekTo(Math.round(inPoint * FPS));
       }
       p.play();
+      setIsPlaying(true);
     }
-    setIsPlaying((prev) => !prev);
   }, [isPlaying, inPoint, outPoint, currentTime]);
 
   const handlePrevFrame = useCallback(() => {
@@ -783,6 +919,39 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
     }
   }, [selectedClipId]);
 
+  const handleSetRoughCut = useCallback(
+    (videoPath: string, segments: Array<{ start: number; end: number }>) => {
+      if (!videoPath || !Array.isArray(segments) || segments.length === 0) return;
+      setVideoAssets((prev) => {
+        if (prev.some((v) => v.path === videoPath)) return prev;
+        const name = videoPath.split(/[/\\]/).pop() ?? videoPath;
+        return [...prev, { path: videoPath, name, size: undefined }];
+      });
+      setSpec((prev) => {
+        const videoTracks = getVideoTracks(prev);
+        const trackId = videoTracks[0]?.id ?? 'track_video_0';
+        let timelineStart = 0;
+        const newClips: Clip[] = segments.map((seg) => {
+          const clip: Clip = {
+            id: generateId(),
+            trackId,
+            videoPath,
+            start: seg.start,
+            end: seg.end,
+            timelineStart,
+          };
+          timelineStart += seg.end - seg.start;
+          return clip;
+        });
+        return {
+          ...prev,
+          clips: newClips,
+        };
+      });
+    },
+    []
+  );
+
   const canSplitAtPlayhead = useMemo(() => {
     let acc = 0;
     for (let i = 0; i < spec.clips.length; i++) {
@@ -892,7 +1061,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
     if (visibleWidth <= 0) return;
     const targetPps = visibleWidth / totalDuration;
     const targetZoom = targetPps / 80;
-    setTimelineZoom(Math.max(0.25, Math.min(2, targetZoom)));
+    setTimelineZoom(Math.max(TIMELINE_ZOOM_MIN, Math.min(TIMELINE_ZOOM_MAX, targetZoom)));
   }, [totalDuration]);
 
   const handleLoadFromWorkspace = useCallback(async () => {
@@ -988,7 +1157,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
       const p = params as Record<string, unknown>;
       switch (type) {
         case 'add_clip':
-          handleAddClip(p.path as string, p.start as number | undefined, p.end as number | undefined);
+          handleAddClip(
+            p.path as string,
+            p.start as number | undefined,
+            p.end as number | undefined,
+            p.trackId as string | undefined
+          );
           break;
         case 'split_at_time':
           handleSplitAtTime(p.time as number);
@@ -1008,12 +1182,15 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
           if (typeof p.path === 'string') {
             const start = (p.start as number) ?? currentTimeRef.current;
             const end = (p.end as number) ?? start + 10;
+            const audioTracks = getAudioTracks(specRef.current);
+            const trackId = (p.trackId as string) ?? audioTracks[0]?.id ?? 'track_audio_0';
             setSpec((prev) => ({
               ...prev,
               audioClips: [
                 ...(prev.audioClips ?? []),
                 {
                   id: generateId(),
+                  trackId,
                   audioPath: p.path as string,
                   start,
                   end,
@@ -1035,6 +1212,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
         case 'set_out_point':
           handleSetOutPointAt(p.time as number);
           break;
+        case 'set_rough_cut':
+          handleSetRoughCut(
+            p.videoPath as string,
+            (p.segments as Array<{ start: number; end: number }>) ?? []
+          );
+          break;
       }
     });
     return () => unsub?.();
@@ -1047,6 +1230,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
     handleSeek,
     handleSetInPointAt,
     handleSetOutPointAt,
+    handleSetRoughCut,
   ]);
 
   const handleExportClick = useCallback(() => {
@@ -1068,7 +1252,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
         inPoint != null && outPoint != null && inPoint < outPoint
           ? trimSpecToRange(spec, inPoint, outPoint)
           : spec;
-      await window.electronAPI.editor.render(exportSpec, outputPath);
+      const preset = ASPECT_RATIO_PRESETS[aspectRatio];
+      await window.electronAPI.editor.render(exportSpec, outputPath, {
+        width: preset.width,
+        height: preset.height,
+      });
     } catch (err) {
       setProgress({
         status: 'failed',
@@ -1076,7 +1264,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
         error: err instanceof Error ? err.message : String(err),
       });
     }
-  }, [spec, inPoint, outPoint]);
+  }, [spec, inPoint, outPoint, aspectRatio]);
 
   const handleExportCancel = useCallback(() => {
     setShowExportPreview(false);
@@ -1095,17 +1283,28 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
   }, []);
 
   React.useEffect(() => {
-    const p = playerRef.current;
-    if (!p) return;
-    const onPlay = () => setIsPlaying(true);
-    const onPause = () => setIsPlaying(false);
-    p.addEventListener('play', onPlay);
-    p.addEventListener('pause', onPause);
+    if (!hasPlayer) return;
+    let cancelled = false;
+    let innerCleanup: (() => void) | void;
+    const rafId = requestAnimationFrame(() => {
+      if (cancelled) return;
+      const p = playerRef.current;
+      if (!p) return;
+      const onPlay = () => setIsPlaying(true);
+      const onPause = () => setIsPlaying(false);
+      p.addEventListener('play', onPlay);
+      p.addEventListener('pause', onPause);
+      innerCleanup = () => {
+        p.removeEventListener('play', onPlay);
+        p.removeEventListener('pause', onPause);
+      };
+    });
     return () => {
-      p.removeEventListener('play', onPlay);
-      p.removeEventListener('pause', onPause);
+      cancelled = true;
+      cancelAnimationFrame(rafId);
+      if (typeof innerCleanup === 'function') innerCleanup();
     };
-  }, [spec.clips.length]);
+  }, [hasPlayer]);
 
   React.useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -1197,6 +1396,16 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
         handleNextFrame();
         return;
       }
+      if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        handlePrevCut();
+        return;
+      }
+      if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        handleNextCut();
+        return;
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         e.preventDefault();
         if (e.shiftKey) {
@@ -1228,15 +1437,19 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
           return;
         } else if (e.key === '=' || e.key === '+') {
           e.preventDefault();
-          setTimelineZoom((z) => Math.min(2, z + 0.25));
+          setTimelineZoom((z) => Math.min(TIMELINE_ZOOM_MAX, z + 0.25));
           return;
         } else if (e.key === '-') {
           e.preventDefault();
-          setTimelineZoom((z) => Math.max(0.25, z - 0.25));
+          setTimelineZoom((z) => Math.max(TIMELINE_ZOOM_MIN, z - 0.25));
           return;
         } else if (e.key === ',') {
           e.preventDefault();
           setShowSpecPanel((s) => !s);
+          return;
+        } else if (e.key === 's') {
+          e.preventDefault();
+          handleSave();
           return;
         }
       }
@@ -1267,54 +1480,65 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
     handleClearSelection,
     handlePrevFrame,
     handleNextFrame,
+    handlePrevCut,
+    handleNextCut,
     handleDuplicateClip,
     handleExportClick,
     handleFitTimeline,
     handleSetInPoint,
     handleSetOutPoint,
     handleClearInOut,
+    handleSave,
     isPlaying,
   ]);
 
   renderCountRef.current += 1;
 
-  return (
-    <div className="editor-layout">
-      <div className="editor-top-bar">
-        <span className="editor-project-title">Golden River 15 Feb</span>
-        <div className="editor-mode-tabs">
-          <button
-            type="button"
-            className={`editor-mode-tab ${activeTab === 'timeline' ? 'active' : ''}`}
-            onClick={() => setActiveTab('timeline')}
-          >
-            Timeline
-          </button>
-          <button
-            type="button"
-            className={`editor-mode-tab ${activeTab === 'storyboard' ? 'active' : ''}`}
-            onClick={() => setActiveTab('storyboard')}
-          >
-            Storyboard
-          </button>
-        </div>
+  const projectTitle = workspaceName ?? (workspaceFolder ? (workspaceFolder.split(/[/\\]/).filter(Boolean).pop() ?? 'Untitled') : 'Untitled');
+
+  const editorTopBar = (
+    <>
+      <span className="editor-project-title">{projectTitle}</span>
+      <div className="editor-mode-tabs">
         <button
           type="button"
-          className="editor-export-btn"
-          onClick={handleExportClick}
-          title="Export (Ctrl+E)"
-          disabled={
-            spec.clips.length === 0 ||
-            (progress.status !== 'idle' &&
-              progress.status !== 'completed' &&
-              progress.status !== 'failed' &&
-              progress.status !== 'cancelled')
-          }
+          className={`editor-mode-tab ${activeTab === 'timeline' ? 'active' : ''}`}
+          onClick={() => setActiveTab('timeline')}
         >
-          <IconExport className="editor-export-btn-icon" />
-          Export
+          Timeline
+        </button>
+        <button
+          type="button"
+          className={`editor-mode-tab ${activeTab === 'storyboard' ? 'active' : ''}`}
+          onClick={() => setActiveTab('storyboard')}
+        >
+          Storyboard
         </button>
       </div>
+      <button
+        type="button"
+        className="editor-export-btn"
+        onClick={handleExportClick}
+        title="Export (Ctrl+E)"
+        disabled={
+          spec.clips.length === 0 ||
+          (progress.status !== 'idle' &&
+            progress.status !== 'completed' &&
+            progress.status !== 'failed' &&
+            progress.status !== 'cancelled')
+        }
+      >
+        <IconExport className="editor-export-btn-icon" />
+        Export
+      </button>
+    </>
+  );
+
+  const editorNavSlot = typeof document !== 'undefined' ? document.getElementById('editor-nav-slot') : null;
+
+  return (
+    <div className="editor-layout">
+      {editorNavSlot ? createPortal(editorTopBar, editorNavSlot) : <div className="editor-top-bar">{editorTopBar}</div>}
       {activeTab === 'timeline' ? (
         <>
           <div className="editor-top-row">
@@ -1331,15 +1555,31 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
               />
             </div>
             <div className="editor-center-panel">
+              <div className="editor-player-aspect-bar">
+                <span className="editor-player-aspect-label">Aspect</span>
+                <div className="editor-player-aspect-btns" role="group" aria-label="Aspect ratio">
+                  {(Object.keys(ASPECT_RATIO_PRESETS) as AspectRatioId[]).map((id) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`editor-player-aspect-btn ${aspectRatio === id ? 'active' : ''}`}
+                      onClick={() => setAspectRatio(id)}
+                      title={`${ASPECT_RATIO_PRESETS[id].label} (${ASPECT_RATIO_PRESETS[id].width}×${ASPECT_RATIO_PRESETS[id].height})`}
+                    >
+                      {ASPECT_RATIO_PRESETS[id].label}
+                    </button>
+                  ))}
+                </div>
+              </div>
               <PlayerPanel
                 spec={spec}
                 selectedClip={spec.clips.find((c) => c.id === selectedClipId) ?? undefined}
                 onClearSelection={handleClearSelection}
                 playerRef={playerRef}
+                aspectRatio={aspectRatio}
               />
             </div>
             <div className="editor-right-panel">
-              <LayersPanel spec={spec} onChange={setSpec} />
               {(selectedCaptionId || selectedOverlayId) && (() => {
                 const item = selectedCaptionId
                   ? spec.captions.find((c) => c.id === selectedCaptionId)
@@ -1385,8 +1625,14 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
               <button type="button" className="editor-toolbar-btn" title="Composition">
                 <IconLayers className="editor-toolbar-icon" />
               </button>
-              <button type="button" className="editor-toolbar-btn" title="Save">
-                <IconHeart className="editor-toolbar-icon" />
+              <button
+                type="button"
+                className="editor-toolbar-btn"
+                title={workspaceFolder ? `Save (Ctrl+S)${lastSavedAt ? ` — Saved ${lastSavedAt.toLocaleTimeString()}` : ''}` : 'Save (requires workspace)'}
+                disabled={!workspaceFolder || isSaving}
+                onClick={handleSave}
+              >
+                <IconHeart className={`editor-toolbar-icon ${lastSavedAt ? 'editor-toolbar-icon-saved' : ''}`} />
               </button>
               <button type="button" className="editor-toolbar-btn" title="Home">
                 <IconHome className="editor-toolbar-icon" />
@@ -1474,14 +1720,14 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
                   className="editor-zoom-btn"
                   onClick={handleFitTimeline}
                   disabled={totalDuration <= 0}
-                  title="Fit timeline to view (Ctrl+0)"
+                  title="Fit timeline to view (Ctrl+0). Ctrl+scroll or pinch to zoom."
                 >
                   <IconMaximize2 />
                 </button>
                 <button
                   type="button"
                   className="editor-zoom-btn"
-                  onClick={() => setTimelineZoom((z) => Math.max(0.25, z - 0.25))}
+                  onClick={() => setTimelineZoom((z) => Math.max(TIMELINE_ZOOM_MIN, z - 0.25))}
                   title="Zoom out (Ctrl+-)"
                 >
                   <IconZoomOut />
@@ -1489,8 +1735,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
                 <input
                   type="range"
                   className="editor-zoom-slider"
-                  min={0.25}
-                  max={2}
+                  min={TIMELINE_ZOOM_MIN}
+                  max={TIMELINE_ZOOM_MAX}
                   step={0.1}
                   value={timelineZoom}
                   onChange={(e) => setTimelineZoom(parseFloat(e.target.value))}
@@ -1498,7 +1744,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
                 <button
                   type="button"
                   className="editor-zoom-btn"
-                  onClick={() => setTimelineZoom((z) => Math.min(2, z + 0.25))}
+                  onClick={() => setTimelineZoom((z) => Math.min(TIMELINE_ZOOM_MAX, z + 0.25))}
                   title="Zoom in (Ctrl++)"
                 >
                   <IconZoomIn />
@@ -1514,8 +1760,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
               onSelectClip={handleSelectClip}
               selectedCaptionId={selectedCaptionId}
               selectedOverlayId={selectedOverlayId}
+              selectedTrackId={selectedTrackId}
               onSelectCaption={handleSelectCaption}
               onSelectOverlay={handleSelectOverlay}
+              onSelectTrack={setSelectedTrackId}
+              onAddVideoTrack={handleAddVideoTrack}
+              onAddAudioTrack={handleAddAudioTrack}
               currentTime={currentTime}
               onSeek={handleSeek}
               onPlayheadDragStart={handlePlayheadDragStart}
@@ -1525,6 +1775,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
               canSplitClip={canSplitClip}
               pixelsPerSecond={80 * timelineZoom}
               scrollContainerRef={timelineScrollRef}
+              onWheelToZoom={(delta) => {
+                const step = (delta > 0 ? 1 : -1) * 0.15;
+                setTimelineZoom((z) =>
+                  Math.max(TIMELINE_ZOOM_MIN, Math.min(TIMELINE_ZOOM_MAX, z + step))
+                );
+              }}
               inPoint={inPoint}
               outPoint={outPoint}
               isPlaying={isPlaying}
@@ -1542,6 +1798,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
           totalDuration={totalDuration}
           inPoint={inPoint}
           outPoint={outPoint}
+          aspectRatio={aspectRatio}
           onConfirm={handleExportConfirm}
           onCancel={handleExportCancel}
         />

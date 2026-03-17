@@ -3,7 +3,8 @@ import { Player } from '@remotion/player';
 import type { PlayerRef } from '@remotion/player';
 import { MainComposition, getMainCompositionDuration } from './compositions/MainComposition';
 import { IconPlayCircle, IconArrowLeft } from './EditorIcons';
-import type { EditSpec, Clip } from './types';
+import type { EditSpec, Clip, AspectRatioId } from './types';
+import { ASPECT_RATIO_PRESETS } from './types';
 
 const FPS = 30;
 
@@ -12,17 +13,20 @@ interface PlayerPanelProps {
   selectedClip?: Clip;
   onClearSelection?: () => void;
   playerRef?: React.RefObject<PlayerRef | null>;
+  aspectRatio?: AspectRatioId;
 }
-
-const COMPOSITION_WIDTH = 1280;
-const COMPOSITION_HEIGHT = 720;
 
 const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
   spec,
   selectedClip,
   onClearSelection,
   playerRef,
+  aspectRatio = '16:9',
 }) => {
+  const preset = ASPECT_RATIO_PRESETS[aspectRatio];
+  const compositionWidth = preset.width;
+  const compositionHeight = preset.height;
+
   const durationInFrames = useMemo(
     () => getMainCompositionDuration(spec),
     [spec]
@@ -61,7 +65,7 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
             style={{
               width: '100%',
               maxHeight: '100%',
-              aspectRatio: `${COMPOSITION_WIDTH} / ${COMPOSITION_HEIGHT}`,
+              aspectRatio: `${compositionWidth} / ${compositionHeight}`,
               objectFit: 'contain',
             }}
             onLoadedMetadata={() => {
@@ -88,16 +92,16 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
     <div className="editor-player-panel">
       <Player
         ref={playerRef}
-        component={MainComposition}
+        component={MainComposition as React.ComponentType<{ spec: EditSpec }>}
         inputProps={inputProps}
         durationInFrames={durationInFrames}
-        compositionWidth={COMPOSITION_WIDTH}
-        compositionHeight={COMPOSITION_HEIGHT}
+        compositionWidth={compositionWidth}
+        compositionHeight={compositionHeight}
         fps={FPS}
         style={{
           width: '100%',
           maxHeight: '100%',
-          aspectRatio: `${COMPOSITION_WIDTH} / ${COMPOSITION_HEIGHT}`,
+          aspectRatio: `${compositionWidth} / ${compositionHeight}`,
         }}
         loop
       />

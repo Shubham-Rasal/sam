@@ -65,6 +65,7 @@ interface TimelineProps {
   canSplitClip?: (clipId: string) => boolean;
   pixelsPerSecond?: number;
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
+  onWheelToZoom?: (delta: number) => void;
   inPoint?: number | null;
   outPoint?: number | null;
   isPlaying?: boolean;
@@ -72,14 +73,15 @@ interface TimelineProps {
 
 interface DragRef {
   clipId: string;
+  trackId: string;
   handle: 'left' | 'right' | 'body';
   startX: number;
   startStart: number;
   startEnd: number;
+  startTimelineStart: number;
   currentStart: number;
   currentEnd: number;
-  originalIndex?: number;
-  currentIndex?: number;
+  currentTimelineStart: number;
 }
 
 const TimelineInner: React.FC<TimelineProps> = ({
@@ -106,6 +108,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
   canSplitClip,
   pixelsPerSecond: pixelsPerSecondProp,
   scrollContainerRef,
+  onWheelToZoom,
   inPoint = null,
   outPoint = null,
   isPlaying = false,
@@ -150,18 +153,17 @@ const TimelineInner: React.FC<TimelineProps> = ({
       didDragRef.current = false;
       const clip = spec.clips.find((c) => c.id === clipId);
       if (!clip) return;
-      const idx = spec.clips.findIndex((c) => c.id === clipId);
-      if (idx < 0) return;
       dragRef.current = {
         clipId,
+        trackId: clip.trackId,
         handle,
         startX: e.clientX,
         startStart: clip.start,
         startEnd: clip.end,
+        startTimelineStart: clip.timelineStart,
         currentStart: clip.start,
         currentEnd: clip.end,
-        originalIndex: idx,
-        currentIndex: idx,
+        currentTimelineStart: clip.timelineStart,
       };
       setDragPreview({ start: clip.start, end: clip.end });
       setDraggingClipId(clipId);
@@ -169,6 +171,19 @@ const TimelineInner: React.FC<TimelineProps> = ({
     },
     [spec.clips]
   );
+
+  React.useEffect(() => {
+    const el = scrollRef.current;
+    if (!el || !onWheelToZoom) return;
+    const handler = (e: WheelEvent) => {
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        onWheelToZoom(-e.deltaY);
+      }
+    };
+    el.addEventListener('wheel', handler, { passive: false });
+    return () => el.removeEventListener('wheel', handler);
+  }, [onWheelToZoom]);
 
   React.useEffect(() => {
     if (!contextMenu) return;
@@ -241,37 +256,24 @@ const TimelineInner: React.FC<TimelineProps> = ({
         if (!trackEl || !scrollEl) return;
         const rect = trackEl.getBoundingClientRect();
         const contentX = scrollEl.scrollLeft + (e.clientX - rect.left);
-        const time = contentX / pixelsPerSecond;
-        const totalDur = clips.reduce((a, c) => a + (c.end - c.start), 0);
-        const snapPoints = getSnapPoints(clips, totalDur, currentTimeRef.current);
+        const time = Math.max(0, contentX / pixelsPerSecond);
+        const trackClips = clips.filter((c) => c.trackId === d.trackId);
+        const totalDur = Math.max(...trackClips.map((c) => c.timelineStart + (c.end - c.start)), 0);
+        const snapPoints = getSnapPoints(trackClips, totalDur, currentTimeRef.current);
         const thresholdSec = SNAP_THRESHOLD_PX / pixelsPerSecond;
         const { value: snappedTime, snapped } = snapToNearest(time, snapPoints, thresholdSec);
         if (snapped) setSnapLineTime(snappedTime);
         else setSnapLineTime(null);
         const useTime = snapped ? snappedTime : time;
-        let acc = 0;
-        let newIdx = 0;
-        for (let i = 0; i < clips.length; i++) {
-          const dur = clips[i].end - clips[i].start;
-          if (useTime < acc + dur / 2) {
-            newIdx = i;
-            break;
-          }
-          acc += dur;
-          newIdx = i + 1;
-        }
-        newIdx = Math.max(0, Math.min(clips.length - 1, newIdx));
-        d.currentIndex = newIdx;
-        setDragPreview({ start: clip.start, end: clip.end });
+        d.currentTimelineStart = useTime;
+        setDragPreview({ start: d.currentStart, end: d.currentEnd });
       } else {
         const deltaSeconds = (e.clientX - d.startX) / pixelsPerSecond;
-        const clipIdx = clips.findIndex((c) => c.id === d.clipId);
-        const timelineStart = clips
-          .slice(0, clipIdx)
-          .reduce((acc, c) => acc + (c.end - c.start), 0);
+        const timelineStart = d.currentTimelineStart;
+        const trackClips = clips.filter((c) => c.trackId === d.trackId);
+        const totalDur = Math.max(...trackClips.map((c) => c.timelineStart + (c.end - c.start)), 0);
         const thresholdSec = SNAP_THRESHOLD_PX / pixelsPerSecond;
-        const totalDur = clips.reduce((a, c) => a + (c.end - c.start), 0);
-        const snapPoints = getSnapPoints(clips, totalDur, currentTimeRef.current);
+        const snapPoints = getSnapPoints(trackClips, totalDur, currentTimeRef.current);
 
         if (d.handle === 'left') {
           let rawStart = d.startStart + deltaSeconds;
@@ -315,18 +317,18 @@ const TimelineInner: React.FC<TimelineProps> = ({
       didDragRef.current = false;
       if (d) {
         const s = specRef.current;
-        if (d.handle === 'body' && d.originalIndex != null && d.currentIndex != null && d.originalIndex !== d.currentIndex) {
-          const reordered = [...s.clips];
-          const [removed] = reordered.splice(d.originalIndex, 1);
-          reordered.splice(d.currentIndex, 0, removed);
-          onChange({ ...s, clips: reordered });
-        } else if (d.handle !== 'body') {
+        if (d.handle === 'body' && d.currentTimelineStart !== d.startTimelineStart) {
           onChange({
             ...s,
             clips: s.clips.map((c) =>
-              c.id === d.clipId
-                ? { ...c, start: d.currentStart, end: d.currentEnd }
-                : c
+              c.id === d.clipId ? { ...c, timelineStart: d.currentTimelineStart } : c
+            ),
+          });
+        } else if (d.handle !== 'body' && (d.currentStart !== d.startStart || d.currentEnd !== d.startEnd)) {
+          onChange({
+            ...s,
+            clips: s.clips.map((c) =>
+              c.id === d.clipId ? { ...c, start: d.currentStart, end: d.currentEnd } : c
             ),
           });
         }
@@ -419,44 +421,81 @@ const TimelineInner: React.FC<TimelineProps> = ({
     };
   }, [isPlayheadDragging, onSeek, totalDuration, pixelsPerSecond, onPlayheadDragEnd]);
 
+  const computeTimeFromClick = useCallback(
+    (clientX: number, rect: DOMRect): number => {
+      const scrollEl = scrollRef.current;
+      if (!scrollEl || totalDuration <= 0) return 0;
+      const xInView = clientX - rect.left;
+      const contentX = scrollEl.scrollLeft + xInView;
+      return Math.max(0, Math.min(totalDuration, contentX / pixelsPerSecond));
+    },
+    [totalDuration, pixelsPerSecond]
+  );
+
   const handleRulerClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
-      const ruler = rulerRef.current;
       const scrollEl = scrollRef.current;
-      if (!ruler || !scrollEl || !onSeek || totalDuration <= 0) return;
-      const rect = ruler.getBoundingClientRect();
-      const xInView = e.clientX - rect.left;
-      const contentX = scrollEl.scrollLeft + xInView;
-      const time = Math.max(0, Math.min(totalDuration, contentX / pixelsPerSecond));
+      if (!scrollEl || !onSeek || totalDuration <= 0) return;
+      const rect = scrollEl.getBoundingClientRect();
+      const time = computeTimeFromClick(e.clientX, rect);
       onSeek(time);
     },
-    [onSeek, totalDuration, pixelsPerSecond]
+    [onSeek, totalDuration, computeTimeFromClick]
+  );
+
+  const handleTrackContentClick = useCallback(
+    (e: React.MouseEvent<HTMLDivElement>) => {
+      if (!onSeek || totalDuration <= 0) return;
+      if ((e.target as HTMLElement).closest('.editor-timeline-clip-remove')) return;
+      const scrollEl = scrollRef.current;
+      if (!scrollEl) return;
+      const rect = scrollEl.getBoundingClientRect();
+      const time = computeTimeFromClick(e.clientX, rect);
+      onSeek(time);
+    },
+    [onSeek, totalDuration, computeTimeFromClick]
   );
 
   if (totalDuration <= 0) {
+    const videoTracks = getVideoTracks(spec);
+    const audioTracks = getAudioTracks(spec);
     return (
       <div className="editor-timeline">
         <div className="editor-timeline-container">
           <div className="editor-timeline-labels">
             <div className="editor-timeline-ruler-spacer" />
-            <span className="editor-track-label editor-track-label-video">Video</span>
+            {videoTracks.map((t) => (
+              <span key={t.id} className="editor-track-label editor-track-label-video">{t.name ?? t.id}</span>
+            ))}
+            {onAddVideoTrack && <button type="button" className="editor-track-add-btn" onClick={onAddVideoTrack}>+ V</button>}
+            {audioTracks.map((t) => (
+              <span key={t.id} className="editor-track-label editor-track-label-audio">{t.name ?? t.id}</span>
+            ))}
+            {onAddAudioTrack && <button type="button" className="editor-track-add-btn" onClick={onAddAudioTrack}>+ A</button>}
           </div>
           <div
-          ref={(el) => {
-            (scrollRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
-            if (scrollContainerRef) (scrollContainerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
-          }}
-          className="editor-timeline-scroll"
-        >
+            ref={(el) => {
+              (scrollRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+              if (scrollContainerRef) (scrollContainerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+            }}
+            className="editor-timeline-scroll"
+          >
             <div ref={rulerRef} className="editor-timeline-ruler" style={{ minWidth: 200 }}>
               <span>0:00</span>
             </div>
             <div className="editor-timeline-tracks">
-              <div className="editor-timeline-track">
-                <div className="editor-timeline-track-content" style={{ minWidth: 200 }}>
-                  <p className="editor-empty-hint">Add clips to see timeline</p>
+              {videoTracks.map((track) => (
+                <div key={track.id} className="editor-timeline-track">
+                  <div className="editor-timeline-track-content" style={{ minWidth: 200 }}>
+                    <p className="editor-empty-hint">Add clips to see timeline</p>
+                  </div>
                 </div>
-              </div>
+              ))}
+              {audioTracks.map((track) => (
+                <div key={track.id} className="editor-timeline-track">
+                  <div className="editor-timeline-track-content" style={{ minWidth: 200 }} />
+                </div>
+              ))}
             </div>
           </div>
         </div>
@@ -465,15 +504,18 @@ const TimelineInner: React.FC<TimelineProps> = ({
   }
 
   const rulerMarks = [];
-  const markInterval = totalDuration <= 60 ? 5 : Math.max(5, Math.floor(totalDuration / 12));
-  for (let t = 0; t <= totalDuration; t += markInterval) {
+  const majorInterval =
+    totalDuration <= 30 ? 2 : totalDuration <= 60 ? 5 : totalDuration <= 120 ? 10 : Math.max(10, Math.floor(totalDuration / 12));
+  const minorInterval = 1;
+  for (let t = 0; t <= totalDuration; t += minorInterval) {
+    const isMajor = t % majorInterval === 0 || t === totalDuration;
     rulerMarks.push(
       <div
         key={t}
-        className="editor-timeline-mark"
+        className={`editor-timeline-mark ${isMajor ? 'editor-timeline-mark-major' : 'editor-timeline-mark-minor'}`}
         style={{ left: `${t * pixelsPerSecond}px` }}
       >
-        {formatTimeMMSS(t)}
+        {isMajor ? formatTimeMMSS(t) : null}
       </div>
     );
   }
@@ -670,131 +712,94 @@ const TimelineInner: React.FC<TimelineProps> = ({
               />
             )}
             <div className="editor-timeline-tracks">
-              <div className="editor-timeline-track">
-                <div
-                  ref={trackContentRef}
-                  className="editor-timeline-track-content"
-                  style={{ minWidth: totalWidth }}
-                >
-            {spec.clips.map((clip, index) => {
-              const isThisDragging = draggingClipId === clip.id && dragPreview;
-              const isBodyDragging = isThisDragging && dragRef.current?.handle === 'body';
-              const start = isThisDragging ? dragPreview.start : clip.start;
-              const end = isThisDragging ? dragPreview.end : clip.end;
-              const clipDuration = end - start;
-              const timelineStart = spec.clips
-                .slice(0, index)
-                .reduce((acc, c) => acc + (c.end - c.start), 0);
-              const leftPx = timelineStart * pixelsPerSecond;
-              const widthPx = Math.max(8, clipDuration * pixelsPerSecond);
-              const dropIndex = isBodyDragging ? (dragRef.current?.currentIndex ?? index) : index;
-              const origIndex = dragRef.current?.originalIndex ?? index;
-              const ghostTimelineStart = isBodyDragging
-                ? spec.clips
-                    .filter((_, i) => i !== origIndex)
-                    .slice(0, dropIndex)
-                    .reduce((acc, c) => acc + (c.end - c.start), 0)
-                : timelineStart;
-              const ghostLeftPx = ghostTimelineStart * pixelsPerSecond;
-              return (
-                <React.Fragment key={clip.id}>
-                  {isBodyDragging && (
+              {getVideoTracks(spec).map((track, trackIndex) => {
+                const trackClips = getClipsForTrack(spec, track.id);
+                const isFirstVideoTrack = trackIndex === 0;
+                return (
+                  <div key={track.id} className="editor-timeline-track">
                     <div
-                      className="editor-timeline-clip editor-timeline-clip-ghost"
-                      style={{
-                        left: `${ghostLeftPx}px`,
-                        width: `${widthPx}px`,
-                      }}
+                      ref={isFirstVideoTrack ? trackContentRef : undefined}
+                      className="editor-timeline-track-content"
+                      style={{ minWidth: totalWidth }}
+                      onClick={handleTrackContentClick}
                     >
-                      <span className="editor-timeline-clip-label">
-                        {clip.videoPath.split(/[/\\]/).pop()}
-                      </span>
+                      {trackClips.map((clip) => {
+                        const isThisDragging = draggingClipId === clip.id && dragPreview;
+                        const isBodyDragging = isThisDragging && dragRef.current?.handle === 'body';
+                        const start = isThisDragging ? dragPreview!.start : clip.start;
+                        const end = isThisDragging ? dragPreview!.end : clip.end;
+                        const clipDuration = end - start;
+                        const timelineStart = isBodyDragging
+                          ? (dragRef.current?.currentTimelineStart ?? clip.timelineStart)
+                          : clip.timelineStart;
+                        const leftPx = timelineStart * pixelsPerSecond;
+                        const widthPx = Math.max(8, clipDuration * pixelsPerSecond);
+                        return (
+                          <div
+                            key={clip.id}
+                            className={`editor-timeline-clip ${(selectedClipIds ? selectedClipIds.has(clip.id) : selectedClipId === clip.id) ? 'editor-timeline-clip-selected' : ''} ${isBodyDragging ? 'editor-timeline-clip-dragging' : ''}`}
+                            style={{
+                              left: `${leftPx}px`,
+                              width: `${widthPx}px`,
+                            }}
+                            onClick={(e) => {
+                              if (lastMouseUpWasDragRef.current) {
+                                lastMouseUpWasDragRef.current = false;
+                                return;
+                              }
+                              if (!isDragging) onSelectClip?.(clip.id, e.shiftKey);
+                            }}
+                            onContextMenu={(e) => {
+                              e.preventDefault();
+                              setContextMenu({ x: e.clientX, y: e.clientY, clipId: clip.id });
+                            }}
+                            onMouseEnter={(e) => setTooltip({ clipId: clip.id, x: e.clientX, y: e.clientY })}
+                            onMouseMove={(e) => tooltip?.clipId === clip.id && setTooltipThrottled(clip.id, e.clientX, e.clientY)}
+                            onMouseLeave={() => setTooltip(null)}
+                            role="button"
+                            tabIndex={0}
+                            onKeyDown={(e) => e.key === 'Enter' && onSelectClip?.(clip.id)}
+                          >
+                            <div
+                              className="editor-timeline-clip-handle editor-handle-left"
+                              onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'left')}
+                            />
+                            <span
+                              className="editor-timeline-clip-label"
+                              onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'body')}
+                            >
+                              {clip.videoPath.split(/[/\\]/).pop()}
+                            </span>
+                            <div
+                              className="editor-timeline-clip-handle editor-handle-right"
+                              onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'right')}
+                            />
+                            <button
+                              type="button"
+                              className="editor-timeline-clip-remove"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                removeClip(clip.id);
+                              }}
+                              title="Remove clip"
+                            >
+                              ×
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
-                  )}
+                  </div>
+                );
+              })}
+              {getAudioTracks(spec).map((track) => (
+                <div key={track.id} className="editor-timeline-track">
                   <div
-                    className={`editor-timeline-clip ${(selectedClipIds ? selectedClipIds.has(clip.id) : selectedClipId === clip.id) ? 'editor-timeline-clip-selected' : ''} ${isBodyDragging ? 'editor-timeline-clip-dragging' : ''}`}
-                    style={{
-                      left: `${leftPx}px`,
-                      width: `${widthPx}px`,
-                    }}
-                    onClick={(e) => {
-                      if (lastMouseUpWasDragRef.current) {
-                        lastMouseUpWasDragRef.current = false;
-                        return;
-                      }
-                      if (!isDragging) onSelectClip?.(clip.id, e.shiftKey);
-                    }}
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      setContextMenu({ x: e.clientX, y: e.clientY, clipId: clip.id });
-                    }}
-                    onMouseEnter={(e) => setTooltip({ clipId: clip.id, x: e.clientX, y: e.clientY })}
-                    onMouseMove={(e) => tooltip?.clipId === clip.id && setTooltipThrottled(clip.id, e.clientX, e.clientY)}
-                    onMouseLeave={() => setTooltip(null)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => e.key === 'Enter' && onSelectClip?.(clip.id)}
+                    className="editor-timeline-track-content"
+                    style={{ minWidth: totalWidth }}
+                    onClick={handleTrackContentClick}
                   >
-                    <div
-                      className="editor-timeline-clip-handle editor-handle-left"
-                      onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'left')}
-                    />
-                    <span
-                      className="editor-timeline-clip-label"
-                      onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'body')}
-                    >
-                      {clip.videoPath.split(/[/\\]/).pop()}
-                    </span>
-                    <div
-                      className="editor-timeline-clip-handle editor-handle-right"
-                      onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'right')}
-                    />
-                  <button
-                    type="button"
-                    className="editor-timeline-clip-remove"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      removeClip(clip.id);
-                    }}
-                    title="Remove clip"
-                  >
-                    ×
-                  </button>
-                </div>
-                </React.Fragment>
-              );
-            })}
-            {spec.clips.map((clip, index) => {
-              const timelineEnd = spec.clips
-                .slice(0, index + 1)
-                .reduce((acc, c) => acc + (c.end - c.start), 0);
-              const nextClipStart = index < spec.clips.length - 1
-                ? spec.clips
-                    .slice(0, index + 2)
-                    .reduce((acc, c) => acc + (c.end - c.start), 0)
-                : timelineEnd;
-              const gapSize = nextClipStart - timelineEnd;
-              if (gapSize <= 0.05) return null;
-              return (
-                <div
-                  key={`gap-${clip.id}`}
-                  className="editor-timeline-gap"
-                  style={{
-                    left: `${timelineEnd * pixelsPerSecond}px`,
-                    width: `${gapSize * pixelsPerSecond}px`,
-                  }}
-                />
-              );
-            })}
-          </div>
-        </div>
-        {(spec.audioClips?.length ?? 0) > 0 && (
-          <div className="editor-timeline-track">
-            <div
-              className="editor-timeline-track-content"
-              style={{ minWidth: totalWidth }}
-            >
-              {(spec.audioClips ?? []).map((audioClip) => {
+                    {getAudioClipsForTrack(spec, track.id).map((audioClip) => {
                 const leftPx = audioClip.start * pixelsPerSecond;
                 const widthPx = Math.max(8, (audioClip.end - audioClip.start) * pixelsPerSecond);
                 return (
@@ -809,30 +814,31 @@ const TimelineInner: React.FC<TimelineProps> = ({
                     <span className="editor-timeline-audio-label">
                       {audioClip.audioPath.split(/[/\\]/).pop()}
                     </span>
-                    <button
-                      type="button"
-                      className="editor-timeline-clip-remove"
-                      onClick={() => {
-                        const s = specRef.current;
-                        onChange({
-                          ...s,
-                          audioClips: (s.audioClips ?? []).filter((a) => a.id !== audioClip.id),
-                        });
-                      }}
-                    >
-                      ×
-                    </button>
+                      <button
+                        type="button"
+                        className="editor-timeline-clip-remove"
+                        onClick={() => {
+                          const s = specRef.current;
+                          onChange({
+                            ...s,
+                            audioClips: (s.audioClips ?? []).filter((a) => a.id !== audioClip.id),
+                          });
+                        }}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  );
+                })}
                   </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
+                </div>
+              ))}
         {spec.captions.length > 0 && (
           <div className="editor-timeline-track">
             <div
               className="editor-timeline-track-content"
               style={{ minWidth: totalWidth }}
+              onClick={handleTrackContentClick}
             >
               {spec.captions.map((cap) => {
                 const leftPx = cap.start * pixelsPerSecond;
@@ -879,6 +885,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
             <div
               className="editor-timeline-track-content"
               style={{ minWidth: totalWidth }}
+              onClick={handleTrackContentClick}
             >
               {spec.overlays.map((overlay) => {
                 const leftPx = overlay.start * pixelsPerSecond;

@@ -4,11 +4,12 @@
  */
 import http from 'node:http';
 import type { BrowserWindow } from 'electron';
-import { hybridSearch } from '../database';
+import { hybridSearch, getAssetByPath } from '../database';
 import { generateEmbedding } from './embedding-service';
 import { downloadFromPexels, downloadFromYoutube } from './download-service';
 import { parse } from 'node-html-parser';
 import type { EditSpec } from '../editor/types';
+import { createDefaultTracks } from '../editor/spec-utils';
 
 const PORT = 7824;
 
@@ -22,7 +23,7 @@ export type BridgeState = {
 };
 
 let state: BridgeState = {
-  spec: { clips: [], captions: [], overlays: [] },
+  spec: { tracks: createDefaultTracks(), clips: [], captions: [], overlays: [] },
   currentTime: 0,
   workspaceFolder: null,
 };

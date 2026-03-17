@@ -6,40 +6,6 @@ import { navIcons } from './nav-icons';
 
 console.log('Renderer script loaded!');
 
-// VLM Types
-interface VLMQueueStatus {
-  pending: number;
-  processing: number;
-  completed: number;
-  failed: number;
-}
-
-interface AssetTagInfo {
-  tags: Array<{ tag: string; confidence: number; source: string }> | string[];
-  caption: string | null;
-  status: string | null;
-}
-
-interface SearchResult {
-  path: string;
-  tags: string[];
-  caption: string | null;
-  score: number;
-}
-
-interface KeyframeMatch {
-  timestamp: number;
-  caption: string;
-  score: number;
-}
-
-interface TimestampSearchResult {
-  path: string;
-  type: string;
-  matches: KeyframeMatch[];
-  totalScore: number;
-}
-
 // Type definitions for Electron API
 declare global {
   interface Window {
@@ -77,37 +43,20 @@ declare global {
         updateContext: (workspaceId: number, contextPrompt: string | null) => Promise<{ success: boolean; error?: string }>;
         delete: (workspaceId: number) => Promise<{ success: boolean; error?: string }>;
       };
-      vlm: {
-        queueFolder: (folderPath: string) => Promise<{ success: boolean; queued?: number; error?: string }>;
-        queueAsset: (assetPath: string, forceReprocess?: boolean) => Promise<{ success: boolean; error?: string }>;
-        getQueueStatus: () => Promise<VLMQueueStatus>;
-        getQueueItems: () => Promise<{ pending: Array<{ id: number; path: string; type: string }>; processing: Array<{ id: number; path: string; type: string }>; failed: Array<{ id: number; path: string; type: string }> }>;
-        stopProcessing: () => Promise<{ success: boolean; error?: string }>;
-        getAssetTags: (assetPath: string) => Promise<AssetTagInfo>;
-        getAssetsTags: (assetPaths: string[]) => Promise<Record<string, { tags: string[]; caption: string | null; status: string | null }>>;
-        getTranscript: (assetPath: string) => Promise<{ segments: Array<{ text: string; start_time: number; end_time: number }>; fullText: string }>;
-        search: (query: string) => Promise<SearchResult[]>;
-        searchWithTimestamps: (query: string) => Promise<TimestampSearchResult[]>;
-        getVideoTimeline: (assetPath: string) => Promise<{ keyframes: Array<{ frame_time: number; caption: string }>; segments: Array<{ text: string; start_time: number; end_time: number }> }>;
-        reprocessForKeyframes: () => Promise<{ success: boolean; processed?: number; error?: string }>;
-        isReady: () => Promise<{ modelsReady: boolean; isProcessing: boolean }>;
-        initModels: () => Promise<{ success: boolean; error?: string }>;
-        onQueueUpdated: (callback: (data: VLMQueueStatus) => void) => () => void;
-        onAssetProcessing: (callback: (data: { assetId: number; path: string }) => void) => () => void;
-        onAssetCompleted: (callback: (data: { assetId: number; path: string; tags: string[]; caption: string }) => void) => () => void;
-        onAssetFailed: (callback: (data: { assetId: number; path: string; error: string }) => void) => () => void;
-        onModelsLoading: (callback: (data: { model: string }) => void) => () => void;
-        onModelsReady: (callback: () => void) => () => void;
-        onModelsFailed?: (callback: (data: { error: string }) => void) => () => void;
-      };
       editor?: {
         parsePrompt: (prompt: string) => Promise<{ searchQuery: string; action: string }>;
         syncSpec?: (payload: { spec: unknown; currentTime: number; workspaceFolder: string | null }) => Promise<void>;
-        render: (spec: import('./editor/types').EditSpec, outputPath: string) => Promise<void>;
+        render: (
+          spec: import('./editor/types').EditSpec,
+          outputPath: string,
+          options?: { width?: number; height?: number }
+        ) => Promise<void>;
         cancelRender: () => void;
         onProgress: (callback: (data: import('./editor/types').RenderProgress) => void) => () => void;
         selectOutputPath: () => Promise<string | null>;
         selectAudioFile: () => Promise<string | null>;
+        saveProject?: (workspaceFolder: string | null, state: unknown) => Promise<{ success: boolean; error?: string }>;
+        loadProject?: (workspaceFolder: string | null) => Promise<unknown>;
       };
       agent?: {
         send: (params: {
@@ -145,10 +94,6 @@ interface MediaFile {
   isDirectory: boolean;
   size: number;
   modified: Date;
-  // VLM data
-  tags?: string[];
-  caption?: string | null;
-  processingStatus?: string | null;
 }
 
 interface Workspace {
@@ -174,17 +119,7 @@ class AssetsManager {
   private currentPage = 0;
   private intersectionObserver: IntersectionObserver | null = null;
   private searchDebounceDelay = 500; // Configurable search debounce delay in ms
-  
-  // VLM state
-  private queueStatus: VLMQueueStatus = { pending: 0, processing: 0, completed: 0, failed: 0 };
-  private modelsReady = false;
-  private modelsLoading = false;
-  private loadingModel = '';
-  private modelsFailedMessage = '';
-  private assetTags: Record<string, { tags: string[]; caption: string | null; status: string | null }> = {};
-  private searchResults: SearchResult[] = [];
-  private timestampSearchResults: TimestampSearchResult[] = [];
-  private isSearchingWithAI = false;
+  private searchResults: MediaFile[] = [];
   private searchTimeout: ReturnType<typeof setTimeout> | null = null;
   private searchInputHandler: ((e: Event) => void) | null = null;
   private searchKeyDownHandler: ((e: KeyboardEvent) => void) | null = null;
@@ -201,7 +136,6 @@ class AssetsManager {
     // Load configuration from localStorage
     this.loadConfiguration();
     
-    this.setupVLMEventListeners();
     this.setupMenuEventListeners();
     
     // Load workspaces
@@ -209,17 +143,6 @@ class AssetsManager {
     
     this.render();
     this.attachEventListeners();
-    
-    // Check initial VLM status
-    try {
-      const status = await window.electronAPI.vlm.isReady();
-      this.modelsReady = status.modelsReady;
-      this.queueStatus = await window.electronAPI.vlm.getQueueStatus();
-      this.render();
-      this.attachEventListeners();
-    } catch (error) {
-      console.error('Error checking VLM status:', error);
-    }
   }
 
   private loadConfiguration() {
@@ -527,19 +450,9 @@ class AssetsManager {
     });
 
     // Assets menu
-    window.electronAPI.on?.('menu:processAll', () => {
-      this.handleProcessAll();
-    });
-
-    window.electronAPI.on?.('menu:stopProcessing', () => {
-      // Stop processing is handled by the processing queue
-      console.log('[Menu] Stop processing requested');
-    });
-
     window.electronAPI.on?.('menu:refreshAssets', () => {
       if (this.currentFolder) {
         this.loadMediaFiles(this.currentFolder);
-        this.loadAssetTags();
         this.render();
         this.attachEventListeners();
         this.setupVideoThumbnails();
@@ -560,190 +473,13 @@ View:
   Ctrl/Cmd+1 - Grid View
   Ctrl/Cmd+2 - Table View
   Ctrl/Cmd+F - Focus Search
-  Ctrl/Cmd+Shift+F - Toggle AI Search
-  F5 - Refresh Assets
-
-Assets:
-  Ctrl/Cmd+P - Process All Assets
-  Ctrl/Cmd+Shift+P - Stop Processing`);
+  F5 - Refresh Assets`);
     });
 
     window.electronAPI.on?.('menu:reportIssue', () => {
       console.log('[Menu] Report issue requested');
       // Could open a GitHub issue or email
     });
-  }
-
-  private setupVLMEventListeners() {
-    // Queue status updates
-    const cleanupQueue = window.electronAPI.vlm.onQueueUpdated((status) => {
-      const wasProcessing = this.queueStatus.processing > 0;
-      this.queueStatus = status;
-      this.updateQueueStatusUI();
-      // Re-render if processing state changed (to show/hide stop button)
-      if (wasProcessing !== (status.processing > 0)) {
-        this.render();
-        this.attachEventListeners();
-      }
-    });
-    this.cleanupFunctions.push(cleanupQueue);
-
-    // Asset completed - update tags
-    const cleanupCompleted = window.electronAPI.vlm.onAssetCompleted((data) => {
-      console.log('[VLM] Asset completed:', data.path);
-      this.assetTags[data.path] = {
-        tags: data.tags,
-        caption: data.caption,
-        status: 'completed',
-      };
-      this.updateAssetTagsUI(data.path);
-      
-      // Update the file in mediaFiles
-      const file = this.mediaFiles.find(f => f.path === data.path);
-      if (file) {
-        file.tags = data.tags;
-        file.caption = data.caption;
-        file.processingStatus = 'completed';
-      }
-    });
-    this.cleanupFunctions.push(cleanupCompleted);
-
-    // Asset processing
-    const cleanupProcessing = window.electronAPI.vlm.onAssetProcessing((data) => {
-      console.log('[VLM] Asset processing:', data.path);
-      if (this.assetTags[data.path]) {
-        this.assetTags[data.path].status = 'processing';
-      } else {
-        this.assetTags[data.path] = { tags: [], caption: null, status: 'processing' };
-      }
-      this.updateAssetTagsUI(data.path);
-    });
-    this.cleanupFunctions.push(cleanupProcessing);
-
-    // Asset failed
-    const cleanupFailed = window.electronAPI.vlm.onAssetFailed((data) => {
-      console.log('[VLM] Asset failed:', data.path, data.error);
-      if (this.assetTags[data.path]) {
-        this.assetTags[data.path].status = 'failed';
-      }
-      this.updateAssetTagsUI(data.path);
-    });
-    this.cleanupFunctions.push(cleanupFailed);
-
-    // Models loading
-    const cleanupLoading = window.electronAPI.vlm.onModelsLoading((data) => {
-      console.log('[VLM] Loading model:', data.model);
-      this.modelsLoading = true;
-      this.loadingModel = data.model;
-      this.updateModelsStatusUI();
-    });
-    this.cleanupFunctions.push(cleanupLoading);
-
-    // Models ready
-    const cleanupReady = window.electronAPI.vlm.onModelsReady(() => {
-      console.log('[VLM] Models ready');
-      this.modelsReady = true;
-      this.modelsLoading = false;
-      this.loadingModel = '';
-      this.updateModelsStatusUI();
-    });
-    this.cleanupFunctions.push(cleanupReady);
-
-    // Models failed (e.g. PyTorch not installed)
-    const cleanupFailedModels =
-      window.electronAPI.vlm.onModelsFailed?.((data) => {
-        this.modelsReady = false;
-        this.modelsLoading = false;
-        this.loadingModel = '';
-        this.modelsFailedMessage = data?.error ?? 'AI unavailable';
-        this.updateModelsStatusUI();
-      });
-    if (cleanupFailedModels) this.cleanupFunctions.push(cleanupFailedModels);
-  }
-
-  private updateQueueStatusUI() {
-    const statusEl = document.getElementById('vlmQueueStatus');
-    if (statusEl) {
-      const { pending, processing, completed } = this.queueStatus;
-      if (pending > 0 || processing > 0) {
-        statusEl.innerHTML = `
-          <div class="queue-status active">
-            <span class="spinner"></span>
-            <span>Processing: ${processing} | Pending: ${pending} | Done: ${completed}</span>
-          </div>
-        `;
-      } else {
-        statusEl.innerHTML = completed > 0 
-          ? `<div class="queue-status done">AI Tagged: ${completed} assets</div>`
-          : '';
-      }
-    }
-  }
-
-  private async refreshQueueStatus() {
-    try {
-      this.queueStatus = await window.electronAPI.vlm.getQueueStatus();
-      this.updateQueueStatusUI();
-      this.render(); // Re-render to update button visibility
-    } catch (error) {
-      console.error('[VLM] Error refreshing queue status:', error);
-    }
-  }
-
-  private updateModelsStatusUI() {
-    const statusEl = document.getElementById('vlmModelsStatus');
-    if (statusEl) {
-      if (this.modelsLoading) {
-        statusEl.innerHTML = `
-          <div class="models-status loading">
-            <span class="spinner"></span>
-            <span>Loading: ${this.loadingModel}</span>
-          </div>
-        `;
-      } else if (this.modelsReady) {
-        statusEl.innerHTML = `<div class="models-status ready">AI Ready</div>`;
-      } else if (this.modelsFailedMessage) {
-        statusEl.innerHTML = `
-          <div class="models-status unavailable" title="${this.modelsFailedMessage}">
-            AI unavailable
-          </div>
-        `;
-      } else {
-        statusEl.innerHTML = '';
-      }
-    }
-  }
-
-  private updateAssetTagsUI(assetPath: string) {
-    const mediaItem = document.querySelector(`.media-item[data-path="${CSS.escape(assetPath)}"]`);
-    if (mediaItem) {
-      const tagsContainer = mediaItem.querySelector('.media-tags');
-      const statusIndicator = mediaItem.querySelector('.processing-indicator');
-      const tagInfo = this.assetTags[assetPath];
-      
-      if (tagInfo) {
-        // Update status indicator
-        if (statusIndicator) {
-          if (tagInfo.status === 'processing') {
-            statusIndicator.innerHTML = '<span class="spinner-small"></span>';
-            statusIndicator.classList.add('visible');
-          } else {
-            statusIndicator.classList.remove('visible');
-          }
-        }
-
-        // Update tags
-        if (tagsContainer && tagInfo.tags.length > 0) {
-          tagsContainer.innerHTML = tagInfo.tags.slice(0, 3).map(tag => 
-            `<span class="tag">${tag}</span>`
-          ).join('');
-          if (tagInfo.tags.length > 3) {
-            tagsContainer.innerHTML += `<span class="tag-more">+${tagInfo.tags.length - 3}</span>`;
-          }
-        }
-      }
-    }
-
   }
 
   private render() {
@@ -761,8 +497,8 @@ Assets:
 
     app.innerHTML = `
       <div class="assets-manager">
-        <!-- Top Navigation (Adobe-style premium bar) -->
-        <div class="top-nav">
+        <!-- Unified thin navbar -->
+        <div class="unified-nav">
           <div class="nav-brand">
             <button id="homeBtn" class="nav-icon-btn" title="Home">${navIcons.home}</button>
             <span class="brand-icon">${navIcons.brand}</span>
@@ -774,40 +510,26 @@ Assets:
             <button class="tab-btn ${this.activeTab === 'editor' ? 'active' : ''}" data-tab="editor">Video Editor</button>
           </div>
 
+          <span class="workspace-name-badge workspace-name-badge--inline">${this.currentWorkspace.name}</span>
+          <button class="workspace-context-btn workspace-context-btn--inline" title="Edit workspace context prompt" data-action="edit-context">${navIcons.settings}</button>
+
           ${this.activeTab === 'assets' ? `
             <div class="search-wrapper">
               <span class="search-icon">${navIcons.search}</span>
               <input type="text" id="searchBar" class="search-bar" placeholder="Search assets..." value="${this.searchQuery}"/>
-              ${this.isSearchingWithAI ? `<span class="search-loading">${navIcons.loading}</span>` : ''}
             </div>
-          ` : '<div class="search-wrapper"></div>'}
+            <span class="asset-count">${allMediaFiles.length} assets</span>
+            <span class="folder-path folder-path--inline">${this.currentFolder}</span>
+          ` : ''}
 
-          <div class="nav-actions">
-            ${this.activeTab === 'assets' ? `
+          ${this.activeTab === 'assets' ? `
+            <div class="nav-actions">
               <div class="view-toggle">
                 <button id="viewGridBtn" class="view-btn ${this.viewMode === 'grid' ? 'active' : ''}" title="Grid view">${navIcons.grid}</button>
                 <button id="viewTableBtn" class="view-btn ${this.viewMode === 'table' ? 'active' : ''}" title="Table view">${navIcons.table}</button>
               </div>
-              <div id="vlmQueueStatus"></div>
-              <div id="vlmModelsStatus"></div>
-              ${this.queueStatus.processing > 0 ? `
-                <button id="stopProcessingBtn" class="btn-action stop" title="Stop processing">${navIcons.stop}</button>
-              ` : `
-                <button id="processAllBtn" class="btn-action" title="Auto-tag all assets">${navIcons.lightning}</button>
-              `}
-              <button id="queueViewBtn" class="btn-action" title="View processing queue">${navIcons.queue}</button>
-            ` : ''}
-          </div>
-        </div>
-
-        <!-- Info Bar -->
-        <div class="info-bar">
-          <span class="workspace-name-badge">${this.currentWorkspace.name}</span>
-          <button class="workspace-context-btn" title="Edit workspace context prompt" data-action="edit-context">${navIcons.settings}</button>
-          ${this.activeTab === 'assets' ? `
-            <span class="asset-count">${allMediaFiles.length} assets</span>
-            <span class="folder-path">${this.currentFolder}</span>
-          ` : ''}
+            </div>
+          ` : '<div id="editor-nav-slot" class="editor-nav-slot"></div>'}
         </div>
 
         <!-- Content -->
@@ -830,10 +552,6 @@ Assets:
         </div>
       </div>
     `;
-
-    // Update status displays after render
-    this.updateQueueStatusUI();
-    this.updateModelsStatusUI();
   }
 
   private renderHomeScreen(): string {
@@ -926,20 +644,13 @@ Assets:
     if (this.videoEditorRoot) {
       this.unmountVideoEditor();
     }
-    const assetTags: Record<string, { tags: string[]; caption: string | null; status: string | null }> = {};
-    for (const [path, info] of Object.entries(this.assetTags)) {
-      assetTags[path] = {
-        tags: Array.isArray(info?.tags) ? info.tags : [],
-        caption: info?.caption ?? null,
-        status: info?.status ?? null,
-      };
-    }
     this.videoEditorRoot = createRoot(el);
     this.videoEditorRoot.render(
       React.createElement(VideoEditor, {
         videoAssets: [],
-        assetTags,
+        assetTags: {},
         workspaceFolder: this.currentFolder,
+        workspaceName: this.currentWorkspace?.name ?? '',
       })
     );
   }
@@ -1023,47 +734,6 @@ Assets:
         const isVideo = window.electronAPI.isVideo(file.name);
         const fileUrl = window.electronAPI.getFileUrl(file.path);
         const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-        
-        const tagInfo = this.assetTags[file.path];
-        const tags = tagInfo?.tags || file.tags || [];
-        const status = tagInfo?.status || file.processingStatus;
-        
-        const timestampResult = this.timestampSearchResults.find((r) => r.path === file.path);
-        let searchMatchHtml = '';
-        if (timestampResult && timestampResult.matches.length > 0) {
-          const firstMatch = timestampResult.matches[0];
-          const timeStr = this.formatTimestamp(firstMatch.timestamp);
-          const shortCaption =
-            firstMatch.caption.length > 72
-              ? this.escapeHtml(firstMatch.caption.slice(0, 72).trim()) + '…'
-              : this.escapeHtml(firstMatch.caption);
-          searchMatchHtml = `
-            <div class="search-match-inline">
-              <span class="match-timestamp">${timeStr}</span>
-              <span class="match-caption">${shortCaption}</span>
-            </div>`;
-          if (timestampResult.matches.length > 1) {
-            const timelineId = 'timeline-' + String(index).replace(/[^a-zA-Z0-9-_]/g, '_');
-            searchMatchHtml += `
-              <button type="button" class="expand-timeline-btn" data-path="${file.path}" data-timeline-id="${timelineId}">
-                +${timestampResult.matches.length - 1}
-              </button>
-              <div class="timeline-matches" id="${timelineId}" style="display: none;">
-                ${timestampResult.matches
-                  .slice(1)
-                  .map(
-                    (m) => `
-                  <div class="timeline-match-item">
-                    <span class="match-timestamp">${this.formatTimestamp(m.timestamp)}</span>
-                    <span class="match-caption">${this.escapeHtml(m.caption.length > 80 ? m.caption.slice(0, 80) + '…' : m.caption)}</span>
-                  </div>`
-                  )
-                  .join('')}
-              </div>`;
-          }
-        }
-        
-        // Use lazy loading for videos - only load when visible
         return `
           <div class="media-item" data-path="${file.path}" data-lazy-load="true">
             <div class="media-preview">
@@ -1075,18 +745,9 @@ Assets:
                    <div class="timestamp" data-duration>--:--</div>`
                 : ''
               }
-              <div class="processing-indicator ${status === 'processing' ? 'visible' : ''}">
-                ${status === 'processing' ? '<span class="spinner-small"></span>' : ''}
-              </div>
-              ${status === 'completed' ? '<div class="ai-indicator" title="AI Tagged">⚡</div>' : ''}
             </div>
             <div class="media-info">
               <div class="media-name" title="${file.name}">${this.getDisplayName(file.name)}</div>
-              <div class="media-tags">
-                ${tags.slice(0, 2).map(tag => `<span class="tag">${tag}</span>`).join('')}
-                ${tags.length > 2 ? `<span class="tag-more">+${tags.length - 2}</span>` : ''}
-              </div>
-              ${searchMatchHtml}
               <div class="media-meta">
                 <span>${sizeMB} MB</span>
               </div>
@@ -1114,22 +775,8 @@ Assets:
               const isImage = window.electronAPI.isImage(file.name);
               const isVideo = window.electronAPI.isVideo(file.name);
               const fileUrl = window.electronAPI.getFileUrl(file.path);
-              const tagInfo = this.assetTags[file.path];
-              const tags = tagInfo?.tags || file.tags || [];
-              const caption = tagInfo?.caption || file.caption || '';
-              const status = tagInfo?.status || file.processingStatus;
               const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-              const timestampResult = this.timestampSearchResults.find((r) => r.path === file.path);
-              const firstMatch = timestampResult?.matches[0];
-              const matchDesc = firstMatch
-                ? ` [${this.formatTimestamp(firstMatch.timestamp)}] ${firstMatch.caption}${timestampResult && timestampResult.matches.length > 1 ? ` (+${timestampResult.matches.length - 1} more)` : ''}`
-                : '';
-              // Combine caption and tags into description
-              const description = caption || this.generateDescription(file);
-              const tagsText = tags.length > 0 ? tags.join(', ') : '';
-              let fullDescription = tagsText ? `${description} [Tags: ${tagsText}]` : description;
-              if (matchDesc) fullDescription += matchDesc;
-              
+              const description = this.generateDescription(file);
               return `
                 <tr class="table-row ${this.featuredFile?.path === file.path ? 'selected' : ''}" data-path="${file.path}">
                   <td class="col-thumbnail">
@@ -1141,8 +788,6 @@ Assets:
                            <div class="play-overlay-small">▷</div>`
                         : ''
                       }
-                      ${status === 'processing' ? '<div class="table-processing"><span class="spinner-small"></span></div>' : ''}
-                      ${status === 'completed' ? '<div class="table-ai-badge">⚡</div>' : ''}
                     </div>
                   </td>
                   <td class="col-filename">
@@ -1153,12 +798,11 @@ Assets:
                   </td>
                   <td class="col-description">
                     <div class="description-cell">
-                      ${fullDescription}
+                      ${description}
                     </div>
                   </td>
                   <td class="col-actions">
                     <button class="table-action-btn" data-action="preview" data-path="${file.path}" title="Preview">👁</button>
-                    <button class="table-action-btn" data-action="retag" data-path="${file.path}" title="Re-tag">↻</button>
                   </td>
                 </tr>
               `;
@@ -1174,27 +818,12 @@ Assets:
       !file.isDirectory && window.electronAPI.isMedia(file.name)
     );
 
-    // If we have search results from database, use them
-    if (this.searchQuery && this.searchQuery.length >= 2 && this.searchResults.length > 0) {
+    if (this.searchQuery && this.searchQuery.length >= 2) {
       const resultPaths = new Set(this.searchResults.map(r => r.path));
-      files = files.filter(file => resultPaths.has(file.path));
-      // Sort by search score (if available)
-      files.sort((a, b) => {
-        const aResult = this.searchResults.find(r => r.path === a.path);
-        const bResult = this.searchResults.find(r => r.path === b.path);
-        const aScore = aResult?.score || 0;
-        const bScore = bResult?.score || 0;
-        return bScore - aScore;
-      });
-    } else if (this.searchQuery && this.searchQuery.length >= 2 && !this.isSearchingWithAI && this.searchResults.length === 0) {
-      // Fallback to filename search - only after search has completed with no database results
-      // Don't do filename filtering while waiting (isSearchingWithAI is true)
-      const query = this.searchQuery.toLowerCase();
-      files = files.filter(file => 
-        file.name.toLowerCase().includes(query)
-      );
+      files = resultPaths.size > 0
+        ? files.filter(file => resultPaths.has(file.path))
+        : files.filter(file => file.name.toLowerCase().includes(this.searchQuery.toLowerCase()));
     }
-    // If isSearchingWithAI is true, show all files until search completes (no filtering during delay)
 
     return files;
   }
@@ -1295,19 +924,7 @@ Assets:
     const selectFolderBtn = document.getElementById('selectFolderBtn');
     selectFolderBtn?.addEventListener('click', () => this.handleSelectFolder());
 
-    // Queue view button
-    const queueViewBtn = document.getElementById('queueViewBtn');
-    queueViewBtn?.addEventListener('click', () => {
-      this.showQueueView();
-    });
-
-    // Stop processing button
-    const stopProcessingBtn = document.getElementById('stopProcessingBtn');
-    stopProcessingBtn?.addEventListener('click', async () => {
-      await this.handleStopProcessing();
-    });
-
-    // Search bar - only search on Enter key press
+    // Search bar
     const searchBar = document.getElementById('searchBar') as HTMLInputElement;
     if (searchBar) {
       // Create input handler to just update the query value (no search)
@@ -1320,23 +937,18 @@ Assets:
           this.searchQuery = newQuery;
           
           // Only clear search and render if transitioning from valid search (2+ chars) to invalid (<2 chars)
-          // This prevents renders when typing first characters or building up a new query
           if (newQuery.length < 2) {
-            // Check if we're transitioning FROM a valid search TO invalid (not just starting to type)
             const wasClearingValidSearch = previousQueryLength >= 2;
-            const hadActiveResults = this.searchResults.length > 0 || this.isSearchingWithAI;
+            const hadActiveResults = this.searchResults.length > 0;
             
             if (this.searchTimeout) {
               clearTimeout(this.searchTimeout);
               this.searchTimeout = null;
             }
-            this.isSearchingWithAI = false;
             this.searchResults = [];
-            this.timestampSearchResults = [];
             this.lastSearchQuery = '';
-            this.updateSearchLoadingUI(false);
             
-            // Only render if we're actually clearing a valid search (going from 2+ chars to <2 chars)
+            // Only render if we're actually clearing a valid search
             // This prevents reload when typing first character or building new query
             // Check if search input is focused - if so, preserve focus after render
             const searchInputFocused = document.activeElement === e.target;
@@ -1375,15 +987,10 @@ Assets:
             
             // Only search if query is at least 2 characters
             if (newQuery.length >= 2 && newQuery !== this.lastSearchQuery) {
-              // Clear previous timeout if any
               if (this.searchTimeout) {
                 clearTimeout(this.searchTimeout);
                 this.searchTimeout = null;
               }
-              
-              // Trigger search immediately on Enter
-              this.isSearchingWithAI = true;
-              this.updateSearchLoadingUI(true);
               this.lastSearchQuery = newQuery;
               this.performSearch();
             }
@@ -1426,8 +1033,6 @@ Assets:
     });
 
     // Process all button
-    const processAllBtn = document.getElementById('processAllBtn');
-    processAllBtn?.addEventListener('click', () => this.handleProcessAll());
 
     // Pagination buttons
     const prevPageBtn = document.getElementById('prevPage');
@@ -1518,13 +1123,9 @@ Assets:
         const filePath = actionBtn.getAttribute('data-path');
         if (filePath) {
           const file = this.mediaFiles.find((f) => f.path === filePath);
-          if (file) {
-            if (action === 'preview') {
-              this.featuredFile = file;
-              this.showPreview(file);
-            } else if (action === 'retag') {
-              this.handleRegenerateTags(filePath);
-            }
+          if (file && action === 'preview') {
+            this.featuredFile = file;
+            this.showPreview(file);
           }
         }
       }
@@ -1564,36 +1165,17 @@ Assets:
     setTimeout(() => this.setupVideoThumbnails(), 100);
   }
 
-  private async performSearch() {
+  private performSearch() {
     if (!this.searchQuery || this.searchQuery.length < 2) {
       this.searchResults = [];
-      this.isSearchingWithAI = false;
-      this.updateSearchLoadingUI(false);
       this.debouncedRender();
       return;
     }
-
-    try {
-      console.log('[Search] Performing timestamp search for:', this.searchQuery);
-      this.timestampSearchResults = await window.electronAPI.vlm.searchWithTimestamps(this.searchQuery);
-      this.searchResults = this.timestampSearchResults.map((r) => ({
-        path: r.path,
-        tags: [],
-        caption: r.matches[0]?.caption ?? null,
-        score: r.totalScore,
-      }));
-      console.log('[Search] Found', this.timestampSearchResults.length, 'results with timestamps');
-    } catch (error) {
-      console.error('[Search] Error:', error);
-      this.searchResults = [];
-      this.timestampSearchResults = [];
-      // Show error state (optional - could add error indicator)
-    } finally {
-      // Always update UI state regardless of success/failure
-      this.isSearchingWithAI = false;
-      this.updateSearchLoadingUI(false);
-      this.debouncedRender();
-    }
+    const q = this.searchQuery.toLowerCase().trim();
+    this.searchResults = this.mediaFiles.filter(
+      (f) => !f.isDirectory && (f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q))
+    );
+    this.debouncedRender();
   }
 
   private renderTimeout: ReturnType<typeof setTimeout> | null = null;
@@ -1633,240 +1215,6 @@ Assets:
         }
       });
     }, 100); // Increased debounce for render
-  }
-
-  private updateSearchLoadingUI(isLoading: boolean) {
-    const searchWrapper = document.querySelector('.search-wrapper');
-    if (!searchWrapper) return;
-    
-    let loadingIndicator = searchWrapper.querySelector('.search-loading');
-    if (isLoading && !loadingIndicator) {
-      loadingIndicator = document.createElement('span');
-      loadingIndicator.className = 'search-loading';
-      loadingIndicator.textContent = '⟳';
-      searchWrapper.appendChild(loadingIndicator);
-    } else if (!isLoading && loadingIndicator) {
-      loadingIndicator.remove();
-    }
-  }
-
-  private async handleProcessAll() {
-    if (!this.currentFolder) return;
-
-    try {
-      console.log('[VLM] Queueing folder for processing:', this.currentFolder);
-      const result = await window.electronAPI.vlm.queueFolder(this.currentFolder);
-      
-      if (result.success) {
-        console.log('[VLM] Queued', result.queued, 'assets');
-      } else {
-        console.error('[VLM] Failed to queue folder:', result.error);
-        alert('Failed to start processing: ' + result.error);
-      }
-    } catch (error) {
-      console.error('[VLM] Error queuing folder:', error);
-      alert('Error starting processing');
-    }
-  }
-
-  private async handleRegenerateTags(assetPath: string) {
-    try {
-      console.log('[VLM] Regenerating tags for:', assetPath);
-      const result = await window.electronAPI.vlm.queueAsset(assetPath, true);
-      
-      if (!result.success) {
-        console.error('[VLM] Failed to queue asset:', result.error);
-      }
-    } catch (error) {
-      console.error('[VLM] Error queuing asset:', error);
-    }
-  }
-
-  private async handleStopProcessing() {
-    try {
-      console.log('[VLM] Stopping processing');
-      const result = await window.electronAPI.vlm.stopProcessing();
-      
-      if (result.success) {
-        this.showNotification('Processing will stop after current item completes');
-        // Refresh status immediately and then periodically until stopped
-        this.refreshQueueStatus();
-        const checkInterval = setInterval(() => {
-          this.refreshQueueStatus();
-          if (this.queueStatus.processing === 0) {
-            clearInterval(checkInterval);
-          }
-        }, 1000);
-        // Stop checking after 30 seconds
-        setTimeout(() => clearInterval(checkInterval), 30000);
-      } else {
-        console.error('[VLM] Failed to stop processing:', result.error);
-        this.showNotification('Failed to stop processing: ' + (result.error || 'Unknown error'));
-      }
-    } catch (error) {
-      console.error('[VLM] Error stopping processing:', error);
-      this.showNotification('Error stopping processing');
-    }
-  }
-
-  private async showQueueView() {
-    try {
-      const queueItems = await window.electronAPI.vlm.getQueueItems();
-      
-      // Create queue view modal
-      const modal = document.createElement('div');
-      modal.className = 'preferences-modal active';
-      modal.innerHTML = `
-        <div class="preferences-content" style="max-width: 800px; max-height: 80vh;">
-          <div class="preferences-header">
-            <h2>Processing Queue</h2>
-            <button class="preferences-close">&times;</button>
-          </div>
-          <div class="preferences-body" style="overflow-y: auto; max-height: calc(80vh - 120px);">
-            ${queueItems.processing.length > 0 ? `
-              <div class="queue-section">
-                <h3 class="queue-section-title processing">Processing (${queueItems.processing.length})</h3>
-                <div class="queue-list">
-                  ${queueItems.processing.map(item => {
-                    const fileName = item.path.split(/[/\\]/).pop() || item.path;
-                    return `
-                    <div class="queue-item processing">
-                      <span class="queue-item-icon">⏳</span>
-                      <div class="queue-item-info">
-                        <div class="queue-item-name">${fileName}</div>
-                        <div class="queue-item-path">${item.path}</div>
-                      </div>
-                      <span class="queue-item-type">${item.type}</span>
-                    </div>
-                  `;
-                  }).join('')}
-                </div>
-              </div>
-            ` : ''}
-            
-            ${queueItems.pending.length > 0 ? `
-              <div class="queue-section">
-                <h3 class="queue-section-title pending">Pending (${queueItems.pending.length})</h3>
-                <div class="queue-list">
-                  ${queueItems.pending.slice(0, 50).map(item => {
-                    const fileName = item.path.split(/[/\\]/).pop() || item.path;
-                    return `
-                    <div class="queue-item pending">
-                      <span class="queue-item-icon">⏸</span>
-                      <div class="queue-item-info">
-                        <div class="queue-item-name">${fileName}</div>
-                        <div class="queue-item-path">${item.path}</div>
-                      </div>
-                      <span class="queue-item-type">${item.type}</span>
-                    </div>
-                  `;
-                  }).join('')}
-                  ${queueItems.pending.length > 50 ? `<div class="queue-more">... and ${queueItems.pending.length - 50} more</div>` : ''}
-                </div>
-              </div>
-            ` : ''}
-            
-            ${queueItems.failed.length > 0 ? `
-              <div class="queue-section">
-                <h3 class="queue-section-title failed">Failed (${queueItems.failed.length})</h3>
-                <div class="queue-list">
-                  ${queueItems.failed.map(item => {
-                    const fileName = item.path.split(/[/\\]/).pop() || item.path;
-                    return `
-                    <div class="queue-item failed">
-                      <span class="queue-item-icon">❌</span>
-                      <div class="queue-item-info">
-                        <div class="queue-item-name">${fileName}</div>
-                        <div class="queue-item-path">${item.path}</div>
-                      </div>
-                      <span class="queue-item-type">${item.type}</span>
-                      <button class="queue-item-retry" data-path="${item.path}" title="Retry">↻</button>
-                    </div>
-                  `;
-                  }).join('')}
-                </div>
-              </div>
-            ` : ''}
-            
-            ${queueItems.processing.length === 0 && queueItems.pending.length === 0 && queueItems.failed.length === 0 ? `
-              <div class="queue-empty">
-                <p>No items in queue</p>
-              </div>
-            ` : ''}
-          </div>
-          <div class="preferences-footer">
-            <button class="btn btn-secondary preferences-close">Close</button>
-            <button class="btn btn-secondary" id="reprocessKeyframesBtn" title="Generate keyframe embeddings for existing videos (enables timestamp search)">Generate Keyframe Embeddings</button>
-            <button class="btn btn-primary" id="refreshQueueBtn">Refresh</button>
-          </div>
-        </div>
-      `;
-      
-      document.body.appendChild(modal);
-      
-      // Close button
-      const closeBtn = modal.querySelector('.preferences-close');
-      closeBtn?.addEventListener('click', () => {
-        modal.remove();
-      });
-      
-      // Refresh button
-      const refreshBtn = modal.querySelector('#refreshQueueBtn');
-      refreshBtn?.addEventListener('click', () => {
-        modal.remove();
-        this.showQueueView();
-      });
-
-      // Generate keyframe embeddings (one-time for existing videos)
-      const reprocessBtn = modal.querySelector('#reprocessKeyframesBtn');
-      reprocessBtn?.addEventListener('click', async () => {
-        (reprocessBtn as HTMLButtonElement).disabled = true;
-        (reprocessBtn as HTMLButtonElement).textContent = 'Generating…';
-        try {
-          const result = await window.electronAPI.vlm.reprocessForKeyframes();
-          if (result.success) {
-            this.showNotification(`Keyframe embeddings generated for ${result.processed ?? 0} videos.`);
-          } else {
-            this.showNotification(`Failed: ${result.error ?? 'Unknown error'}`, true);
-          }
-        } finally {
-          (reprocessBtn as HTMLButtonElement).disabled = false;
-          (reprocessBtn as HTMLButtonElement).textContent = 'Generate Keyframe Embeddings';
-        }
-      });
-      
-      // Retry buttons
-      modal.querySelectorAll('.queue-item-retry').forEach(btn => {
-        btn.addEventListener('click', async (e) => {
-          e.stopPropagation();
-          const assetPath = (e.target as HTMLElement).getAttribute('data-path');
-          if (assetPath) {
-            await this.handleRegenerateTags(assetPath);
-            modal.remove();
-            this.showQueueView();
-          }
-        });
-      });
-      
-      // Close on backdrop click
-      modal.addEventListener('click', (e) => {
-        if (e.target === modal) {
-          modal.remove();
-        }
-      });
-      
-      // Close on Escape key
-      const handleEscape = (e: KeyboardEvent) => {
-        if (e.key === 'Escape') {
-          modal.remove();
-          document.removeEventListener('keydown', handleEscape);
-        }
-      };
-      document.addEventListener('keydown', handleEscape);
-    } catch (error) {
-      console.error('Error showing queue view:', error);
-      this.showNotification('Error loading queue view');
-    }
   }
 
   private setupVideoThumbnails() {
@@ -2028,7 +1376,6 @@ Assets:
       this.featuredFile = null;
       
       await this.loadMediaFiles(workspace.folder_path);
-      await this.loadAssetTags();
       this.render();
       this.attachEventListeners();
       this.setupVideoThumbnails();
@@ -2051,7 +1398,6 @@ Assets:
         this.featuredFile = null;
         
         await this.loadMediaFiles(folderPath);
-        await this.loadAssetTags();
         await this.loadWorkspaces(); // Refresh workspace list
         this.render();
         this.attachEventListeners();
@@ -2075,31 +1421,6 @@ Assets:
     }
   }
 
-  private async loadAssetTags() {
-    if (this.mediaFiles.length === 0) return;
-
-    try {
-      const paths = this.mediaFiles.map(f => f.path);
-      const tagsData = await window.electronAPI.vlm.getAssetsTags(paths);
-      
-      this.assetTags = tagsData;
-      
-      // Update mediaFiles with tag data
-      for (const file of this.mediaFiles) {
-        const tagInfo = tagsData[file.path];
-        if (tagInfo) {
-          file.tags = tagInfo.tags;
-          file.caption = tagInfo.caption;
-          file.processingStatus = tagInfo.status;
-        }
-      }
-      
-      console.log('[VLM] Loaded tags for', Object.keys(tagsData).length, 'assets');
-    } catch (error) {
-      console.error('Error loading asset tags:', error);
-    }
-  }
-
   /**
    * Format timestamp in seconds to MM:SS or HH:MM:SS format
    */
@@ -2114,19 +1435,7 @@ Assets:
     return `${minutes}:${secs.toString().padStart(2, '0')}`;
   }
 
-  /**
-   * Find transcript segments that overlap with a given timestamp
-   */
-  private findOverlappingTranscripts(
-    timestamp: number,
-    segments: Array<{ text: string; start_time: number; end_time: number }>
-  ): Array<{ text: string; start_time: number; end_time: number }> {
-    return segments.filter(
-      seg => seg.start_time <= timestamp && timestamp <= seg.end_time
-    );
-  }
-
-  private async showPreview(file: MediaFile) {
+  private showPreview(file: MediaFile) {
     const modal = document.getElementById('previewModal');
     const previewContent = document.getElementById('previewContent');
     const previewInfo = document.getElementById('previewInfo');
@@ -2149,115 +1458,10 @@ Assets:
       `;
     }
 
-    // Get tag info
-    const tagInfo = this.assetTags[file.path] || { tags: [], caption: null, status: null };
-    const tags = tagInfo.tags || file.tags || [];
-    const caption = tagInfo.caption || file.caption;
-
-    // Get transcript for videos
-    let transcript = '';
-    let timelineData: { keyframes: Array<{ frame_time: number; caption: string }>; segments: Array<{ text: string; start_time: number; end_time: number }> } | null = null;
-    
-    if (isVideo) {
-      try {
-        const transcriptData = await window.electronAPI.vlm.getTranscript(file.path);
-        transcript = transcriptData.fullText;
-        
-        // Get timeline data (keyframes + segments)
-        timelineData = await window.electronAPI.vlm.getVideoTimeline(file.path);
-      } catch (e) {
-        console.error('Error loading transcript/timeline:', e);
-      }
-    }
-
-    // Build timeline HTML for videos
-    let timelineHTML = '';
-    if (isVideo && timelineData) {
-      const { keyframes, segments } = timelineData;
-      
-      if (keyframes.length > 0 || segments.length > 0) {
-        timelineHTML = '<div class="info-section"><span class="info-label">Timeline:</span>';
-        
-        // Show keyframes with linked transcripts
-        if (keyframes.length > 0) {
-          timelineHTML += '<div class="timeline-keyframes" style="margin-top: 8px;">';
-          timelineHTML += '<strong style="display: block; margin-bottom: 8px;">Keyframes:</strong>';
-          
-          for (const kf of keyframes) {
-            const timeStr = this.formatTimestamp(kf.frame_time);
-            const overlappingSegs = this.findOverlappingTranscripts(kf.frame_time, segments);
-            
-            timelineHTML += `<div class="timeline-item" style="margin-bottom: 12px; padding: 8px; background: #f5f5f5; border-radius: 4px;">`;
-            timelineHTML += `<div style="font-weight: 600; color: #333; margin-bottom: 4px;">${timeStr}</div>`;
-            timelineHTML += `<div style="color: #666; font-size: 0.9em; margin-bottom: 4px;">${kf.caption || '(no caption)'}</div>`;
-            
-            if (overlappingSegs.length > 0) {
-              timelineHTML += `<div style="color: #888; font-size: 0.85em; font-style: italic; margin-top: 4px; padding-left: 8px; border-left: 2px solid #ccc;">`;
-              timelineHTML += overlappingSegs.map(seg => 
-                `"${seg.text}"`
-              ).join(' ');
-              timelineHTML += `</div>`;
-            }
-            
-            timelineHTML += `</div>`;
-          }
-          
-          timelineHTML += '</div>';
-        }
-        
-        // Show transcript segments with timestamps
-        if (segments.length > 0) {
-          timelineHTML += '<div class="timeline-transcript" style="margin-top: 16px;">';
-          timelineHTML += '<strong style="display: block; margin-bottom: 8px;">Transcript Segments:</strong>';
-          
-          for (const seg of segments) {
-            const startStr = this.formatTimestamp(seg.start_time);
-            const endStr = this.formatTimestamp(seg.end_time);
-            
-            timelineHTML += `<div class="transcript-segment" style="margin-bottom: 8px; padding: 6px; background: #fafafa; border-radius: 4px;">`;
-            timelineHTML += `<span style="color: #666; font-size: 0.85em; font-weight: 600;">[${startStr} – ${endStr}]</span> `;
-            timelineHTML += `<span style="color: #333;">${seg.text}</span>`;
-            timelineHTML += `</div>`;
-          }
-          
-          timelineHTML += '</div>';
-        }
-        
-        timelineHTML += '</div>';
-      }
-    }
-
     previewInfo.innerHTML = `
       <div class="preview-header">
         <h3>${file.name}</h3>
-        <button id="modalRegenerateBtn" class="btn btn-small" data-path="${file.path}">↻ Re-tag</button>
       </div>
-      
-      ${caption ? `
-        <div class="info-section">
-          <span class="info-label">AI Caption:</span>
-          <p class="ai-caption">${caption}</p>
-        </div>
-      ` : ''}
-      
-      ${tags.length > 0 ? `
-        <div class="info-section">
-          <span class="info-label">Tags:</span>
-          <div class="preview-tags">
-            ${tags.map(tag => `<span class="tag">${tag}</span>`).join('')}
-          </div>
-        </div>
-      ` : ''}
-      
-      ${transcript ? `
-        <div class="info-section">
-          <span class="info-label">Full Transcript:</span>
-          <p class="ai-transcript">${transcript}</p>
-        </div>
-      ` : ''}
-      
-      ${timelineHTML}
-      
       <div class="info-row">
         <span class="info-label">Size:</span>
         <span>${sizeMB} MB</span>
@@ -2271,16 +1475,6 @@ Assets:
         <span class="info-path">${file.path}</span>
       </div>
     `;
-
-    // Attach regenerate button listener in modal
-    const modalRegenerateBtn = document.getElementById('modalRegenerateBtn');
-    modalRegenerateBtn?.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const path = modalRegenerateBtn.getAttribute('data-path');
-      if (path) {
-        this.handleRegenerateTags(path);
-      }
-    });
 
     modal.classList.add('active');
   }

@@ -30,8 +30,8 @@ const isMedia = (fileName: string): boolean => {
 
 console.log('Setting up contextBridge...');
 
-// VLM event callback types
-type VLMCallback = (data: unknown) => void;
+// Event callback types
+type EventCallback = (data: unknown) => void;
 
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
@@ -96,110 +96,6 @@ try {
       // Delete workspace
       delete: (workspaceId: number) => 
         ipcRenderer.invoke('workspace:delete', workspaceId),
-    },
-
-    // ============ VLM Auto-Tagging API ============
-    
-    vlm: {
-      // Queue a folder for VLM processing
-      queueFolder: (folderPath: string) => 
-        ipcRenderer.invoke('vlm:queueFolder', folderPath),
-      
-      // Queue a single asset for processing (with optional reprocess flag)
-      queueAsset: (assetPath: string, forceReprocess = false) => 
-        ipcRenderer.invoke('vlm:queueAsset', assetPath, forceReprocess),
-      
-      // Get processing queue status
-      getQueueStatus: () => 
-        ipcRenderer.invoke('vlm:getQueueStatus'),
-      
-      // Get queue items (detailed view)
-      getQueueItems: () => 
-        ipcRenderer.invoke('vlm:getQueueItems'),
-      
-      // Stop processing
-      stopProcessing: () => 
-        ipcRenderer.invoke('vlm:stopProcessing'),
-      
-      // Get tags for a specific asset
-      getAssetTags: (assetPath: string) => 
-        ipcRenderer.invoke('vlm:getAssetTags', assetPath),
-      
-      // Get tags for multiple assets
-      getAssetsTags: (assetPaths: string[]) => 
-        ipcRenderer.invoke('vlm:getAssetsTags', assetPaths),
-      
-      // Get transcript for a video
-      getTranscript: (assetPath: string) => 
-        ipcRenderer.invoke('vlm:getTranscript', assetPath),
-      
-      // Get video timeline (keyframes with timestamps + transcript segments)
-      getVideoTimeline: (assetPath: string) => 
-        ipcRenderer.invoke('vlm:getVideoTimeline', assetPath),
-      
-      // Search assets by text query (unified hybrid search)
-      search: (query: string) => 
-        ipcRenderer.invoke('vlm:search', query),
-      
-      // Search with timestamps (keyframe-level, returns matching moments)
-      searchWithTimestamps: (query: string) => 
-        ipcRenderer.invoke('vlm:searchWithTimestamps', query),
-      
-      // Generate keyframe embeddings for existing videos (one-time reprocess)
-      reprocessForKeyframes: () => 
-        ipcRenderer.invoke('vlm:reprocessForKeyframes'),
-      
-      // Check if models are ready
-      isReady: () => 
-        ipcRenderer.invoke('vlm:isReady'),
-      
-      // Initialize models proactively
-      initModels: () => 
-        ipcRenderer.invoke('vlm:initModels'),
-
-      // Event listeners
-      onQueueUpdated: (callback: VLMCallback) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data);
-        ipcRenderer.on('vlm:queueUpdated', handler);
-        return () => ipcRenderer.removeListener('vlm:queueUpdated', handler);
-      },
-
-      onAssetProcessing: (callback: VLMCallback) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data);
-        ipcRenderer.on('vlm:assetProcessing', handler);
-        return () => ipcRenderer.removeListener('vlm:assetProcessing', handler);
-      },
-
-      onAssetCompleted: (callback: VLMCallback) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data);
-        ipcRenderer.on('vlm:assetCompleted', handler);
-        return () => ipcRenderer.removeListener('vlm:assetCompleted', handler);
-      },
-
-      onAssetFailed: (callback: VLMCallback) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data);
-        ipcRenderer.on('vlm:assetFailed', handler);
-        return () => ipcRenderer.removeListener('vlm:assetFailed', handler);
-      },
-
-      onModelsLoading: (callback: VLMCallback) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data);
-        ipcRenderer.on('vlm:modelsLoading', handler);
-        return () => ipcRenderer.removeListener('vlm:modelsLoading', handler);
-      },
-
-      onModelsReady: (callback: VLMCallback) => {
-        const handler = (_event: Electron.IpcRendererEvent) => callback({});
-        ipcRenderer.on('vlm:modelsReady', handler);
-        return () => ipcRenderer.removeListener('vlm:modelsReady', handler);
-      },
-
-      onModelsFailed: (callback: (data: { error: string }) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: { error: string }) =>
-          callback(data);
-        ipcRenderer.on('vlm:modelsFailed', handler);
-        return () => ipcRenderer.removeListener('vlm:modelsFailed', handler);
-      },
     },
 
     // ============ OpenCode Agent API (SDK-based) ============
@@ -290,18 +186,24 @@ try {
       selectAudioFile: () =>
         ipcRenderer.invoke('editor:selectAudioFile'),
 
-      render: (spec: unknown, outputPath: string) =>
-        ipcRenderer.invoke('editor:render', spec, outputPath),
+      render: (spec: unknown, outputPath: string, options?: { width?: number; height?: number }) =>
+        ipcRenderer.invoke('editor:render', spec, outputPath, options),
 
       cancelRender: () =>
         ipcRenderer.invoke('editor:cancelRender'),
 
-      onProgress: (callback: VLMCallback) => {
+      onProgress: (callback: EventCallback) => {
         const handler = (_event: Electron.IpcRendererEvent, data: unknown) =>
           callback(data);
         ipcRenderer.on('editor:renderProgress', handler);
         return () => ipcRenderer.removeListener('editor:renderProgress', handler);
       },
+
+      saveProject: (workspaceFolder: string | null, state: unknown) =>
+        ipcRenderer.invoke('editor:saveProject', workspaceFolder, state),
+
+      loadProject: (workspaceFolder: string | null) =>
+        ipcRenderer.invoke('editor:loadProject', workspaceFolder),
     },
 
     // Menu event listeners
