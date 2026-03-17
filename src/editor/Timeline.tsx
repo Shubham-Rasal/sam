@@ -1,5 +1,6 @@
 import React, { useCallback, useRef, useState } from 'react';
 import type { EditSpec } from './types';
+import { getVideoTracks, getAudioTracks, getClipsForTrack, getAudioClipsForTrack } from './spec-utils';
 
 const SNAP_THRESHOLD_PX = 4;
 
@@ -10,7 +11,7 @@ function formatTimeMMSS(seconds: number): string {
 }
 
 function getSnapPoints(
-  clips: { start: number; end: number }[],
+  clips: { timelineStart?: number; start: number; end: number }[],
   totalDuration: number,
   playheadTime?: number
 ): number[] {
@@ -18,12 +19,11 @@ function getSnapPoints(
   if (playheadTime != null && playheadTime >= 0 && playheadTime <= totalDuration) {
     points.add(playheadTime);
   }
-  let acc = 0;
   for (const c of clips) {
+    const ts = c.timelineStart ?? 0;
     const dur = c.end - c.start;
-    points.add(acc);
-    points.add(acc + dur);
-    acc += dur;
+    points.add(ts);
+    points.add(ts + dur);
   }
   return [...points].sort((a, b) => a - b);
 }
@@ -48,6 +48,14 @@ interface TimelineProps {
   selectedClipId?: string | null;
   selectedClipIds?: Set<string>;
   onSelectClip?: (clipId: string | null, shiftKey?: boolean) => void;
+  selectedCaptionId?: string | null;
+  selectedOverlayId?: string | null;
+  selectedTrackId?: string | null;
+  onSelectCaption?: (captionId: string | null) => void;
+  onSelectOverlay?: (overlayId: string | null) => void;
+  onSelectTrack?: (trackId: string | null) => void;
+  onAddVideoTrack?: () => void;
+  onAddAudioTrack?: () => void;
   currentTime?: number;
   onSeek?: (time: number) => void;
   onPlayheadDragStart?: () => void;
@@ -59,6 +67,7 @@ interface TimelineProps {
   scrollContainerRef?: React.RefObject<HTMLDivElement | null>;
   inPoint?: number | null;
   outPoint?: number | null;
+  isPlaying?: boolean;
 }
 
 interface DragRef {
@@ -73,13 +82,21 @@ interface DragRef {
   currentIndex?: number;
 }
 
-export const Timeline: React.FC<TimelineProps> = ({
+const TimelineInner: React.FC<TimelineProps> = ({
   spec,
   onChange,
   totalDuration,
   selectedClipId = null,
   selectedClipIds,
   onSelectClip,
+  selectedCaptionId = null,
+  selectedOverlayId = null,
+  selectedTrackId = null,
+  onSelectCaption,
+  onSelectOverlay,
+  onSelectTrack,
+  onAddVideoTrack,
+  onAddAudioTrack,
   currentTime = 0,
   onSeek,
   onPlayheadDragStart,
@@ -91,6 +108,7 @@ export const Timeline: React.FC<TimelineProps> = ({
   scrollContainerRef,
   inPoint = null,
   outPoint = null,
+  isPlaying = false,
 }) => {
   const rulerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -113,6 +131,17 @@ export const Timeline: React.FC<TimelineProps> = ({
   const trackContentRef = useRef<HTMLDivElement>(null);
   const didDragRef = useRef(false);
   const lastMouseUpWasDragRef = useRef(false);
+  const tooltipThrottleRef = useRef(0);
+
+  const setTooltipThrottled = useCallback(
+    (clipId: string, x: number, y: number) => {
+      const now = Date.now();
+      if (now - tooltipThrottleRef.current < 100) return;
+      tooltipThrottleRef.current = now;
+      setTooltip({ clipId, x, y });
+    },
+    []
+  );
 
   const handleClipMouseDown = useCallback(
     (e: React.MouseEvent, clipId: string, handle: 'left' | 'right' | 'body') => {
@@ -143,17 +172,36 @@ export const Timeline: React.FC<TimelineProps> = ({
 
   React.useEffect(() => {
     if (!contextMenu) return;
-    const close = () => setContextMenu(null);
+    const close = () => {
+      setContextMenu(null);
+      setTooltip(null);
+    };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
     window.addEventListener('click', close);
     window.addEventListener('contextmenu', close);
+    window.addEventListener('keydown', handleKeyDown);
     return () => {
       window.removeEventListener('click', close);
       window.removeEventListener('contextmenu', close);
+      window.removeEventListener('keydown', handleKeyDown);
     };
   }, [contextMenu]);
 
   React.useEffect(() => {
-    if (isDragging || isPlayheadDragging) return;
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      const target = e.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
+      setTooltip(null);
+    };
+    window.addEventListener('keydown', handleEscape);
+    return () => window.removeEventListener('keydown', handleEscape);
+  }, []);
+
+  React.useEffect(() => {
+    if (isPlaying || isDragging || isPlayheadDragging) return;
     const scrollEl = scrollRef.current;
     if (!scrollEl || totalDuration <= 0) return;
     const playheadPx = currentTime * pixelsPerSecond;
@@ -164,7 +212,7 @@ export const Timeline: React.FC<TimelineProps> = ({
     } else if (playheadPx > scrollLeft + clientWidth - margin) {
       scrollEl.scrollLeft = playheadPx - clientWidth + margin;
     }
-  }, [currentTime, pixelsPerSecond, isDragging, isPlayheadDragging, totalDuration]);
+  }, [currentTime, pixelsPerSecond, isDragging, isPlayheadDragging, isPlaying, totalDuration]);
 
   React.useEffect(() => {
     if (!isDragging) return;
@@ -300,32 +348,35 @@ export const Timeline: React.FC<TimelineProps> = ({
 
   const removeClip = useCallback(
     (clipId: string) => {
+      const s = specRef.current;
       onChange({
-        ...spec,
-        clips: spec.clips.filter((c) => c.id !== clipId),
+        ...s,
+        clips: s.clips.filter((c) => c.id !== clipId),
       });
     },
-    [spec, onChange]
+    [onChange]
   );
 
   const removeCaption = useCallback(
     (captionId: string) => {
+      const s = specRef.current;
       onChange({
-        ...spec,
-        captions: spec.captions.filter((c) => c.id !== captionId),
+        ...s,
+        captions: s.captions.filter((c) => c.id !== captionId),
       });
     },
-    [spec, onChange]
+    [onChange]
   );
 
   const removeOverlay = useCallback(
     (overlayId: string) => {
+      const s = specRef.current;
       onChange({
-        ...spec,
-        overlays: spec.overlays.filter((o) => o.id !== overlayId),
+        ...s,
+        overlays: s.overlays.filter((o) => o.id !== overlayId),
       });
     },
-    [spec, onChange]
+    [onChange]
   );
 
   const totalWidth = totalDuration * pixelsPerSecond;
@@ -487,7 +538,50 @@ export const Timeline: React.FC<TimelineProps> = ({
       <div className="editor-timeline-container">
         <div className="editor-timeline-labels">
           <div className="editor-timeline-ruler-spacer" />
-          <span className="editor-track-label editor-track-label-video">Video</span>
+          {getVideoTracks(spec).map((track) => (
+            <span
+              key={track.id}
+              className={`editor-track-label editor-track-label-video ${selectedTrackId === track.id ? 'editor-track-label-selected' : ''}`}
+              onClick={() => onSelectTrack?.(selectedTrackId === track.id ? null : track.id)}
+              role="button"
+              tabIndex={0}
+              title={track.name ?? 'Video track'}
+            >
+              {track.name ?? track.id}
+            </span>
+          ))}
+          {onAddVideoTrack && (
+            <button
+              type="button"
+              className="editor-track-add-btn"
+              onClick={onAddVideoTrack}
+              title="Add video track"
+            >
+              + V
+            </button>
+          )}
+          {getAudioTracks(spec).map((track) => (
+            <span
+              key={track.id}
+              className={`editor-track-label editor-track-label-audio ${selectedTrackId === track.id ? 'editor-track-label-selected' : ''}`}
+              onClick={() => onSelectTrack?.(selectedTrackId === track.id ? null : track.id)}
+              role="button"
+              tabIndex={0}
+              title={track.name ?? 'Audio track'}
+            >
+              {track.name ?? track.id}
+            </span>
+          ))}
+          {onAddAudioTrack && (
+            <button
+              type="button"
+              className="editor-track-add-btn"
+              onClick={onAddAudioTrack}
+              title="Add audio track"
+            >
+              + A
+            </button>
+          )}
           {spec.captions.length > 0 && (
             <span className="editor-track-label editor-track-label-captions">Captions</span>
           )}
@@ -635,7 +729,7 @@ export const Timeline: React.FC<TimelineProps> = ({
                       setContextMenu({ x: e.clientX, y: e.clientY, clipId: clip.id });
                     }}
                     onMouseEnter={(e) => setTooltip({ clipId: clip.id, x: e.clientX, y: e.clientY })}
-                    onMouseMove={(e) => tooltip?.clipId === clip.id && setTooltip({ clipId: clip.id, x: e.clientX, y: e.clientY })}
+                    onMouseMove={(e) => tooltip?.clipId === clip.id && setTooltipThrottled(clip.id, e.clientX, e.clientY)}
                     onMouseLeave={() => setTooltip(null)}
                     role="button"
                     tabIndex={0}
@@ -694,6 +788,46 @@ export const Timeline: React.FC<TimelineProps> = ({
             })}
           </div>
         </div>
+        {(spec.audioClips?.length ?? 0) > 0 && (
+          <div className="editor-timeline-track">
+            <div
+              className="editor-timeline-track-content"
+              style={{ minWidth: totalWidth }}
+            >
+              {(spec.audioClips ?? []).map((audioClip) => {
+                const leftPx = audioClip.start * pixelsPerSecond;
+                const widthPx = Math.max(8, (audioClip.end - audioClip.start) * pixelsPerSecond);
+                return (
+                  <div
+                    key={audioClip.id}
+                    className="editor-timeline-audio"
+                    style={{
+                      left: `${leftPx}px`,
+                      width: `${widthPx}px`,
+                    }}
+                  >
+                    <span className="editor-timeline-audio-label">
+                      {audioClip.audioPath.split(/[/\\]/).pop()}
+                    </span>
+                    <button
+                      type="button"
+                      className="editor-timeline-clip-remove"
+                      onClick={() => {
+                        const s = specRef.current;
+                        onChange({
+                          ...s,
+                          audioClips: (s.audioClips ?? []).filter((a) => a.id !== audioClip.id),
+                        });
+                      }}
+                    >
+                      ×
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
         {spec.captions.length > 0 && (
           <div className="editor-timeline-track">
             <div
@@ -703,14 +837,22 @@ export const Timeline: React.FC<TimelineProps> = ({
               {spec.captions.map((cap) => {
                 const leftPx = cap.start * pixelsPerSecond;
                 const widthPx = Math.max(8, (cap.end - cap.start) * pixelsPerSecond);
+                const isSelected = selectedCaptionId === cap.id;
                 return (
                   <div
                     key={cap.id}
-                    className="editor-timeline-caption"
+                    className={`editor-timeline-caption ${isSelected ? 'editor-timeline-caption-selected' : ''}`}
                     style={{
                       left: `${leftPx}px`,
                       width: `${widthPx}px`,
                     }}
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest('.editor-timeline-clip-remove')) return;
+                      onSelectCaption?.(isSelected ? null : cap.id);
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === 'Enter' && onSelectCaption?.(isSelected ? null : cap.id)}
                   >
                     <span className="editor-timeline-caption-text">
                       {cap.text.slice(0, 20)}
@@ -719,7 +861,10 @@ export const Timeline: React.FC<TimelineProps> = ({
                     <button
                       type="button"
                       className="editor-timeline-clip-remove"
-                      onClick={() => removeCaption(cap.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeCaption(cap.id);
+                      }}
                     >
                       ×
                     </button>
@@ -738,14 +883,22 @@ export const Timeline: React.FC<TimelineProps> = ({
               {spec.overlays.map((overlay) => {
                 const leftPx = overlay.start * pixelsPerSecond;
                 const widthPx = Math.max(8, (overlay.end - overlay.start) * pixelsPerSecond);
+                const isSelected = selectedOverlayId === overlay.id;
                 return (
                   <div
                     key={overlay.id}
-                    className="editor-timeline-overlay"
+                    className={`editor-timeline-overlay ${isSelected ? 'editor-timeline-overlay-selected' : ''}`}
                     style={{
                       left: `${leftPx}px`,
                       width: `${widthPx}px`,
                     }}
+                    onClick={(e) => {
+                      if ((e.target as HTMLElement).closest('.editor-timeline-clip-remove')) return;
+                      onSelectOverlay?.(isSelected ? null : overlay.id);
+                    }}
+                    role="button"
+                    tabIndex={0}
+                    onKeyDown={(e) => e.key === 'Enter' && onSelectOverlay?.(isSelected ? null : overlay.id)}
                   >
                     <span className="editor-timeline-overlay-text">
                       {overlay.text.slice(0, 15)}
@@ -754,7 +907,10 @@ export const Timeline: React.FC<TimelineProps> = ({
                     <button
                       type="button"
                       className="editor-timeline-clip-remove"
-                      onClick={() => removeOverlay(overlay.id)}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        removeOverlay(overlay.id);
+                      }}
                     >
                       ×
                     </button>
@@ -771,3 +927,5 @@ export const Timeline: React.FC<TimelineProps> = ({
     </div>
   );
 };
+
+export const Timeline = React.memo(TimelineInner);

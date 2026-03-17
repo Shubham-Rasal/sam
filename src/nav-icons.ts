@@ -16,4 +16,8 @@ export const navIcons = {
   stop: svg('<rect x="6" y="6" width="12" height="12" rx="1"/>'),
   queue: svg('<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>'),
   loading: svg('<path d="M12 2v4"/><path d="M12 18v4"/><path d="m4.93 4.93 2.83 2.83"/><path d="m16.24 16.24 2.83 2.83"/><path d="M2 12h4"/><path d="M18 12h4"/><path d="m4.93 19.07 2.83-2.83"/><path d="m16.24 7.76 2.83-2.83"/>'),
+  /* Home screen - Cursor-style */
+  folderOpen: svg('<path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/><path d="M2 10h20"/>'),
+  clone: svg('<path d="M16 4h6v6"/><path d="M2 20v-6h6"/><path d="M4 16V4h12"/>'),
+  ssh: svg('<rect x="2" y="4" width="20" height="16" rx="2"/><path d="M6 8h.01"/><path d="M10 8h.01"/><path d="M14 8h.01"/>'),
 };

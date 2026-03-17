@@ -4,6 +4,7 @@ import path from 'node:path';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
+import { spawn } from 'node:child_process';
 import { Readable } from 'node:stream';
 import started from 'electron-squirrel-startup';
 import ffmpeg from 'fluent-ffmpeg';
@@ -36,6 +37,16 @@ import {
 import { processingQueue } from './services/processing-queue';
 import { generateEmbedding } from './services/embedding-service';
 import { parsePromptToJson } from './services/gemini-service';
+import { startBridge, updateBridgeState, stopBridge } from './services/opencode-bridge';
+import {
+  runAgent,
+  fetchSessionHistory,
+  cancelAgent,
+  newSession,
+  respondToPermission,
+  stopOpenCodeServer,
+} from './services/opencode-agent';
+import { downloadFromPexels, downloadFromYoutube } from './services/download-service';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -638,6 +649,135 @@ function registerIpcHandlers() {
     }
   });
 
+  // OpenCode agent IPC handlers (SDK-based)
+  ipcMain.handle(
+    'agent:send',
+    async (
+      event,
+      params: {
+        prompt: string;
+        sessionId: string;
+        spec: unknown;
+        currentTime: number;
+        workspaceFolder: string | null;
+      }
+    ) => {
+      const send = (channel: string, data: unknown) => {
+        event.sender.send(channel, data);
+      };
+      try {
+        await runAgent({
+          send,
+          prompt: params.prompt,
+          sessionId: params.sessionId,
+          workspaceFolder: params.workspaceFolder,
+        });
+      } catch (err) {
+        if ((err as Error).name !== 'AbortError') {
+          send('agent:stream:error', {
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      }
+    }
+  );
+
+  ipcMain.handle('agent:fetch_history', async (_event, workspaceFolder: string | null) => {
+    try {
+      return await fetchSessionHistory(workspaceFolder);
+    } catch (err) {
+      console.error('[Agent] fetchSessionHistory failed:', err);
+      throw err;
+    }
+  });
+
+  ipcMain.handle('agent:cancel', async () => {
+    await cancelAgent();
+  });
+
+  ipcMain.handle('agent:new_session', (_event, sessionId: string) => {
+    newSession(sessionId);
+  });
+
+  ipcMain.handle(
+    'agent:permission_response',
+    async (
+      _event,
+      params: { sessionId: string; permissionId: string; response: 'once' | 'always' | 'reject' }
+    ) => {
+      await respondToPermission(params.sessionId, params.permissionId, params.response);
+    }
+  );
+
+  // Editor spec sync for OpenCode bridge
+  ipcMain.handle(
+    'editor:spec:sync',
+    (
+      _event,
+      payload: {
+        spec: { clips: unknown[]; captions: unknown[]; overlays: unknown[] };
+        currentTime: number;
+        workspaceFolder: string | null;
+      }
+    ) => {
+      updateBridgeState({
+        spec: payload.spec as import('./editor/types').EditSpec,
+        currentTime: payload.currentTime,
+        workspaceFolder: payload.workspaceFolder,
+      });
+    }
+  );
+
+  ipcMain.handle(
+    'download:pexels',
+    async (_event, { query, destFolder }: { query: string; destFolder: string }) => {
+      try {
+        return { path: await downloadFromPexels(query, destFolder) };
+      } catch (err) {
+        console.error('[Download] Pexels error:', err);
+        throw err;
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'download:youtube',
+    async (_event, { url, destFolder }: { url: string; destFolder: string }) => {
+      try {
+        return { path: await downloadFromYoutube(url, destFolder) };
+      } catch (err) {
+        console.error('[Download] YouTube error:', err);
+        throw err;
+      }
+    }
+  );
+
+  ipcMain.handle('video:getDuration', async (_event, videoPath: string) => {
+    return new Promise<number | null>((resolve) => {
+      const proc = spawn('ffprobe', [
+        '-v', 'error',
+        '-show_entries', 'format=duration',
+        '-of', 'default=noprint_wrappers=1:nokey=1',
+        videoPath,
+      ]);
+      let stdout = '';
+      proc.stdout?.on('data', (d) => { stdout += d.toString(); });
+      proc.on('close', (code) => {
+        if (code !== 0) {
+          console.warn('[Video] getDuration failed:', videoPath, 'code', code);
+          resolve(null);
+          return;
+        }
+        const duration = parseFloat(stdout.trim());
+        resolve(isNaN(duration) ? null : duration);
+      });
+      proc.on('error', (err) => {
+        console.warn('[Video] getDuration error:', videoPath, err);
+        resolve(null);
+      });
+    });
+  });
+
   ipcMain.handle('editor:selectOutputPath', async () => {
     try {
       const result = await dialog.showSaveDialog({
@@ -651,6 +791,26 @@ function registerIpcHandlers() {
       return null;
     } catch (error) {
       console.error('Error in editor:selectOutputPath:', error);
+      return null;
+    }
+  });
+
+  ipcMain.handle('editor:selectAudioFile', async () => {
+    try {
+      const result = await dialog.showOpenDialog({
+        title: 'Add Audio File',
+        properties: ['openFile'],
+        filters: [
+          { name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] },
+          { name: 'All Files', extensions: ['*'] },
+        ],
+      });
+      if (!result.canceled && result.filePaths.length > 0) {
+        return result.filePaths[0];
+      }
+      return null;
+    } catch (error) {
+      console.error('Error in editor:selectAudioFile:', error);
       return null;
     }
   });
@@ -1228,6 +1388,9 @@ const createWindow = async () => {
 
     // Setup processing event listeners
     setupProcessingEvents(mainWindow);
+
+    // Start OpenCode HTTP bridge for tools
+    startBridge(mainWindow);
   } catch (error) {
     console.error('Error creating window:', error);
   }
@@ -1298,8 +1461,10 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Close database when app quits
+// Close database and OpenCode when app quits
 app.on('before-quit', () => {
+  stopOpenCodeServer();
+  stopBridge();
   closeDatabase();
 });
 

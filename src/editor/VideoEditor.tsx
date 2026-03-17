@@ -1,13 +1,14 @@
-import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { PlayerRef } from '@remotion/player';
 import { ClipBin, type VideoAsset } from './ClipBin';
-import { PromptChat } from './PromptChat';
+import { AgentChat } from './AgentChat';
 import { PlayerPanel } from './PlayerPanel';
 import { Timeline } from './Timeline';
 import { StoryboardView } from './StoryboardView';
 import { SpecPanel } from './SpecPanel';
 import { RenderPanel } from './RenderPanel';
 import { ExportPreview } from './ExportPreview';
+import { PerformanceOverlay, shouldShowPerformanceOverlay } from './PerformanceOverlay';
 import {
   IconUndo,
   IconRedo,
@@ -27,16 +28,33 @@ import {
   IconExport,
   IconClose,
 } from './EditorIcons';
-import type { EditSpec, RenderProgress } from './types';
+import { CaptionOverlayInspector } from './CaptionOverlayInspector';
+import {
+  normalizeSpec,
+  createDefaultTracks,
+  getVideoTracks,
+  getAudioTracks,
+  getClipsForTrack,
+  getAudioClipsForTrack,
+} from './spec-utils';
+import type { EditSpec, RenderProgress, Caption, Overlay, Clip } from './types';
 
 const FPS = 30;
 const DEFAULT_CLIP_DURATION = 10;
 
-async function getVideoDuration(path: string): Promise<number> {
+async function getVideoDuration(videoPath: string): Promise<number> {
+  if (typeof window !== 'undefined' && window.electronAPI?.getVideoDuration) {
+    try {
+      const duration = await window.electronAPI.getVideoDuration(videoPath);
+      if (duration != null && duration > 0) return duration;
+    } catch {
+      /* fall through to video element */
+    }
+  }
   const url =
     typeof window !== 'undefined' && window.electronAPI?.getFileUrl
-      ? window.electronAPI.getFileUrl(path)
-      : path;
+      ? window.electronAPI.getFileUrl(videoPath)
+      : videoPath;
   return new Promise((resolve) => {
     const video = document.createElement('video');
     video.preload = 'metadata';
@@ -68,34 +86,28 @@ function trimSpecToRange(
   const rangeDuration = outPoint - inPoint;
   if (rangeDuration <= 0) return spec;
 
-  let timelinePos = 0;
   const newClips: EditSpec['clips'] = [];
 
   for (const clip of spec.clips) {
     const clipDuration = clip.end - clip.start;
-    const clipEnd = timelinePos + clipDuration;
+    const clipTimelineEnd = clip.timelineStart + clipDuration;
 
-    if (clipEnd <= inPoint) {
-      timelinePos = clipEnd;
-      continue;
-    }
-    if (timelinePos >= outPoint) break;
+    if (clipTimelineEnd <= inPoint || clip.timelineStart >= outPoint) continue;
 
-    const overlapStart = Math.max(0, inPoint - timelinePos);
-    const overlapEnd = Math.min(clipDuration, outPoint - timelinePos);
+    const overlapStart = Math.max(0, inPoint - clip.timelineStart);
+    const overlapEnd = Math.min(clipDuration, outPoint - clip.timelineStart);
     const overlapDuration = overlapEnd - overlapStart;
-    if (overlapDuration <= 0) {
-      timelinePos = clipEnd;
-      continue;
-    }
+    if (overlapDuration <= 0) continue;
+
+    const newTimelineStart = Math.max(0, clip.timelineStart - inPoint);
 
     newClips.push({
-      id: clip.id,
-      videoPath: clip.videoPath,
+      ...clip,
+      id: generateId(),
       start: clip.start + overlapStart,
       end: clip.start + overlapEnd,
+      timelineStart: newTimelineStart,
     });
-    timelinePos = clipEnd;
   }
 
   const newCaptions = spec.captions
@@ -116,7 +128,23 @@ function trimSpecToRange(
       end: Math.min(rangeDuration, o.end - inPoint),
     }));
 
-  return { clips: newClips, captions: newCaptions, overlays: newOverlays };
+  const newAudioClips = (spec.audioClips ?? [])
+    .filter((a) => a.end > inPoint && a.start < outPoint)
+    .map((a) => ({
+      ...a,
+      id: generateId(),
+      start: Math.max(0, a.start - inPoint),
+      end: Math.min(rangeDuration, a.end - inPoint),
+    }));
+
+  return {
+    ...spec,
+    tracks: spec.tracks ?? createDefaultTracks(),
+    clips: newClips,
+    captions: newCaptions,
+    overlays: newOverlays,
+    audioClips: newAudioClips,
+  };
 }
 
 function formatTimeDisplay(seconds: number): string {
@@ -130,24 +158,30 @@ function formatTimeDisplay(seconds: number): string {
 interface VideoEditorProps {
   videoAssets: VideoAsset[];
   assetTags?: Record<string, { tags?: string[]; caption?: string | null; status?: string | null }>;
+  workspaceFolder?: string | null;
 }
 
 const initialSpec: EditSpec = {
+  tracks: createDefaultTracks(),
   clips: [],
   captions: [],
   overlays: [],
+  defaultTransition: { type: 'crossfade', durationSeconds: 0.5 },
 };
 
 const MAX_HISTORY = 50;
 
-export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags = {} }) => {
+export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVideoAssets, assetTags = {}, workspaceFolder = null }) => {
+  const [videoAssets, setVideoAssets] = useState<VideoAsset[]>(initialVideoAssets);
+  const [isLoadingAssets, setIsLoadingAssets] = useState(false);
   const [spec, setSpecState] = useState<EditSpec>(initialSpec);
   const historyRef = useRef<EditSpec[]>([initialSpec]);
   const historyIndexRef = useRef(0);
 
   const commitSpec = useCallback((updater: EditSpec | ((prev: EditSpec) => EditSpec)) => {
     setSpecState((prev) => {
-      const next = typeof updater === 'function' ? updater(prev) : updater;
+      const raw = typeof updater === 'function' ? updater(prev) : updater;
+      const next = normalizeSpec(raw);
       const hist = historyRef.current;
       const idx = historyIndexRef.current;
       const newHist = [...hist.slice(0, idx + 1), next].slice(-MAX_HISTORY);
@@ -191,6 +225,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
   });
   const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
   const [selectedClipIds, setSelectedClipIds] = useState<Set<string>>(new Set());
+  const [selectedCaptionId, setSelectedCaptionId] = useState<string | null>(null);
+  const [selectedOverlayId, setSelectedOverlayId] = useState<string | null>(null);
+  const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [currentTimeState, setCurrentTimeState] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [timelineZoom, setTimelineZoom] = useState(1);
@@ -205,7 +242,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
 
   const hasPlayer = spec.clips.length > 0 && !selectedClipId;
-  const [playbackTick, setPlaybackTick] = useState(0);
+  const renderCountRef = useRef(0);
+  const showPerfOverlay = shouldShowPerformanceOverlay();
 
   const playerFrame = useSyncExternalStore(
     useCallback(
@@ -227,17 +265,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
   );
 
   React.useEffect(() => {
-    if (!hasPlayer || !isPlaying) return;
-    let rafId: number;
-    const tick = () => {
-      setPlaybackTick((t) => t + 1);
-      rafId = requestAnimationFrame(tick);
-    };
-    rafId = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(rafId);
-  }, [hasPlayer, isPlaying]);
-
-  React.useEffect(() => {
     const hasRange = inPoint != null && outPoint != null && inPoint < outPoint;
     if (!hasPlayer || !isPlaying || !hasRange) return;
     const t = playerFrame / FPS;
@@ -252,6 +279,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
     spec.clips.length > 0 && !selectedClipId
       ? playerFrame / FPS
       : currentTimeState;
+
   const setCurrentTime = useCallback((t: number | ((prev: number) => number)) => {
     setCurrentTimeState(t);
   }, []);
@@ -279,6 +307,10 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
   const handleClearSelection = useCallback(() => {
     setSelectedClipId(null);
     setSelectedClipIds(new Set());
+    setSelectedCaptionId(null);
+    setSelectedOverlayId(null);
+    setInPoint(null);
+    setOutPoint(null);
     playerRef.current?.seekTo(Math.round(currentTime * FPS));
   }, [currentTime]);
 
@@ -293,6 +325,18 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
     setOutPoint(t);
     if (inPoint != null && t <= inPoint) setInPoint(null);
   }, [currentTime, inPoint]);
+
+  const handleSetInPointAt = useCallback((time: number) => {
+    const t = Math.max(0, Math.min(time, totalDurationRef.current));
+    setInPoint(t);
+    setOutPoint((prev) => (prev != null && t >= prev ? null : prev));
+  }, []);
+
+  const handleSetOutPointAt = useCallback((time: number) => {
+    const t = Math.max(0, Math.min(time, totalDurationRef.current));
+    setOutPoint(t);
+    setInPoint((prev) => (prev != null && t <= prev ? null : prev));
+  }, []);
 
   const handleClearInOut = useCallback(() => {
     setInPoint(null);
@@ -319,12 +363,18 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
     if (ids.size === 0) return;
     const toRemove = spec.clips.filter((c) => ids.has(c.id));
     if (toRemove.length === 0) return;
-    const firstIdx = Math.min(...toRemove.map((c) => spec.clips.findIndex((x) => x.id === c.id)));
-    const removalStart = spec.clips.slice(0, firstIdx).reduce((a, c) => a + (c.end - c.start), 0);
-    const totalRemovedDuration = toRemove.reduce((a, c) => a + (c.end - c.start), 0);
-    const removalEnd = removalStart + totalRemovedDuration;
+    const removalStart = Math.min(...toRemove.map((c) => c.timelineStart));
+    const removalEnd = Math.max(...toRemove.map((c) => c.timelineStart + (c.end - c.start)));
+    const totalRemovedDuration = removalEnd - removalStart;
     setSpec((prev) => {
-      const newClips = prev.clips.filter((c) => !ids.has(c.id));
+      const newClips = prev.clips
+        .filter((c) => !ids.has(c.id))
+        .map((c) => {
+          if (c.timelineStart >= removalEnd) {
+            return { ...c, timelineStart: c.timelineStart - totalRemovedDuration };
+          }
+          return c;
+        });
       const newCaptions = prev.captions
         .filter((cap) => !(cap.start >= removalStart && cap.end <= removalEnd))
         .map((cap) => {
@@ -353,17 +403,38 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
           }
           return o;
         });
-      return { ...prev, clips: newClips, captions: newCaptions, overlays: newOverlays };
+      const newAudioClips = (prev.audioClips ?? [])
+        .filter((a) => !(a.start >= removalStart && a.end <= removalEnd))
+        .map((a) => {
+          if (a.start >= removalEnd) {
+            return { ...a, start: a.start - totalRemovedDuration, end: a.end - totalRemovedDuration };
+          }
+          if (a.start < removalStart && a.end > removalEnd) {
+            return { ...a, end: a.end - totalRemovedDuration };
+          }
+          if (a.start < removalEnd && a.end > removalEnd) {
+            return { ...a, start: a.start, end: a.end - totalRemovedDuration };
+          }
+          return a;
+        });
+      return { ...prev, clips: newClips, captions: newCaptions, overlays: newOverlays, audioClips: newAudioClips };
     });
     setSelectedClipId(null);
     setSelectedClipIds(new Set());
   }, [selectedClipIds, selectedClipId, spec.clips]);
 
-  const totalDuration = useMemo(
-    () =>
-      spec.clips.reduce((acc, clip) => acc + (clip.end - clip.start), 0),
-    [spec.clips]
-  );
+  const totalDuration = useMemo(() => {
+    let maxEnd = 0;
+    for (const clip of spec.clips) {
+      const clipEnd = clip.timelineStart + (clip.end - clip.start);
+      maxEnd = Math.max(maxEnd, clipEnd);
+    }
+    const audioClips = spec.audioClips ?? [];
+    for (const a of audioClips) {
+      maxEnd = Math.max(maxEnd, a.end);
+    }
+    return Math.max(maxEnd, 0.001);
+  }, [spec.clips, spec.audioClips]);
 
   const totalDurationRef = useRef(totalDuration);
   totalDurationRef.current = totalDuration;
@@ -441,15 +512,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
   }, []);
 
   const getClipUnderPlayhead = useCallback(() => {
-    let acc = 0;
     for (let i = 0; i < spec.clips.length; i++) {
       const clip = spec.clips[i];
       const dur = clip.end - clip.start;
-      const timelineEnd = acc + dur;
-      if (currentTime > acc && currentTime < timelineEnd) {
-        return { clip, clipIdx: i, timelineStart: acc };
+      const timelineEnd = clip.timelineStart + dur;
+      if (currentTime >= clip.timelineStart && currentTime < timelineEnd) {
+        return { clip, clipIdx: i, timelineStart: clip.timelineStart };
       }
-      acc = timelineEnd;
     }
     return null;
   }, [spec.clips, currentTime]);
@@ -457,26 +526,29 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
   const handleSplitClip = useCallback((clipId?: string) => {
     const id = clipId ?? selectedClipId;
     if (!id) return;
+    pendingSeekRef.current = currentTime;
     const clip = spec.clips.find((c) => c.id === id);
     if (!clip) return;
     const clipIdx = spec.clips.findIndex((c) => c.id === id);
-    const timelineStart = spec.clips
-      .slice(0, clipIdx)
-      .reduce((acc, c) => acc + (c.end - c.start), 0);
+    const timelineStart = clip.timelineStart;
     const timelineEnd = timelineStart + (clip.end - clip.start);
     if (currentTime <= timelineStart || currentTime >= timelineEnd) return;
+    pendingSeekRef.current = currentTime;
+    setSelectedClipId(null);
+    setSelectedClipIds(new Set());
     const splitPoint = clip.start + (currentTime - timelineStart);
-    const first: typeof clip = {
+    const first: Clip = {
+      ...clip,
       id: generateId(),
-      videoPath: clip.videoPath,
       start: clip.start,
       end: splitPoint,
     };
-    const second: typeof clip = {
+    const second: Clip = {
+      ...clip,
       id: generateId(),
-      videoPath: clip.videoPath,
       start: splitPoint,
       end: clip.end,
+      timelineStart: currentTime,
     };
     setSpec((prev) => ({
       ...prev,
@@ -487,21 +559,18 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
         ...prev.clips.slice(clipIdx + 1),
       ],
     }));
-    setSelectedClipId(second.id);
   }, [spec.clips, selectedClipId, currentTime]);
 
   const handleSplitAtPlayhead = useCallback((allTracks = false) => {
     if (allTracks) {
-      const clipSplits: { clip: typeof spec.clips[0]; clipIdx: number; timelineStart: number }[] = [];
-      let acc = 0;
+      const clipSplits: { clip: Clip; clipIdx: number; timelineStart: number }[] = [];
       for (let i = 0; i < spec.clips.length; i++) {
         const clip = spec.clips[i];
         const dur = clip.end - clip.start;
-        const timelineEnd = acc + dur;
-        if (currentTime > acc && currentTime < timelineEnd) {
-          clipSplits.push({ clip, clipIdx: i, timelineStart: acc });
+        const timelineEnd = clip.timelineStart + dur;
+        if (currentTime > clip.timelineStart && currentTime < timelineEnd) {
+          clipSplits.push({ clip, clipIdx: i, timelineStart: clip.timelineStart });
         }
-        acc = timelineEnd;
       }
       const captionSplits = spec.captions
         .map((cap, i) => ({ cap, i }))
@@ -510,6 +579,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
         .map((o, i) => ({ o, i }))
         .filter(({ o }) => currentTime > o.start && currentTime < o.end);
       if (clipSplits.length === 0 && captionSplits.length === 0 && overlaySplits.length === 0) return;
+      pendingSeekRef.current = currentTime;
+      setSelectedClipId(null);
+      setSelectedClipIds(new Set());
       clipSplits.sort((a, b) => b.clipIdx - a.clipIdx);
       captionSplits.sort((a, b) => b.i - a.i);
       overlaySplits.sort((a, b) => b.i - a.i);
@@ -517,8 +589,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
         const next = { ...prev, clips: [...prev.clips], captions: [...prev.captions], overlays: [...prev.overlays] };
         for (const { clip, clipIdx, timelineStart } of clipSplits) {
           const splitPoint = clip.start + (currentTime - timelineStart);
-          const first = { id: generateId(), videoPath: clip.videoPath, start: clip.start, end: splitPoint };
-          const second = { id: generateId(), videoPath: clip.videoPath, start: splitPoint, end: clip.end };
+          const first: Clip = { ...clip, id: generateId(), start: clip.start, end: splitPoint };
+          const second: Clip = { ...clip, id: generateId(), start: splitPoint, end: clip.end, timelineStart: currentTime };
           next.clips.splice(clipIdx, 1, first, second);
         }
         for (const { cap, i } of captionSplits) {
@@ -536,10 +608,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
     } else {
       const found = getClipUnderPlayhead();
       if (!found) return;
+      pendingSeekRef.current = currentTime;
+      setSelectedClipId(null);
+      setSelectedClipIds(new Set());
       const { clip, clipIdx, timelineStart } = found;
       const splitPoint = clip.start + (currentTime - timelineStart);
-      const first = { id: generateId(), videoPath: clip.videoPath, start: clip.start, end: splitPoint };
-      const second = { id: generateId(), videoPath: clip.videoPath, start: splitPoint, end: clip.end };
+      const first: Clip = { ...clip, id: generateId(), start: clip.start, end: splitPoint };
+      const second: Clip = { ...clip, id: generateId(), start: splitPoint, end: clip.end, timelineStart: currentTime };
       setSpec((prev) => ({
         ...prev,
         clips: [
@@ -549,9 +624,164 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
           ...prev.clips.slice(clipIdx + 1),
         ],
       }));
-      setSelectedClipId(second.id);
     }
   }, [spec.clips, currentTime, getClipUnderPlayhead]);
+
+  const handleSplitAtTime = useCallback(
+    (time: number) => {
+      for (let i = 0; i < spec.clips.length; i++) {
+        const clip = spec.clips[i];
+        const dur = clip.end - clip.start;
+        const timelineEnd = clip.timelineStart + dur;
+        if (time > clip.timelineStart && time < timelineEnd) {
+          const splitPoint = clip.start + (time - clip.timelineStart);
+          const first: Clip = { ...clip, id: generateId(), start: clip.start, end: splitPoint };
+          const second: Clip = { ...clip, id: generateId(), start: splitPoint, end: clip.end, timelineStart: time };
+          setSpec((prev) => ({
+            ...prev,
+            clips: [
+              ...prev.clips.slice(0, i),
+              first,
+              second,
+              ...prev.clips.slice(i + 1),
+            ],
+          }));
+          setSelectedClipId(second.id);
+          return;
+        }
+      }
+    },
+    [spec.clips]
+  );
+
+  const handleAddCaption = useCallback((text: string, start: number, end: number) => {
+    setSpec((prev) => ({
+      ...prev,
+      captions: [...prev.captions, { id: generateId(), text, start, end }],
+    }));
+  }, []);
+
+  const handleAddOverlay = useCallback(
+    (type: 'title' | 'lower-third', text: string, start: number, end: number) => {
+      setSpec((prev) => ({
+        ...prev,
+        overlays: [...prev.overlays, { id: generateId(), type, text, start, end }],
+      }));
+    },
+    []
+  );
+
+  const handleSelectCaption = useCallback((captionId: string | null) => {
+    setSelectedCaptionId(captionId);
+    setSelectedOverlayId(null);
+  }, []);
+
+  const handleSelectOverlay = useCallback((overlayId: string | null) => {
+    setSelectedOverlayId(overlayId);
+    setSelectedCaptionId(null);
+  }, []);
+
+  const handleCaptionOverlayChange = useCallback(
+    (updates: Partial<Caption> | Partial<Overlay>) => {
+      if (selectedCaptionId) {
+        setSpec((prev) => ({
+          ...prev,
+          captions: prev.captions.map((c) =>
+            c.id === selectedCaptionId ? { ...c, ...updates } : c
+          ),
+        }));
+      } else if (selectedOverlayId) {
+        setSpec((prev) => ({
+          ...prev,
+          overlays: prev.overlays.map((o) =>
+            o.id === selectedOverlayId ? { ...o, ...updates } : o
+          ),
+        }));
+      }
+    },
+    [selectedCaptionId, selectedOverlayId]
+  );
+
+  const handleAddVideoTrack = useCallback(() => {
+    const tracks = spec.tracks?.length ? spec.tracks : createDefaultTracks();
+    const videoTracks = getVideoTracks({ ...spec, tracks });
+    const maxOrder = Math.max(-1, ...videoTracks.map((t) => t.order));
+    const newTrack = {
+      id: `track_video_${Date.now()}`,
+      type: 'video' as const,
+      name: `Video ${videoTracks.length + 1}`,
+      order: maxOrder + 1,
+    };
+    setSpec((prev) => ({
+      ...prev,
+      tracks: [...(prev.tracks ?? createDefaultTracks()), newTrack],
+    }));
+    setSelectedTrackId(newTrack.id);
+  }, [spec]);
+
+  const handleAddAudioTrack = useCallback(() => {
+    const tracks = spec.tracks?.length ? spec.tracks : createDefaultTracks();
+    const audioTracks = getAudioTracks({ ...spec, tracks });
+    const maxOrder = Math.max(-1, ...audioTracks.map((t) => t.order));
+    const newTrack = {
+      id: `track_audio_${Date.now()}`,
+      type: 'audio' as const,
+      name: `Audio ${audioTracks.length + 1}`,
+      order: maxOrder + 1,
+    };
+    setSpec((prev) => ({
+      ...prev,
+      tracks: [...(prev.tracks ?? createDefaultTracks()), newTrack],
+    }));
+    setSelectedTrackId(newTrack.id);
+  }, [spec]);
+
+  const handleAddAudioClip = useCallback(
+    async (targetTrackId?: string) => {
+      const path = await window.electronAPI?.editor?.selectAudioFile?.();
+      if (!path) return;
+      let duration = 10;
+      try {
+        if (window.electronAPI?.getVideoDuration) {
+          const d = await window.electronAPI.getVideoDuration(path);
+          if (d != null && d > 0) duration = d;
+        }
+      } catch {
+        /* use default */
+      }
+      const audioTracks = getAudioTracks(spec);
+      const trackId =
+        targetTrackId ?? selectedTrackId ?? audioTracks[0]?.id ?? 'track_audio_0';
+      const start = currentTimeRef.current;
+      const end = start + duration;
+      setSpec((prev) => ({
+        ...prev,
+        audioClips: [
+          ...(prev.audioClips ?? []),
+          {
+            id: generateId(),
+            trackId,
+            audioPath: path,
+            start,
+            end,
+            volume: 1,
+          },
+        ],
+      }));
+    },
+    [spec, selectedTrackId]
+  );
+
+  const handleDeleteClip = useCallback((clipId: string) => {
+    setSpec((prev) => ({
+      ...prev,
+      clips: prev.clips.filter((c) => c.id !== clipId),
+    }));
+    if (selectedClipId === clipId) {
+      setSelectedClipId(null);
+      setSelectedClipIds(new Set());
+    }
+  }, [selectedClipId]);
 
   const canSplitAtPlayhead = useMemo(() => {
     let acc = 0;
@@ -569,10 +799,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
     (clipId: string) => {
       const clip = spec.clips.find((c) => c.id === clipId);
       if (!clip) return false;
-      const clipIdx = spec.clips.findIndex((c) => c.id === clipId);
-      const timelineStart = spec.clips
-        .slice(0, clipIdx)
-        .reduce((acc, c) => acc + (c.end - c.start), 0);
+      const timelineStart = clip.timelineStart;
       const timelineEnd = timelineStart + (clip.end - clip.start);
       return currentTime > timelineStart && currentTime < timelineEnd;
     },
@@ -585,11 +812,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
     const clip = spec.clips.find((c) => c.id === id);
     if (!clip) return;
     const clipIdx = spec.clips.findIndex((c) => c.id === id);
-    const duplicate: typeof clip = {
+    const clipDuration = clip.end - clip.start;
+    const duplicate: Clip = {
+      ...clip,
       id: generateId(),
-      videoPath: clip.videoPath,
-      start: clip.start,
-      end: clip.end,
+      timelineStart: clip.timelineStart + clipDuration,
     };
     setSpec((prev) => ({
       ...prev,
@@ -668,21 +895,159 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
     setTimelineZoom(Math.max(0.25, Math.min(2, targetZoom)));
   }, [totalDuration]);
 
-  const handleAddClip = useCallback(async (path: string) => {
-    const duration = await getVideoDuration(path);
-    setSpec((prev) => ({
-      ...prev,
-      clips: [
-        ...prev.clips,
-        {
-          id: generateId(),
-          videoPath: path,
-          start: 0,
-          end: duration,
-        },
-      ],
-    }));
-  }, []);
+  const handleLoadFromWorkspace = useCallback(async () => {
+    if (!workspaceFolder || !window.electronAPI?.readDirectoryRecursive) return;
+    setIsLoadingAssets(true);
+    try {
+      const allFiles = await window.electronAPI.readDirectoryRecursive(workspaceFolder);
+      const videos = allFiles
+        .filter((f) => !f.isDirectory && window.electronAPI.isVideo(f.name))
+        .map((f) => ({ path: f.path, name: f.name, size: f.size }));
+      setVideoAssets(videos);
+    } catch (err) {
+      console.warn('[VideoEditor] Failed to load workspace assets:', err);
+    } finally {
+      setIsLoadingAssets(false);
+    }
+  }, [workspaceFolder]);
+
+  const handleAddClip = useCallback(
+    async (path: string, start?: number, end?: number, trackId?: string) => {
+      if (!path || typeof path !== 'string') return;
+      setVideoAssets((prev) => {
+        if (prev.some((v) => v.path === path)) return prev;
+        const name = path.split(/[/\\]/).pop() ?? path;
+        return [...prev, { path, name, size: undefined }];
+      });
+      const videoTracks = getVideoTracks(spec);
+      const targetTrackId =
+        trackId ?? selectedTrackId ?? videoTracks[0]?.id ?? 'track_video_0';
+      const trackClips = getClipsForTrack(spec, targetTrackId);
+      const timelineStart =
+        trackClips.length > 0
+          ? Math.max(
+              ...trackClips.map((c) => c.timelineStart + (c.end - c.start))
+            )
+          : 0;
+      const clipId = generateId();
+      setSpec((prev) => ({
+        ...prev,
+        clips: [
+          ...prev.clips,
+          {
+            id: clipId,
+            trackId: targetTrackId,
+            videoPath: path,
+            start: start ?? 0,
+            end: end ?? DEFAULT_CLIP_DURATION,
+            timelineStart,
+          },
+        ],
+      }));
+    try {
+      const duration = await getVideoDuration(path);
+      const clipStart = start ?? 0;
+      const clipEnd = end ?? duration;
+      setSpec((prev) => {
+        const idx = prev.clips.findIndex((c) => c.id === clipId);
+        if (idx < 0) return prev;
+        const updated = [...prev.clips];
+        updated[idx] = {
+          ...updated[idx],
+          start: clipStart,
+          end: Math.min(clipEnd, duration),
+        };
+        return { ...prev, clips: updated };
+      });
+    } catch (err) {
+      console.warn('[VideoEditor] getVideoDuration failed, clip added with default duration:', err);
+    }
+  }, [spec, selectedTrackId]);
+
+  // Sync spec to OpenCode bridge for tool access (retry on "No handler" race at startup)
+  useEffect(() => {
+    const sync = (retries = 3) => {
+      const api = window.electronAPI?.editor?.syncSpec;
+      if (!api) return;
+      api({ spec, currentTime, workspaceFolder }).catch((err: unknown) => {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (retries > 0 && msg.includes('No handler registered')) {
+          setTimeout(() => sync(retries - 1), 200);
+        } else {
+          console.warn('[VideoEditor] syncSpec failed:', msg);
+        }
+      });
+    };
+    sync();
+  }, [spec, currentTime, workspaceFolder]);
+
+  // Apply edits from OpenCode tools (agent:apply_edit)
+  useEffect(() => {
+    const unsub = window.electronAPI?.agent?.onApplyEdit?.((data: { type: string; params: unknown }) => {
+      const { type, params } = data;
+      const p = params as Record<string, unknown>;
+      switch (type) {
+        case 'add_clip':
+          handleAddClip(p.path as string, p.start as number | undefined, p.end as number | undefined);
+          break;
+        case 'split_at_time':
+          handleSplitAtTime(p.time as number);
+          break;
+        case 'add_caption':
+          handleAddCaption(p.text as string, p.start as number, p.end as number);
+          break;
+        case 'add_overlay':
+          handleAddOverlay(
+            p.type as 'title' | 'lower-third',
+            p.text as string,
+            p.start as number,
+            p.end as number
+          );
+          break;
+        case 'add_audio_clip':
+          if (typeof p.path === 'string') {
+            const start = (p.start as number) ?? currentTimeRef.current;
+            const end = (p.end as number) ?? start + 10;
+            setSpec((prev) => ({
+              ...prev,
+              audioClips: [
+                ...(prev.audioClips ?? []),
+                {
+                  id: generateId(),
+                  audioPath: p.path as string,
+                  start,
+                  end,
+                  volume: 1,
+                },
+              ],
+            }));
+          }
+          break;
+        case 'delete_clip':
+          handleDeleteClip(p.clipId as string);
+          break;
+        case 'seek_to':
+          handleSeek(p.time as number);
+          break;
+        case 'set_in_point':
+          handleSetInPointAt(p.time as number);
+          break;
+        case 'set_out_point':
+          handleSetOutPointAt(p.time as number);
+          break;
+      }
+    });
+    return () => unsub?.();
+  }, [
+    handleAddClip,
+    handleSplitAtTime,
+    handleAddCaption,
+    handleAddOverlay,
+    handleDeleteClip,
+    handleSeek,
+    handleSetInPointAt,
+    handleSetOutPointAt,
+  ]);
 
   const handleExportClick = useCallback(() => {
     if (spec.clips.length === 0) return;
@@ -807,6 +1172,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
         handleSplitAtPlayhead(e.shiftKey);
         return;
       }
+      if ((e.key === 'c' || e.key === 'C') && !(e.metaKey || e.ctrlKey)) {
+        e.preventDefault();
+        handleSplitAtPlayhead(e.shiftKey);
+        return;
+      }
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
         handleSplitAtPlayhead(false);
@@ -906,6 +1276,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
     isPlaying,
   ]);
 
+  renderCountRef.current += 1;
+
   return (
     <div className="editor-layout">
       <div className="editor-top-bar">
@@ -951,7 +1323,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
                 videos={videoAssets}
                 clipsInTimeline={clipsInTimeline}
                 onAddClip={handleAddClip}
+                onAddAudio={handleAddAudioClip}
                 assetTags={assetTags}
+                workspaceFolder={workspaceFolder}
+                onLoadFromWorkspace={handleLoadFromWorkspace}
+                isLoadingAssets={isLoadingAssets}
               />
             </div>
             <div className="editor-center-panel">
@@ -963,7 +1339,27 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
               />
             </div>
             <div className="editor-right-panel">
-              <PromptChat onAddClip={handleAddClip} />
+              <LayersPanel spec={spec} onChange={setSpec} />
+              {(selectedCaptionId || selectedOverlayId) && (() => {
+                const item = selectedCaptionId
+                  ? spec.captions.find((c) => c.id === selectedCaptionId)
+                  : spec.overlays.find((o) => o.id === selectedOverlayId);
+                if (!item) return null;
+                return (
+                  <div className="editor-inspector-panel">
+                    <CaptionOverlayInspector
+                      item={item}
+                      type={selectedCaptionId ? 'caption' : 'overlay'}
+                      onChange={handleCaptionOverlayChange}
+                    />
+                  </div>
+                );
+              })()}
+              <AgentChat
+                workspaceFolder={workspaceFolder}
+                spec={spec}
+                currentTime={currentTime}
+              />
             </div>
           </div>
           <div className="editor-bottom-area">
@@ -1058,7 +1454,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
                   className="editor-transport-btn"
                   onClick={() => handleSplitAtPlayhead(false)}
                   disabled={!canSplitAtPlayhead}
-                  title="Split clip at playhead (S)"
+                  title="Split clip at playhead (S or C)"
                 >
                   <IconScissors />
                 </button>
@@ -1116,6 +1512,10 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
               selectedClipId={selectedClipId}
               selectedClipIds={selectedClipIds.size > 0 ? selectedClipIds : undefined}
               onSelectClip={handleSelectClip}
+              selectedCaptionId={selectedCaptionId}
+              selectedOverlayId={selectedOverlayId}
+              onSelectCaption={handleSelectCaption}
+              onSelectOverlay={handleSelectOverlay}
               currentTime={currentTime}
               onSeek={handleSeek}
               onPlayheadDragStart={handlePlayheadDragStart}
@@ -1127,6 +1527,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
               scrollContainerRef={timelineScrollRef}
               inPoint={inPoint}
               outPoint={outPoint}
+              isPlaying={isPlaying}
             />
           </div>
         </>
@@ -1165,6 +1566,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets, assetTags
             </button>
           </div>
         </div>
+      )}
+      {showPerfOverlay && (
+        <PerformanceOverlay renderCountRef={renderCountRef} />
       )}
     </div>
   );

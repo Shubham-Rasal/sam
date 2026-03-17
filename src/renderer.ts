@@ -65,6 +65,7 @@ declare global {
         isDirectory: boolean;
       } | null>;
       getFileUrl: (filePath: string) => string;
+      getVideoDuration: (filePath: string) => Promise<number | null>;
       isImage: (fileName: string) => boolean;
       isVideo: (fileName: string) => boolean;
       isMedia: (fileName: string) => boolean;
@@ -101,10 +102,37 @@ declare global {
       };
       editor?: {
         parsePrompt: (prompt: string) => Promise<{ searchQuery: string; action: string }>;
+        syncSpec?: (payload: { spec: unknown; currentTime: number; workspaceFolder: string | null }) => Promise<void>;
         render: (spec: import('./editor/types').EditSpec, outputPath: string) => Promise<void>;
         cancelRender: () => void;
         onProgress: (callback: (data: import('./editor/types').RenderProgress) => void) => () => void;
         selectOutputPath: () => Promise<string | null>;
+        selectAudioFile: () => Promise<string | null>;
+      };
+      agent?: {
+        send: (params: {
+          prompt: string;
+          sessionId: string;
+          spec: unknown;
+          currentTime: number;
+          workspaceFolder: string | null;
+        }) => Promise<void>;
+        fetchHistory?: (workspaceFolder: string | null) => Promise<{ sessionId: string; messages: Array<{ role: 'user' | 'assistant' | 'tool'; text: string; toolName?: string }> }>;
+        cancel: () => Promise<void>;
+        newSession: (sessionId: string) => Promise<void>;
+        permissionResponse?: (params: {
+          sessionId: string;
+          permissionId: string;
+          response: 'once' | 'always' | 'reject';
+        }) => Promise<void>;
+        onStreamDelta?: (callback: (data: { kind?: 'text' | 'reasoning'; text?: string; delta?: string }) => void) => () => void;
+        onPart?: (callback: (data: { type: string; text?: string }) => void) => () => void;
+        onTodo?: (callback: (data: { items: Array<{ id?: string; content?: string; status?: string }> }) => void) => () => void;
+        onDone?: (callback: () => void) => () => void;
+        onError?: (callback: (data: { error: string }) => void) => () => void;
+        onTool?: (callback: (data: { tool: string; status: string; title: string; input: Record<string, unknown> }) => void) => () => void;
+        onPermissionPending?: (callback: (data: { permissionId: string; sessionId: string; title: string; type: string; metadata: Record<string, unknown> }) => void) => () => void;
+        onApplyEdit?: (callback: (data: { type: string; params: unknown }) => void) => () => void;
       };
       on?: (channel: string, callback: (...args: unknown[]) => void) => () => void;
     };
@@ -809,42 +837,61 @@ Assets:
   }
 
   private renderHomeScreen(): string {
+    const displayWorkspaces = this.workspaces.slice(0, 5);
     return `
-      <div class="home-screen">
-        <div class="home-content">
-          <div class="home-header">
-            <div class="home-logo">
-              <span class="logo-icon">◆</span>
-              <span class="logo-text">Assets Manager</span>
+      <div class="home-screen home-screen--cursor">
+        <div class="home-content home-content--cursor">
+          <div class="home-header--cursor">
+            <div class="home-logo--cursor">
+              <span class="logo-icon--cursor">${navIcons.brand}</span>
+              <span class="logo-text--cursor">SAM</span>
+            </div>
+            <div class="home-settings-link--cursor">
+              <span class="home-edition--cursor">Assets</span>
+              <a href="#" id="homeSettingsLink" class="home-settings-anchor--cursor">Settings</a>
             </div>
           </div>
           
-          <div class="home-actions">
-            <button id="openWorkspaceBtn" class="home-action-card">
-              <span class="action-icon">📂</span>
-              <span class="action-title">Open Workspace</span>
+          <div class="home-actions--cursor">
+            <button id="openWorkspaceBtn" class="home-action-card--cursor">
+              <span class="action-icon--cursor">${navIcons.folderOpen}</span>
+              <span class="action-title--cursor">Open project</span>
             </button>
-            
-            <button id="createWorkspaceBtn" class="home-action-card">
-              <span class="action-icon">+</span>
-              <span class="action-title">Create New Workspace</span>
+            <button id="createWorkspaceBtn" class="home-action-card--cursor">
+              <span class="action-icon--cursor">${navIcons.clone}</span>
+              <span class="action-title--cursor">New workspace</span>
+            </button>
+            <button id="importFolderBtn" class="home-action-card--cursor">
+              <span class="action-icon--cursor">${navIcons.ssh}</span>
+              <span class="action-title--cursor">Import folder</span>
             </button>
           </div>
           
-          ${this.workspaces.length > 0 ? `
-            <div class="home-section">
-              <div class="section-header">
-                <h2>Recent Workspaces</h2>
-                ${this.workspaces.length > 5 ? `<a href="#" class="view-all-link">View all (${this.workspaces.length})</a>` : ''}
-              </div>
-              
-              <div class="workspace-list">
-                ${this.workspaces.slice(0, 5).map(workspace => `
-                  <div class="workspace-item" data-workspace-id="${workspace.id}">
-                    <span class="workspace-name">${workspace.name}</span>
-                    <span class="workspace-path">${workspace.folder_path}</span>
+          ${displayWorkspaces.length > 0 ? `
+            <div class="home-section--cursor">
+              <div class="home-section-grid--cursor">
+                <div class="home-section-col--cursor">
+                  <h2 class="home-section-title--cursor">Recent projects</h2>
+                  <div class="home-workspace-list--cursor">
+                    ${displayWorkspaces.map(workspace => `
+                      <div class="home-workspace-item--cursor" data-workspace-id="${workspace.id}">
+                        <span class="home-workspace-name--cursor">${this.escapeHtml(workspace.name)}</span>
+                      </div>
+                    `).join('')}
                   </div>
-                `).join('')}
+                </div>
+                <div class="home-section-col--cursor home-section-col-right--cursor">
+                  <h2 class="home-section-title--cursor">
+                    ${this.workspaces.length > 0 ? `<a href="#" class="home-view-all--cursor">View all (${this.workspaces.length})</a>` : ''}
+                  </h2>
+                  <div class="home-workspace-paths--cursor">
+                    ${displayWorkspaces.map(workspace => `
+                      <div class="home-workspace-path-item--cursor" data-workspace-id="${workspace.id}">
+                        <span class="home-workspace-path--cursor">${this.escapeHtml(this.shortenPath(workspace.folder_path))}</span>
+                      </div>
+                    `).join('')}
+                  </div>
+                </div>
               </div>
             </div>
           ` : ''}
@@ -853,28 +900,31 @@ Assets:
     `;
   }
 
+  private shortenPath(path: string): string {
+    try {
+      const home = typeof process !== 'undefined' && process.env
+        ? (process.platform === 'win32' ? process.env.USERPROFILE : process.env.HOME) || ''
+        : '';
+      if (home && path.startsWith(home)) {
+        return '~' + path.slice(home.length);
+      }
+    } catch {
+      // process may not be available in renderer
+    }
+    return path;
+  }
+
   private renderVideoEditor(): string {
     return `<div id="video-editor-root" class="video-editor-container" style="height:100%"></div>`;
   }
 
   private videoEditorRoot: ReturnType<typeof createRoot> | null = null;
 
-  private async mountVideoEditor(): Promise<void> {
+  private mountVideoEditor(): void {
     const el = document.getElementById('video-editor-root');
     if (!el || !window.electronAPI?.isVideo) return;
     if (this.videoEditorRoot) {
       this.unmountVideoEditor();
-    }
-    let videoAssets: Array<{ path: string; name: string; size: number }>;
-    if (this.currentFolder && window.electronAPI.readDirectoryRecursive) {
-      const allFiles = await window.electronAPI.readDirectoryRecursive(this.currentFolder);
-      videoAssets = allFiles
-        .filter((f) => !f.isDirectory && window.electronAPI.isVideo(f.name))
-        .map((f) => ({ path: f.path, name: f.name, size: f.size }));
-    } else {
-      videoAssets = this.mediaFiles
-        .filter((f) => window.electronAPI.isVideo(f.name))
-        .map((f) => ({ path: f.path, name: f.name, size: f.size }));
     }
     const assetTags: Record<string, { tags: string[]; caption: string | null; status: string | null }> = {};
     for (const [path, info] of Object.entries(this.assetTags)) {
@@ -886,7 +936,11 @@ Assets:
     }
     this.videoEditorRoot = createRoot(el);
     this.videoEditorRoot.render(
-      React.createElement(VideoEditor, { videoAssets, assetTags })
+      React.createElement(VideoEditor, {
+        videoAssets: [],
+        assetTags,
+        workspaceFolder: this.currentFolder,
+      })
     );
   }
 
@@ -1171,30 +1225,28 @@ Assets:
   private attachEventListeners() {
     // Home screen event listeners
     if (!this.currentWorkspace) {
-      // Create workspace button
-      const createWorkspaceBtn = document.getElementById('createWorkspaceBtn');
-      createWorkspaceBtn?.addEventListener('click', () => {
-        this.handleSelectFolder();
+      const openFolder = () => this.handleSelectFolder();
+
+      document.getElementById('openWorkspaceBtn')?.addEventListener('click', openFolder);
+      document.getElementById('createWorkspaceBtn')?.addEventListener('click', openFolder);
+      document.getElementById('importFolderBtn')?.addEventListener('click', openFolder);
+
+      document.getElementById('homeSettingsLink')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        this.showPreferencesDialog();
       });
 
-      // Open workspace button
-      const openWorkspaceBtn = document.getElementById('openWorkspaceBtn');
-      openWorkspaceBtn?.addEventListener('click', () => {
-        this.handleSelectFolder();
-      });
-
-      // Workspace item clicks
-      document.querySelectorAll('.workspace-item').forEach(item => {
+      // Workspace item clicks (both name and path columns)
+      document.querySelectorAll('.home-workspace-item--cursor, .home-workspace-path-item--cursor').forEach(item => {
         const workspaceId = parseInt(item.getAttribute('data-workspace-id') || '0');
         const workspace = this.workspaces.find(w => w.id === workspaceId);
-        
         if (workspace) {
           item.addEventListener('click', async () => {
             await this.openWorkspace(workspace);
           });
         }
       });
-      
+
       return; // Don't attach other listeners when showing home screen
     }
 
@@ -1213,7 +1265,7 @@ Assets:
             this.setupVideoThumbnails();
           }
           if (tab === 'editor') {
-            await this.mountVideoEditor();
+            this.mountVideoEditor();
           }
         }
       });

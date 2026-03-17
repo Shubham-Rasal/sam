@@ -17,7 +17,11 @@ interface ClipBinProps {
   videos: VideoAsset[];
   clipsInTimeline: string[];
   onAddClip: (path: string) => void;
+  onAddAudio?: () => void;
   assetTags?: Record<string, AssetTags>;
+  workspaceFolder?: string | null;
+  onLoadFromWorkspace?: () => Promise<void>;
+  isLoadingAssets?: boolean;
 }
 
 function formatSize(bytes?: number): string {
@@ -79,13 +83,18 @@ const VideoPreview: React.FC<{ path: string }> = ({ path }) => {
   );
 };
 
-export const ClipBin: React.FC<ClipBinProps> = ({
+const ClipBinInner: React.FC<ClipBinProps> = ({
   videos,
   clipsInTimeline,
   onAddClip,
+  onAddAudio,
   assetTags = {},
+  workspaceFolder = null,
+  onLoadFromWorkspace,
+  isLoadingAssets = false,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [isLoading, setIsLoading] = useState(false);
   const clipsInTimelineSet = useMemo(
     () => new Set(clipsInTimeline),
     [clipsInTimeline]
@@ -108,7 +117,19 @@ export const ClipBin: React.FC<ClipBinProps> = ({
     <div className="editor-asset-panel">
       <div className="editor-asset-panel-header">
         <h3 className="editor-asset-panel-title">Assets</h3>
-        <span className="editor-asset-panel-count">{videos.length} videos</span>
+        <div className="editor-asset-panel-header-actions">
+          {onAddAudio && (
+            <button
+              type="button"
+              className="editor-add-audio-btn"
+              onClick={onAddAudio}
+              title="Add audio file at playhead"
+            >
+              + Audio
+            </button>
+          )}
+          <span className="editor-asset-panel-count">{videos.length} videos</span>
+        </div>
       </div>
       <div className="editor-asset-panel-search">
         <IconSearch className="editor-clip-bin-search-icon" />
@@ -122,7 +143,34 @@ export const ClipBin: React.FC<ClipBinProps> = ({
       </div>
       <div className="media-grid editor-asset-grid">
         {filteredVideos.length === 0 ? (
-          <p className="editor-empty-hint">No videos in workspace</p>
+          <div className="editor-empty-hint editor-clip-bin-empty">
+            {workspaceFolder && onLoadFromWorkspace ? (
+              <button
+                type="button"
+                className="editor-load-workspace-btn"
+                onClick={async () => {
+                  setIsLoading(true);
+                  try {
+                    await onLoadFromWorkspace();
+                  } finally {
+                    setIsLoading(false);
+                  }
+                }}
+                disabled={isLoadingAssets || isLoading}
+              >
+                {isLoadingAssets || isLoading ? (
+                  <>
+                    <span className="spinner-small" style={{ display: 'inline-block', marginRight: 8 }} />
+                    Loading…
+                  </>
+                ) : (
+                  'Load from workspace'
+                )}
+              </button>
+            ) : (
+              <p>Add clips via the agent or load from workspace</p>
+            )}
+          </div>
         ) : (
           filteredVideos.map((v) => {
             const inTimeline = clipsInTimelineSet.has(v.path);
@@ -172,3 +220,5 @@ export const ClipBin: React.FC<ClipBinProps> = ({
     </div>
   );
 };
+
+export const ClipBin = React.memo(ClipBinInner);

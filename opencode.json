@@ -1,0 +1,16 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "model": "google/gemini-2.0-flash",
+  "instructions": [".opencode/instructions.md"],
+  "permission": {
+    "timeline_add_clip": "ask",
+    "timeline_delete_clip": "ask",
+    "timeline_split_at_time": "ask",
+    "timeline_add_caption": "ask",
+    "timeline_add_overlay": "ask",
+    "navigate_seek_to": "ask",
+    "navigate_set_in_point": "ask",
+    "navigate_set_out_point": "ask",
+    "download_download_video": "ask"
+  }
+}

@@ -31,7 +31,10 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
         Array.isArray(parsed.captions) &&
         Array.isArray(parsed.overlays)
       ) {
-        onChange(parsed);
+        onChange({
+          ...parsed,
+          audioClips: Array.isArray(parsed.audioClips) ? parsed.audioClips : [],
+        });
         setParseError(null);
       } else {
         setParseError('Invalid structure: need clips, captions, overlays arrays');
@@ -106,6 +109,14 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
                     {spec.captions.map((c) => (
                       <li key={c.id}>
                         &quot;{c.text}&quot; ({formatTime(c.start)} – {formatTime(c.end)})
+                        {(c.position || c.align || c.fontSize) && (
+                          <span className="editor-spec-meta">
+                            {' '}
+                            {[c.position, c.align, c.fontSize && `${c.fontSize}px`]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -120,11 +131,45 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
                     {spec.overlays.map((o) => (
                       <li key={o.id}>
                         {o.type}: &quot;{o.text}&quot; ({formatTime(o.start)} – {formatTime(o.end)})
+                        {(o.position || o.align || o.fontSize) && (
+                          <span className="editor-spec-meta">
+                            {' '}
+                            {[o.position, o.align, o.fontSize && `${o.fontSize}px`]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
                 )}
               </section>
+              {((spec.audioClips ?? []).length > 0) && (
+                <section className="editor-spec-section">
+                  <h4>Audio ({(spec.audioClips ?? []).length})</h4>
+                  <ul>
+                    {(spec.audioClips ?? []).map((a) => (
+                      <li key={a.id}>
+                        <span className="editor-spec-clip-name">
+                          {a.audioPath.split(/[/\\]/).pop()}
+                        </span>
+                        <span className="editor-spec-clip-time">
+                          {formatTime(a.start)} – {formatTime(a.end)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              {spec.defaultTransition && (
+                <section className="editor-spec-section">
+                  <h4>Transitions</h4>
+                  <p className="editor-spec-meta">
+                    {spec.defaultTransition.type} (
+                    {spec.defaultTransition.durationSeconds ?? 0.5}s)
+                  </p>
+                </section>
+              )}
             </div>
           ) : (
             <>

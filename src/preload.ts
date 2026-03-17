@@ -57,6 +57,10 @@ try {
       return url.toString();
     },
     
+    // Get video duration via ffprobe (main process)
+    getVideoDuration: (filePath: string) =>
+      ipcRenderer.invoke('video:getDuration', filePath),
+
     // Check if file is an image
     isImage,
     
@@ -198,14 +202,93 @@ try {
       },
     },
 
+    // ============ OpenCode Agent API (SDK-based) ============
+
+    agent: {
+      send: (params: {
+        prompt: string;
+        sessionId: string;
+        spec: unknown;
+        currentTime: number;
+        workspaceFolder: string | null;
+      }) => ipcRenderer.invoke('agent:send', params),
+      fetchHistory: (workspaceFolder: string | null) =>
+        ipcRenderer.invoke('agent:fetch_history', workspaceFolder),
+      cancel: () => ipcRenderer.invoke('agent:cancel'),
+      newSession: (sessionId: string) => ipcRenderer.invoke('agent:new_session', sessionId),
+      permissionResponse: (params: {
+        sessionId: string;
+        permissionId: string;
+        response: 'once' | 'always' | 'reject';
+      }) => ipcRenderer.invoke('agent:permission_response', params),
+      onStreamDelta: (callback: (data: { kind?: 'text' | 'reasoning'; text?: string; delta?: string }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: { kind?: 'text' | 'reasoning'; text?: string; delta?: string }) =>
+          callback(data);
+        ipcRenderer.on('agent:stream:delta', handler);
+        return () => ipcRenderer.removeListener('agent:stream:delta', handler);
+      },
+      onPart: (callback: (data: { type: string; text?: string }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: { type: string; text?: string }) =>
+          callback(data);
+        ipcRenderer.on('agent:part', handler);
+        return () => ipcRenderer.removeListener('agent:part', handler);
+      },
+      onTodo: (callback: (data: { items: Array<{ id?: string; content?: string; status?: string }> }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: { items: Array<{ id?: string; content?: string; status?: string }> }) =>
+          callback(data);
+        ipcRenderer.on('agent:todo', handler);
+        return () => ipcRenderer.removeListener('agent:todo', handler);
+      },
+      onDone: (callback: () => void) => {
+        const handler = () => callback();
+        ipcRenderer.on('agent:stream:done', handler);
+        return () => ipcRenderer.removeListener('agent:stream:done', handler);
+      },
+      onError: (callback: (data: { error: string }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: { error: string }) =>
+          callback(data);
+        ipcRenderer.on('agent:stream:error', handler);
+        return () => ipcRenderer.removeListener('agent:stream:error', handler);
+      },
+      onTool: (callback: (data: { tool: string; status: string; title: string; input: Record<string, unknown> }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: { tool: string; status: string; title: string; input: Record<string, unknown> }) =>
+          callback(data);
+        ipcRenderer.on('agent:tool', handler);
+        return () => ipcRenderer.removeListener('agent:tool', handler);
+      },
+      onPermissionPending: (callback: (data: { permissionId: string; sessionId: string; title: string; type: string; metadata: Record<string, unknown> }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: { permissionId: string; sessionId: string; title: string; type: string; metadata: Record<string, unknown> }) =>
+          callback(data);
+        ipcRenderer.on('agent:permission_pending', handler);
+        return () => ipcRenderer.removeListener('agent:permission_pending', handler);
+      },
+      onApplyEdit: (callback: (data: { type: string; params: unknown }) => void) => {
+        const handler = (
+          _event: Electron.IpcRendererEvent,
+          data: { type: string; params: unknown }
+        ) => callback(data);
+        ipcRenderer.on('agent:apply_edit', handler);
+        return () => ipcRenderer.removeListener('agent:apply_edit', handler);
+      },
+    },
+
     // ============ Video Editor API ============
 
     editor: {
       parsePrompt: (prompt: string) =>
         ipcRenderer.invoke('editor:parsePrompt', prompt),
 
+      syncSpec: (payload: {
+        spec: unknown;
+        currentTime: number;
+        workspaceFolder: string | null;
+      }) => ipcRenderer.invoke('editor:spec:sync', payload),
+
       selectOutputPath: () =>
         ipcRenderer.invoke('editor:selectOutputPath'),
+
+      selectAudioFile: () =>
+        ipcRenderer.invoke('editor:selectAudioFile'),
 
       render: (spec: unknown, outputPath: string) =>
         ipcRenderer.invoke('editor:render', spec, outputPath),

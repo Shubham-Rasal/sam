@@ -17,7 +17,7 @@ interface PlayerPanelProps {
 const COMPOSITION_WIDTH = 1280;
 const COMPOSITION_HEIGHT = 720;
 
-export const PlayerPanel: React.FC<PlayerPanelProps> = ({
+const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
   spec,
   selectedClip,
   onClearSelection,
@@ -104,3 +104,5 @@ export const PlayerPanel: React.FC<PlayerPanelProps> = ({
     </div>
   );
 };
+
+export const PlayerPanel = React.memo(PlayerPanelInner);
