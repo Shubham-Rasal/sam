@@ -10,11 +10,12 @@ import {
   type Transcript, 
   type Embedding,
   type SearchResult,
-  type Workspace
+  type Workspace,
+  type VideoSegment
 } from './schema';
 
 // Re-export types
-export type { Asset, Tag, Caption, Transcript, Embedding, SearchResult, Workspace };
+export type { Asset, Tag, Caption, Transcript, Embedding, SearchResult, Workspace, VideoSegment };
 
 let db: Database.Database | null = null;
 
@@ -124,6 +125,32 @@ export function initDatabase(): Database.Database {
         console.log('[Database] Migrated to v4 (context_prompt)');
       } catch (error) {
         console.error('[Database] Context prompt migration failed:', error);
+        throw error;
+      }
+    }
+    
+    // Migration from v4 to v5: Add video_segments table
+    if (versionRow.version < 5) {
+      try {
+        db.exec(`
+          CREATE TABLE IF NOT EXISTS video_segments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            asset_id INTEGER NOT NULL,
+            segment_index INTEGER NOT NULL,
+            start_time REAL NOT NULL,
+            end_time REAL NOT NULL,
+            description TEXT,
+            tags_json TEXT,
+            key_moments_json TEXT,
+            created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE,
+            UNIQUE(asset_id, segment_index)
+          );
+          CREATE INDEX IF NOT EXISTS idx_video_segments_asset_id ON video_segments(asset_id);
+        `);
+        console.log('[Database] Migrated to v5 (video_segments)');
+      } catch (error) {
+        console.error('[Database] Video segments migration failed:', error);
         throw error;
       }
     }
@@ -241,8 +268,8 @@ function verifySchemaIntegrity(database: Database.Database): void {
     
     // Update schema version if needed
     const versionRow = database.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1').get() as { version: number } | undefined;
-    if (!versionRow || versionRow.version < 4) {
-      // Ensure context_prompt column exists
+    if (!versionRow || versionRow.version < SCHEMA_VERSION) {
+      // Ensure context_prompt column exists (v4)
       const tableInfo = database.prepare("PRAGMA table_info(workspaces)").all() as Array<{ name: string }>;
       const hasContextPrompt = tableInfo.some(col => col.name === 'context_prompt');
       
@@ -256,14 +283,40 @@ function verifySchemaIntegrity(database: Database.Database): void {
           }
         }
       }
-      
-      // Update or insert version 4
-      if (versionRow) {
-        database.prepare('UPDATE schema_version SET version = 4 WHERE version = ?').run(versionRow.version);
-      } else {
-        database.prepare('INSERT INTO schema_version (version) VALUES (4)').run();
+
+      // Ensure video_segments table exists (v5)
+      const videoSegmentsTable = database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='video_segments'").get();
+      if (!videoSegmentsTable) {
+        try {
+          database.exec(`
+            CREATE TABLE IF NOT EXISTS video_segments (
+              id INTEGER PRIMARY KEY AUTOINCREMENT,
+              asset_id INTEGER NOT NULL,
+              segment_index INTEGER NOT NULL,
+              start_time REAL NOT NULL,
+              end_time REAL NOT NULL,
+              description TEXT,
+              tags_json TEXT,
+              key_moments_json TEXT,
+              created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+              FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE,
+              UNIQUE(asset_id, segment_index)
+            );
+            CREATE INDEX IF NOT EXISTS idx_video_segments_asset_id ON video_segments(asset_id);
+          `);
+          console.log('[Database] Created video_segments table in verifySchemaIntegrity');
+        } catch (error) {
+          console.error('[Database] Failed to create video_segments table:', error);
+        }
       }
-      console.log('[Database] Schema version updated to 4');
+      
+      // Update or insert schema version
+      if (versionRow) {
+        database.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
+      } else {
+        database.prepare('INSERT INTO schema_version (version) VALUES (?)').run(SCHEMA_VERSION);
+      }
+      console.log('[Database] Schema version updated to', SCHEMA_VERSION);
     }
   } catch (error) {
     console.error('[Database] Schema verification failed:', error);
@@ -640,6 +693,166 @@ export function getFullTranscript(assetId: number): string {
 export function deleteTranscriptsForAsset(assetId: number): void {
   const database = getDatabase();
   database.prepare('DELETE FROM transcripts WHERE asset_id = ?').run(assetId);
+}
+
+// ============ Video Segment Operations ============
+
+/**
+ * Insert or update a video segment
+ */
+export function upsertVideoSegment(
+  assetId: number,
+  segmentIndex: number,
+  startTime: number,
+  endTime: number,
+  description: string | null,
+  tagsJson: string | null,
+  keyMomentsJson: string | null
+): VideoSegment {
+  const database = getDatabase();
+  database.prepare(`
+    INSERT INTO video_segments (asset_id, segment_index, start_time, end_time, description, tags_json, key_moments_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(asset_id, segment_index) DO UPDATE SET
+      start_time = excluded.start_time,
+      end_time = excluded.end_time,
+      description = excluded.description,
+      tags_json = excluded.tags_json,
+      key_moments_json = excluded.key_moments_json
+  `).run(assetId, segmentIndex, startTime, endTime, description, tagsJson, keyMomentsJson);
+
+  return database.prepare(
+    'SELECT * FROM video_segments WHERE asset_id = ? AND segment_index = ?'
+  ).get(assetId, segmentIndex) as VideoSegment;
+}
+
+/**
+ * Get video segments for an asset
+ */
+export function getSegmentsForAsset(assetId: number): VideoSegment[] {
+  const database = getDatabase();
+  return database.prepare(
+    'SELECT * FROM video_segments WHERE asset_id = ? ORDER BY segment_index'
+  ).all(assetId) as VideoSegment[];
+}
+
+/**
+ * Delete video segments for an asset
+ */
+export function deleteSegmentsForAsset(assetId: number): void {
+  const database = getDatabase();
+  database.prepare('DELETE FROM video_segments WHERE asset_id = ?').run(assetId);
+}
+
+/**
+ * Get segments for multiple asset paths (for table/list view).
+ * Returns flat list of segments with path for each.
+ */
+export function getSegmentsForPaths(paths: string[]): Array<{
+  path: string;
+  segmentIndex: number;
+  startTime: number;
+  endTime: number;
+  description: string | null;
+  tags: string[];
+}> {
+  const result: Array<{
+    path: string;
+    segmentIndex: number;
+    startTime: number;
+    endTime: number;
+    description: string | null;
+    tags: string[];
+  }> = [];
+  for (const assetPath of paths) {
+    const asset = getAssetByPath(assetPath);
+    if (!asset) continue;
+    const segments = getSegmentsForAsset(asset.id);
+    for (const seg of segments) {
+      let tags: string[] = [];
+      if (seg.tags_json) {
+        try {
+          const parsed = JSON.parse(seg.tags_json);
+          tags = Array.isArray(parsed) ? parsed : [];
+        } catch {
+          // ignore
+        }
+      }
+      result.push({
+        path: assetPath,
+        segmentIndex: seg.segment_index,
+        startTime: seg.start_time,
+        endTime: seg.end_time,
+        description: seg.description,
+        tags,
+      });
+    }
+  }
+  return result;
+}
+
+/**
+ * Get video understanding status for an asset (by path)
+ */
+export function getVideoUnderstandingStatus(assetPath: string): {
+  hasUnderstanding: boolean;
+  segmentCount: number;
+  processingStatus: Asset['processing_status'];
+} {
+  const database = getDatabase();
+  const asset = getAssetByPath(assetPath);
+  if (!asset) {
+    return { hasUnderstanding: false, segmentCount: 0, processingStatus: 'pending' };
+  }
+
+  const segments = getSegmentsForAsset(asset.id);
+  return {
+    hasUnderstanding: segments.length > 0,
+    segmentCount: segments.length,
+    processingStatus: asset.processing_status,
+  };
+}
+
+/**
+ * Rich metadata for asset preview UI (tags, captions, transcript, analysis status).
+ */
+export function getAssetPreviewDetails(assetPath: string): {
+  inDatabase: boolean;
+  tags: string[];
+  captions: string[];
+  transcriptPreview: string;
+  understanding: {
+    hasUnderstanding: boolean;
+    segmentCount: number;
+    processingStatus: Asset['processing_status'];
+  };
+} {
+  const understanding = getVideoUnderstandingStatus(assetPath);
+  const asset = getAssetByPath(assetPath);
+  if (!asset) {
+    return {
+      inDatabase: false,
+      tags: [],
+      captions: [],
+      transcriptPreview: '',
+      understanding,
+    };
+  }
+
+  const tags = getTagsForAsset(asset.id).map((t) => t.tag);
+  const captions = getCaptionsForAsset(asset.id).map((c) => c.caption);
+  let transcriptPreview = getFullTranscript(asset.id);
+  if (transcriptPreview.length > 2000) {
+    transcriptPreview = `${transcriptPreview.slice(0, 2000)}…`;
+  }
+
+  return {
+    inDatabase: true,
+    tags,
+    captions,
+    transcriptPreview,
+    understanding,
+  };
 }
 
 // ============ Embedding Operations ============

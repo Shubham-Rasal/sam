@@ -10,6 +10,144 @@ type EventAny = { type: string; properties: Record<string, unknown> };
 
 export type SendToRenderer = (channel: string, data: unknown) => void;
 
+/** Surface permission / tool-approval prompts when OpenCode puts details in metadata instead of title. */
+function formatPermissionPromptBody(perm: {
+  title: string;
+  type?: string;
+  metadata?: Record<string, unknown>;
+}): string {
+  const m = perm.metadata ?? {};
+  const parts: string[] = [];
+  const textKeys = ['question', 'message', 'prompt', 'text', 'body', 'description'] as const;
+  for (const k of textKeys) {
+    const v = m[k];
+    if (typeof v === 'string' && v.trim()) parts.push(v.trim());
+  }
+  const args = (m.args ?? m.input) as unknown;
+  if (args && typeof args === 'object' && args !== null && !Array.isArray(args)) {
+    const json = JSON.stringify(args, null, 2);
+    if (json !== '{}') parts.push(json);
+  }
+  if (parts.length === 0 && Object.keys(m).length > 0) {
+    parts.push(JSON.stringify(m, null, 2));
+  }
+  return parts.join('\n\n');
+}
+
+/**
+ * Forward `message.part.updated` for every Part variant in @opencode-ai/sdk (text, reasoning, tool,
+ * file, subtask, step-*, snapshot, patch, agent, retry, compaction, todo). Reasoning updates often
+ * arrive with empty `text` while content streams via message.part.delta — those must not be logged
+ * as unhandled.
+ */
+function forwardMessagePartUpdated(ev: EventAny, sessionId: string, send: SendToRenderer): void {
+  const props = ev.properties as { part?: Record<string, unknown>; delta?: string };
+  const part = props.part;
+  if (!part || typeof part !== 'object') return;
+
+  const partSessionId = part.sessionID as string | undefined;
+  if (partSessionId !== sessionId) {
+    log(`  ↳ Skipping part — different session (${partSessionId} vs ${sessionId})`);
+    return;
+  }
+
+  const type = part.type as string;
+  const delta = typeof props.delta === 'string' ? props.delta : undefined;
+
+  switch (type) {
+    case 'text':
+      if (delta) send('agent:stream:delta', { kind: 'text', delta });
+      break;
+    case 'reasoning': {
+      const text = typeof part.text === 'string' ? part.text : undefined;
+      if (text) send('agent:part', { type: 'reasoning', text });
+      break;
+    }
+    case 'tool': {
+      const tool = part.tool as string;
+      const state = part.state as {
+        status: string;
+        input?: Record<string, unknown>;
+        title?: string;
+      };
+      log(`  ↳ Tool: ${tool}  status=${state.status}`);
+      send('agent:tool', {
+        tool,
+        status: state.status,
+        title: state.title ?? tool,
+        input: state.input ?? {},
+      });
+      break;
+    }
+    case 'todo': {
+      const raw =
+        (part.todo as unknown[]) ??
+        (part.items as unknown[]) ??
+        (part.todos as unknown[]) ??
+        [];
+      if (Array.isArray(raw) && raw.length) {
+        send('agent:todo', {
+          items: raw as Array<{ id?: string; content?: string; status?: string }>,
+        });
+      }
+      break;
+    }
+    case 'step-start':
+      send('agent:part', { type: 'step-start' });
+      break;
+    case 'step-finish':
+      send('agent:part', { type: 'step-finish' });
+      break;
+    case 'file':
+      send('agent:part', {
+        type: 'file',
+        filename: part.filename,
+        mime: part.mime,
+        url: part.url,
+      });
+      break;
+    case 'subtask':
+      send('agent:part', {
+        type: 'subtask',
+        prompt: part.prompt,
+        description: part.description,
+        agent: part.agent,
+      });
+      break;
+    case 'snapshot':
+      send('agent:part', { type: 'snapshot', snapshot: part.snapshot });
+      break;
+    case 'patch':
+      send('agent:part', {
+        type: 'patch',
+        hash: part.hash,
+        files: part.files,
+      });
+      break;
+    case 'agent':
+      send('agent:part', { type: 'agent', name: part.name });
+      break;
+    case 'retry': {
+      const err = part.error as { data?: { message?: string } } | undefined;
+      const msg = err?.data?.message ?? 'Retry';
+      log(`  ↳ Retry part attempt=${part.attempt}: ${msg}`);
+      send('agent:part', {
+        type: 'retry',
+        attempt: part.attempt,
+        message: msg,
+      });
+      break;
+    }
+    case 'compaction':
+      log(`  ↳ Compaction part (auto=${String(part.auto)})`);
+      break;
+    default:
+      log(`  ↳ Unknown part type: ${type}`);
+      send('agent:part', { type: 'unknown', partType: type });
+      break;
+  }
+}
+
 let currentSessionId: string | null = null;
 let activeStream: AsyncGenerator<unknown> | null = null;
 
@@ -171,61 +309,42 @@ export async function runAgent(params: {
             send('agent:stream:delta', { kind: 'text', delta: props.delta });
           } else if (props.field === 'reasoning') {
             send('agent:stream:delta', { kind: 'reasoning', delta: props.delta });
+          } else if (props.field) {
+            log(`  ↳ message.part.delta field=${props.field} (only text/reasoning forwarded to stream)`);
           }
         }
       } else if (ev.type === 'message.part.updated') {
-        const part = ev.properties.part as {
-          type: string;
-          sessionID: string;
-          tool?: string;
-          text?: string;
-          state?: { status: string; input?: unknown; title?: string };
-          todo?: Array<{ id?: string; content?: string; status?: string }>;
-        };
-        if (part.sessionID !== sid) {
-          log(`  ↳ Skipping — different session (${part.sessionID} vs ${sid})`);
-          continue;
-        }
-
-        if (part.type === 'text') {
-          const delta = ev.properties.delta as string | undefined;
-          if (delta) {
-            send('agent:stream:delta', { kind: 'text', delta });
-          }
-        } else if (part.type === 'reasoning' && part.text) {
-          send('agent:part', { type: 'reasoning', text: part.text });
-        } else if (part.type === 'tool') {
-          const toolPart = part as {
-            tool: string;
-            state: { status: string; input?: Record<string, unknown>; title?: string };
-          };
-          log(`  ↳ Tool: ${toolPart.tool}  status=${toolPart.state.status}`);
-          send('agent:tool', {
-            tool: toolPart.tool,
-            status: toolPart.state.status,
-            title: toolPart.state.title ?? toolPart.tool,
-            input: toolPart.state.input ?? {},
-          });
-        } else if (part.type === 'todo') {
-          const items = (part as { todo?: unknown[]; items?: unknown[] }).todo ?? (part as { items?: unknown[] }).items ?? [];
-          if (Array.isArray(items) && items.length) {
-            send('agent:todo', { items: items as Array<{ id?: string; content?: string; status?: string }> });
-          }
-        } else if (part.type === 'step-start') {
-          send('agent:part', { type: 'step-start' });
-        } else if (part.type === 'step-finish') {
-          send('agent:part', { type: 'step-finish' });
-        } else if (part.type !== 'step-start' && part.type !== 'step-finish') {
-          log(`  ↳ Unhandled part type: ${part.type}`);
-        }
-
-      } else if (ev.type === 'todo.updated') {
-        const props = ev.properties as { sessionID?: string; todo?: unknown[]; items?: unknown[] };
+        forwardMessagePartUpdated(ev, sid, send);
+      } else if (ev.type === 'message.part.removed') {
+        const props = ev.properties as { sessionID?: string };
         if (props.sessionID !== sid) continue;
-        const items = props.todo ?? props.items ?? [];
-        if (Array.isArray(items) && items.length) {
-          send('agent:todo', { items: items as Array<{ id?: string; content?: string; status?: string }> });
-        }
+      } else if (ev.type === 'message.updated') {
+        const props = ev.properties as { info?: { sessionID?: string } };
+        if (props.info?.sessionID !== sid) continue;
+      } else if (ev.type === 'message.removed') {
+        const props = ev.properties as { sessionID?: string };
+        if (props.sessionID !== sid) continue;
+      } else if (ev.type === 'todo.updated') {
+        const props = ev.properties as {
+          sessionID?: string;
+          todos?: Array<{ id: string; content: string; status: string; priority?: string }>;
+          todo?: unknown[];
+          items?: unknown[];
+        };
+        if (props.sessionID !== sid) continue;
+        const raw = props.todos ?? props.todo ?? props.items ?? [];
+        const items = Array.isArray(raw)
+          ? raw.map((t: Record<string, unknown>) => ({
+              id: typeof t.id === 'string' ? t.id : String(t.id ?? ''),
+              content: typeof t.content === 'string' ? t.content : '',
+              status: typeof t.status === 'string' ? t.status : '',
+            }))
+          : [];
+        if (items.length) send('agent:todo', { items });
+      } else if (ev.type === 'permission.replied') {
+        const props = ev.properties as { sessionID?: string; response?: string };
+        if (props.sessionID !== sid) continue;
+        log(`  ↳ Permission replied: ${props.response ?? ''}`);
       } else if (ev.type === 'permission.updated') {
         const perm = ev.properties as {
           id: string;
@@ -242,7 +361,12 @@ export async function runAgent(params: {
           sessionId: sid,
           title: perm.title,
           type: perm.type,
-          metadata: perm.metadata,
+          metadata: perm.metadata ?? {},
+          promptBody: formatPermissionPromptBody({
+            title: perm.title,
+            type: perm.type,
+            metadata: perm.metadata,
+          }),
         });
 
       } else if (ev.type === 'session.idle') {
@@ -271,6 +395,37 @@ export async function runAgent(params: {
         const props = ev.properties as { sessionID: string; status: { type: string } };
         if (props.sessionID === sid) {
           log(`  ↳ Session status: ${props.status?.type}`);
+        }
+      } else if (ev.type === 'session.compacted') {
+        const props = ev.properties as { sessionID?: string };
+        if (props.sessionID !== sid) continue;
+        log('  ↳ Session compacted');
+      } else if (ev.type === 'session.diff') {
+        const props = ev.properties as { sessionID?: string };
+        if (props.sessionID !== sid) continue;
+      } else if (ev.type === 'session.created' || ev.type === 'session.updated' || ev.type === 'session.deleted') {
+        const props = ev.properties as { info?: { id?: string } };
+        if (props.info?.id && props.info.id !== sid) continue;
+      } else if (ev.type === 'file.edited') {
+        const props = ev.properties as { file?: string };
+        log(`  ↳ File edited: ${props.file ?? ''}`);
+      } else if (ev.type === 'command.executed') {
+        const props = ev.properties as { sessionID?: string; name?: string; arguments?: string };
+        if (props.sessionID && props.sessionID !== sid) continue;
+        log(`  ↳ Command executed: ${props.name ?? ''} ${props.arguments ?? ''}`.trim());
+      } else {
+        const t = ev.type;
+        const quiet =
+          t.startsWith('tui.') ||
+          t.startsWith('pty.') ||
+          t.startsWith('lsp.') ||
+          t.startsWith('server.instance') ||
+          t.startsWith('installation.') ||
+          t === 'file.watcher.updated' ||
+          t === 'vcs.branch.updated' ||
+          t === 'server.connected';
+        if (!quiet) {
+          log(`  ↳ Event (no UI forward): ${t}`);
         }
       }
     }

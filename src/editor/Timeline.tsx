@@ -1,6 +1,7 @@
 import React, { useCallback, useRef, useState } from 'react';
 import type { EditSpec } from './types';
 import { getVideoTracks, getAudioTracks, getClipsForTrack, getAudioClipsForTrack } from './spec-utils';
+import { isImageClip } from './media-utils';
 
 const SNAP_THRESHOLD_PX = 4;
 
@@ -69,6 +70,8 @@ interface TimelineProps {
   inPoint?: number | null;
   outPoint?: number | null;
   isPlaying?: boolean;
+  /** Called when an asset is dropped from ClipBin onto a video track */
+  onDropClip?: (path: string, timelineStart: number, trackId: string) => void;
 }
 
 interface DragRef {
@@ -112,6 +115,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
   inPoint = null,
   outPoint = null,
   isPlaying = false,
+  onDropClip,
 }) => {
   const rulerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -131,7 +135,6 @@ const TimelineInner: React.FC<TimelineProps> = ({
   const pixelsPerSecond =
     pixelsPerSecondProp ?? (totalDuration > 0 ? 80 / totalDuration : 80);
 
-  const trackContentRef = useRef<HTMLDivElement>(null);
   const didDragRef = useRef(false);
   const lastMouseUpWasDragRef = useRef(false);
   const tooltipThrottleRef = useRef(0);
@@ -251,12 +254,16 @@ const TimelineInner: React.FC<TimelineProps> = ({
 
       if (d.handle === 'body') {
         didDragRef.current = true;
-        const trackEl = trackContentRef.current;
         const scrollEl = scrollRef.current;
-        if (!trackEl || !scrollEl) return;
-        const rect = trackEl.getBoundingClientRect();
-        const contentX = scrollEl.scrollLeft + (e.clientX - rect.left);
-        const time = Math.max(0, contentX / pixelsPerSecond);
+        if (!scrollEl) return;
+        // Same coordinates as ruler / empty-track clicks (trackContentRef was only on track 1, breaking drag on lower tracks)
+        const rect = scrollEl.getBoundingClientRect();
+        const xInView = e.clientX - rect.left;
+        const contentX = scrollEl.scrollLeft + xInView;
+        const time = Math.max(
+          0,
+          Math.min(totalDuration, contentX / pixelsPerSecond)
+        );
         const trackClips = clips.filter((c) => c.trackId === d.trackId);
         const totalDur = Math.max(...trackClips.map((c) => c.timelineStart + (c.end - c.start)), 0);
         const snapPoints = getSnapPoints(trackClips, totalDur, currentTimeRef.current);
@@ -346,7 +353,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
       window.removeEventListener('mousemove', handleMouseMove);
       window.removeEventListener('mouseup', handleMouseUp);
     };
-  }, [isDragging, onChange, pixelsPerSecond]);
+  }, [isDragging, onChange, pixelsPerSecond, totalDuration]);
 
   const removeClip = useCallback(
     (clipId: string) => {
@@ -456,6 +463,29 @@ const TimelineInner: React.FC<TimelineProps> = ({
     [onSeek, totalDuration, computeTimeFromClick]
   );
 
+  const handleTrackDragOver = useCallback((e: React.DragEvent) => {
+    if (!onDropClip) return;
+    const path = e.dataTransfer.getData('application/x-sam-video-path');
+    if (path) {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  }, [onDropClip]);
+
+  const handleTrackDrop = useCallback(
+    (e: React.DragEvent, trackId: string) => {
+      e.preventDefault();
+      const path = e.dataTransfer.getData('application/x-sam-video-path');
+      if (!path || !onDropClip) return;
+      const scrollEl = scrollRef.current;
+      if (!scrollEl) return;
+      const rect = scrollEl.getBoundingClientRect();
+      const timelineStart = computeTimeFromClick(e.clientX, rect);
+      onDropClip(path, Math.max(0, timelineStart), trackId);
+    },
+    [onDropClip, computeTimeFromClick]
+  );
+
   if (totalDuration <= 0) {
     const videoTracks = getVideoTracks(spec);
     const audioTracks = getAudioTracks(spec);
@@ -486,8 +516,13 @@ const TimelineInner: React.FC<TimelineProps> = ({
             <div className="editor-timeline-tracks">
               {videoTracks.map((track) => (
                 <div key={track.id} className="editor-timeline-track">
-                  <div className="editor-timeline-track-content" style={{ minWidth: 200 }}>
-                    <p className="editor-empty-hint">Add clips to see timeline</p>
+                  <div
+                    className="editor-timeline-track-content editor-timeline-track-dropzone"
+                    style={{ minWidth: 200 }}
+                    onDragOver={handleTrackDragOver}
+                    onDrop={(e) => handleTrackDrop(e, track.id)}
+                  >
+                    <p className="editor-empty-hint">Drag clips here to add</p>
                   </div>
                 </div>
               ))}
@@ -712,16 +747,16 @@ const TimelineInner: React.FC<TimelineProps> = ({
               />
             )}
             <div className="editor-timeline-tracks">
-              {getVideoTracks(spec).map((track, trackIndex) => {
+              {getVideoTracks(spec).map((track) => {
                 const trackClips = getClipsForTrack(spec, track.id);
-                const isFirstVideoTrack = trackIndex === 0;
                 return (
                   <div key={track.id} className="editor-timeline-track">
                     <div
-                      ref={isFirstVideoTrack ? trackContentRef : undefined}
-                      className="editor-timeline-track-content"
+                      className="editor-timeline-track-content editor-timeline-track-dropzone"
                       style={{ minWidth: totalWidth }}
                       onClick={handleTrackContentClick}
+                      onDragOver={handleTrackDragOver}
+                      onDrop={(e) => handleTrackDrop(e, track.id)}
                     >
                       {trackClips.map((clip) => {
                         const isThisDragging = draggingClipId === clip.id && dragPreview;
@@ -737,12 +772,13 @@ const TimelineInner: React.FC<TimelineProps> = ({
                         return (
                           <div
                             key={clip.id}
-                            className={`editor-timeline-clip ${(selectedClipIds ? selectedClipIds.has(clip.id) : selectedClipId === clip.id) ? 'editor-timeline-clip-selected' : ''} ${isBodyDragging ? 'editor-timeline-clip-dragging' : ''}`}
+                            className={`editor-timeline-clip ${isImageClip(clip) ? 'editor-timeline-clip-image' : ''} ${(selectedClipIds ? selectedClipIds.has(clip.id) : selectedClipId === clip.id) ? 'editor-timeline-clip-selected' : ''} ${isBodyDragging ? 'editor-timeline-clip-dragging' : ''}`}
                             style={{
                               left: `${leftPx}px`,
                               width: `${widthPx}px`,
                             }}
                             onClick={(e) => {
+                              e.stopPropagation();
                               if (lastMouseUpWasDragRef.current) {
                                 lastMouseUpWasDragRef.current = false;
                                 return;
@@ -853,6 +889,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
                       width: `${widthPx}px`,
                     }}
                     onClick={(e) => {
+                      e.stopPropagation();
                       if ((e.target as HTMLElement).closest('.editor-timeline-clip-remove')) return;
                       onSelectCaption?.(isSelected ? null : cap.id);
                     }}
@@ -900,6 +937,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
                       width: `${widthPx}px`,
                     }}
                     onClick={(e) => {
+                      e.stopPropagation();
                       if ((e.target as HTMLElement).closest('.editor-timeline-clip-remove')) return;
                       onSelectOverlay?.(isSelected ? null : overlay.id);
                     }}

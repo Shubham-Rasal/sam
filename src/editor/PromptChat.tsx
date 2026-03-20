@@ -24,6 +24,7 @@ const QUICK_ACTIONS = [
 export const PromptChat: React.FC<PromptChatProps> = ({ onAddClip }) => {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [isSearching, setIsSearching] = useState(false);
+  const [searchPhase, setSearchPhase] = useState<string | null>(null);
   const [agentEnabled, setAgentEnabled] = useState(true);
   const [aspectRatio, setAspectRatio] = useState('16:9');
   const [duration, setDuration] = useState('5s');
@@ -37,61 +38,71 @@ export const PromptChat: React.FC<PromptChatProps> = ({ onAddClip }) => {
       if (!prompt || prompt.length < 2) return;
 
       if (inputRef.current) inputRef.current.value = '';
-      setMessages((prev) => [...prev, { role: 'user', text: prompt }].slice(-MAX_MESSAGES));
+      const userMsg: ChatMessage = { role: 'user', text: prompt };
+      setMessages((prev) => [...prev, userMsg].slice(-MAX_MESSAGES));
       setIsSearching(true);
+      setSearchPhase('Gemini: interpreting your request…');
 
       try {
         let searchQuery = prompt;
         let action: 'add_clip' | 'search_only' = 'add_clip';
+        let geminiExplanation = '';
         if (window.electronAPI?.editor?.parsePrompt) {
           try {
             const parsed = await window.electronAPI.editor.parsePrompt(prompt);
             searchQuery = parsed.searchQuery || prompt;
             action = parsed.action === 'search_only' ? 'search_only' : 'add_clip';
-          } catch {
-            searchQuery = prompt;
+            geminiExplanation =
+              typeof parsed.explanation === 'string' ? parsed.explanation : '';
+          } catch (parseErr) {
+            geminiExplanation = `Parse error: ${parseErr instanceof Error ? parseErr.message : String(parseErr)}. Using your full prompt as the search query.`;
           }
         }
 
+        setSearchPhase(`Searching library for: "${searchQuery}"…`);
         const raw =
           (await window.electronAPI?.vlm?.search?.(searchQuery)) ?? [];
-        const results = raw.filter(
-          (r) =>
-            window.electronAPI?.isVideo?.(r.path.split(/[/\\]/).pop() ?? '')
+        const results: SearchResult[] = raw.filter((r: SearchResult) =>
+          window.electronAPI?.isVideo?.(r.path.split(/[/\\]/).pop() ?? '')
         );
+
+        const header =
+          geminiExplanation.trim().length > 0
+            ? `Interpretation (Gemini)\n${geminiExplanation.trim()}\n\nSearch: "${searchQuery}" · Planned action: ${action}\n\n`
+            : `Search: "${searchQuery}" · Action: ${action}\n\n`;
 
         if (action === 'add_clip' && results.length > 0) {
           onAddClip(results[0].path);
           const name = results[0].path.split(/[/\\]/).pop() ?? 'clip';
           const restCount = results.length - 1;
           const text =
-            restCount > 0
-              ? `Added "${name}" to timeline. Also found ${restCount} other match(es).`
-              : `Added "${name}" to timeline.`;
-          setMessages((prev) => [
-            ...prev,
-            { role: 'system', text, results },
-          ].slice(-MAX_MESSAGES));
+            header +
+            (restCount > 0
+              ? `Added "${name}" to the timeline. Also found ${restCount} other match(es) — click a card to add another.`
+              : `Added "${name}" to the timeline.`);
+          const sysMsg: ChatMessage = { role: 'system', text, results };
+          setMessages((prev) => [...prev, sysMsg].slice(-MAX_MESSAGES));
         } else {
-          setMessages((prev) => [
-            ...prev,
-            {
-              role: 'system',
-              text: results.length > 0 ? `Found ${results.length} video(s)` : 'No videos found',
-              results,
-            },
-          ].slice(-MAX_MESSAGES));
+          const sysMsg: ChatMessage = {
+            role: 'system',
+            text:
+              header +
+              (results.length > 0
+                ? `Found ${results.length} video(s). Pick one to add to the timeline.`
+                : 'No videos matched this search.'),
+            results,
+          };
+          setMessages((prev) => [...prev, sysMsg].slice(-MAX_MESSAGES));
         }
       } catch (err) {
-        setMessages((prev) => [
-          ...prev,
-          {
-            role: 'system',
-            text: `Search failed: ${err instanceof Error ? err.message : String(err)}`,
-          },
-        ].slice(-MAX_MESSAGES));
+        const errMsg: ChatMessage = {
+          role: 'system',
+          text: `Search failed: ${err instanceof Error ? err.message : String(err)}`,
+        };
+        setMessages((prev) => [...prev, errMsg].slice(-MAX_MESSAGES));
       } finally {
         setIsSearching(false);
+        setSearchPhase(null);
       }
     },
     [onAddClip]
@@ -163,8 +174,8 @@ export const PromptChat: React.FC<PromptChatProps> = ({ onAddClip }) => {
           </div>
         ))}
         {isSearching && (
-          <div className="editor-prompt-message editor-prompt-message-system">
-            Searching…
+          <div className="editor-prompt-message editor-prompt-message-system editor-prompt-search-status">
+            {searchPhase ?? 'Working…'}
           </div>
         )}
       </div>

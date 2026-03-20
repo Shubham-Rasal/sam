@@ -20,15 +20,19 @@ export interface Track {
   id: string;
   type: TrackType;
   name?: string;
-  order: number; // render order: lower = behind/bottom
+  /** Sort order in the timeline (ascending): lower = higher row in the stack list (top). In the preview, the top row is composited on top when clips overlap — same as Premiere / Resolve / FCP. */
+  order: number;
 }
 
 export interface Clip {
   id: string;
   trackId: string;
+  /** Absolute path to a video file or image file */
   videoPath: string;
-  start: number; // trim start in source (seconds)
-  end: number; // trim end in source (seconds)
+  /** When `image`, `start`/`end` are duration windows only (usually start=0, end=duration on the timeline). */
+  mediaType?: 'video' | 'image';
+  start: number; // trim start in source (seconds), or 0 for images
+  end: number; // trim end in source (seconds), or timeline duration for images
   timelineStart: number; // position on timeline (seconds)
 }
 

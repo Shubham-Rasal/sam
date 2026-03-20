@@ -32,6 +32,29 @@ declare global {
       } | null>;
       getFileUrl: (filePath: string) => string;
       getVideoDuration: (filePath: string) => Promise<number | null>;
+      getAssetsWithTags: (paths: string[]) => Promise<Array<{ path: string; tags: string[] }>>;
+      getUnderstandingStatuses: (paths: string[]) => Promise<Record<string, { hasUnderstanding: boolean; segmentCount: number; processingStatus: string }>>;
+      getAssetPreviewDetails: (assetPath: string) => Promise<{
+        inDatabase: boolean;
+        tags: string[];
+        captions: string[];
+        transcriptPreview: string;
+        understanding: { hasUnderstanding: boolean; segmentCount: number; processingStatus: string };
+      }>;
+      getSegmentsForPaths: (paths: string[]) => Promise<Array<{
+        path: string;
+        segmentIndex: number;
+        startTime: number;
+        endTime: number;
+        description: string | null;
+        tags: string[];
+      }>>;
+
+      vlm?: {
+        search?: (
+          query: string
+        ) => Promise<Array<{ path: string; tags: string[]; caption: string | null; score: number }>>;
+      };
       isImage: (fileName: string) => boolean;
       isVideo: (fileName: string) => boolean;
       isMedia: (fileName: string) => boolean;
@@ -44,8 +67,15 @@ declare global {
         delete: (workspaceId: number) => Promise<{ success: boolean; error?: string }>;
       };
       editor?: {
-        parsePrompt: (prompt: string) => Promise<{ searchQuery: string; action: string }>;
-        syncSpec?: (payload: { spec: unknown; currentTime: number; workspaceFolder: string | null }) => Promise<void>;
+        parsePrompt: (prompt: string) => Promise<{ searchQuery: string; action: string; explanation?: string }>;
+        syncSpec?: (payload: {
+          spec: unknown;
+          currentTime: number;
+          workspaceFolder: string | null;
+          selectedClipId?: string | null;
+          selectedTrackId?: string | null;
+          selectedClipIds?: string[];
+        }) => Promise<void>;
         render: (
           spec: import('./editor/types').EditSpec,
           outputPath: string,
@@ -80,9 +110,24 @@ declare global {
         onDone?: (callback: () => void) => () => void;
         onError?: (callback: (data: { error: string }) => void) => () => void;
         onTool?: (callback: (data: { tool: string; status: string; title: string; input: Record<string, unknown> }) => void) => () => void;
-        onPermissionPending?: (callback: (data: { permissionId: string; sessionId: string; title: string; type: string; metadata: Record<string, unknown> }) => void) => () => void;
+        onPermissionPending?: (callback: (data: {
+          permissionId: string;
+          sessionId: string;
+          title: string;
+          type: string;
+          metadata: Record<string, unknown>;
+          promptBody?: string;
+        }) => void) => () => void;
         onApplyEdit?: (callback: (data: { type: string; params: unknown }) => void) => () => void;
       };
+      videoUnderstanding?: {
+        enqueue: (assetPath: string, options?: { workspaceId?: number | null; workspaceFolder?: string | null }) => Promise<{ queuePosition: number }>;
+        retrySegment: (assetPath: string, segmentIndex: number, options?: { workspaceId?: number | null; workspaceFolder?: string | null }) => Promise<void>;
+        getStatus: (assetPath: string) => Promise<{ hasUnderstanding: boolean; segmentCount: number; processingStatus: string }>;
+        getQueueStatus: () => Promise<Array<{ assetPath: string; queuePosition: number }>>;
+        onProgress: (callback: (data: { assetPath: string; status: string; segmentIndex?: number; totalSegments?: number; message?: string; error?: string }) => void) => () => void;
+      };
+      keyframeSearch?: (query: string) => Promise<Array<{ path: string; matches: Array<{ frameTime: number; caption: string }> }>>;
       on?: (channel: string, callback: (...args: unknown[]) => void) => () => void;
     };
   }
@@ -125,6 +170,30 @@ class AssetsManager {
   private searchKeyDownHandler: ((e: KeyboardEvent) => void) | null = null;
   private lastSearchQuery = '';
 
+  // Video understanding state
+  private assetsWithTags: Record<string, string[]> = {};
+  private understandingStatuses: Record<string, { hasUnderstanding: boolean; segmentCount: number; processingStatus: string }> = {};
+  /** Queue positions (assetPath -> queuePosition) for "Queued" badge */
+  private queuePositions: Record<string, number> = {};
+  /** Full queue from main process for queue panel UI */
+  private queueItems: Array<{ assetPath: string; queuePosition: number }> = [];
+  private queuePanelCollapsed = false;
+
+  // Search timestamp matches (for expand-timeline UI)
+  private timestampSearchResults: Array<{ path: string; matches: Array<unknown> }> = [];
+  /** Per-segment search results (assetPath -> matches) */
+  private segmentMatchResults: Array<{ path: string; matches: Array<{ frameTime: number; caption: string }> }> = [];
+
+  /** Segments for table view (clips with tags + explanation) */
+  private tableSegments: Array<{
+    path: string;
+    segmentIndex: number;
+    startTime: number;
+    endTime: number;
+    description: string | null;
+    tags: string[];
+  }> = [];
+
   // Event cleanup functions
   private cleanupFunctions: Array<() => void> = [];
 
@@ -137,12 +206,169 @@ class AssetsManager {
     this.loadConfiguration();
     
     this.setupMenuEventListeners();
+    this.setupVideoUnderstandingListeners();
     
     // Load workspaces
     await this.loadWorkspaces();
     
     this.render();
     this.attachEventListeners();
+  }
+
+  private setupVideoUnderstandingListeners() {
+    const unsub = window.electronAPI.videoUnderstanding?.onProgress?.((data: {
+      assetPath: string;
+      status: string;
+      queuePosition?: number;
+      totalQueued?: number;
+      message?: string;
+      error?: string;
+    }) => {
+      const baseName = data.assetPath.split(/[/\\]/).pop() ?? data.assetPath;
+
+      if (data.status === 'queued' && data.queuePosition != null) {
+        this.queuePositions[data.assetPath] = data.queuePosition;
+      }
+
+      this.understandingStatuses[data.assetPath] = {
+        hasUnderstanding: data.status === 'completed',
+        segmentCount: data.totalSegments ?? this.understandingStatuses[data.assetPath]?.segmentCount ?? 0,
+        processingStatus:
+          data.status === 'completed'
+            ? 'completed'
+            : data.status === 'failed'
+              ? 'failed'
+              : data.status === 'queued'
+                ? 'queued'
+                : 'processing',
+      };
+
+      if (data.status === 'completed') {
+        delete this.queuePositions[data.assetPath];
+        this.showNotification(`Analysis complete: ${baseName}`);
+      }
+
+      if (data.status === 'failed') {
+        delete this.queuePositions[data.assetPath];
+        const isCancel =
+          data.message === 'Cancelled' ||
+          data.error === 'Cancelled' ||
+          data.message?.includes('Cancel');
+        if (!isCancel) {
+          this.showNotification(`Analysis failed: ${data.error ?? data.message ?? 'Unknown error'}`);
+        }
+      }
+
+      if (data.status === 'completed' || data.status === 'failed') {
+        this.fetchAssetsData();
+      }
+      this.refreshQueueStatus().then(() => {
+        if (this.activeTab === 'assets' && this.viewMode === 'table') {
+          this.fetchTableSegments();
+        } else {
+          this.render();
+          this.attachEventListeners();
+          if (this.activeTab === 'assets') this.setupVideoThumbnails();
+        }
+      });
+    });
+    if (unsub) {
+      this.cleanupFunctions.push(unsub);
+    }
+  }
+
+  private async fetchAssetsData() {
+    const videoPaths = this.mediaFiles
+      .filter((f) => !f.isDirectory && window.electronAPI.isVideo(f.name))
+      .map((f) => f.path);
+    if (videoPaths.length === 0) {
+      this.assetsWithTags = {};
+      this.understandingStatuses = {};
+      await this.refreshQueueStatus();
+      return;
+    }
+    try {
+      const [assetsWithTagsList, statuses] = await Promise.all([
+        window.electronAPI.getAssetsWithTags(videoPaths),
+        window.electronAPI.getUnderstandingStatuses?.(videoPaths) ?? Promise.resolve({}),
+      ]);
+      this.assetsWithTags = {};
+      for (const a of assetsWithTagsList) {
+        this.assetsWithTags[a.path] = a.tags ?? [];
+      }
+      this.understandingStatuses = statuses ?? {};
+      await this.refreshQueueStatus();
+    } catch (err) {
+      console.error('[AssetsManager] fetchAssetsData error:', err);
+    }
+  }
+
+  private async refreshQueueStatus() {
+    try {
+      const items = await window.electronAPI.videoUnderstanding?.getQueueStatus?.() ?? [];
+      this.queueItems = items;
+    } catch {
+      this.queueItems = [];
+    }
+  }
+
+  private async fetchTableSegments() {
+    const filteredFiles = this.getFilteredFiles();
+    const videoPaths = filteredFiles
+      .filter((f) => window.electronAPI.isVideo(f.name))
+      .filter((f) => (this.understandingStatuses[f.path]?.hasUnderstanding) === true)
+      .map((f) => f.path);
+    if (videoPaths.length === 0) {
+      this.tableSegments = [];
+      this.render();
+      this.attachEventListeners();
+      if (this.activeTab === 'assets') this.setupVideoThumbnails();
+      return;
+    }
+    try {
+      this.tableSegments = await window.electronAPI.getSegmentsForPaths(videoPaths);
+    } catch {
+      this.tableSegments = [];
+    }
+    const maxPage = Math.max(0, Math.ceil(this.getFilteredTableSegments().length / this.itemsPerPage) - 1);
+    if (this.currentPage > maxPage) this.currentPage = maxPage;
+    this.render();
+    this.attachEventListeners();
+    if (this.activeTab === 'assets') this.setupVideoThumbnails();
+  }
+
+  /** Filter table segments by search: semantic (keyframe) + text match on description/tags */
+  private getFilteredTableSegments(): Array<{
+    path: string;
+    segmentIndex: number;
+    startTime: number;
+    endTime: number;
+    description: string | null;
+    tags: string[];
+  }> {
+    const q = this.searchQuery?.toLowerCase().trim() ?? '';
+    if (q.length < 2) return this.tableSegments;
+
+    // Semantic search: when keyframeSearch returned matches, filter to those segments
+    if (this.segmentMatchResults.length > 0) {
+      const matchFrameTimesByPath = new Map<string, Set<number>>();
+      for (const r of this.segmentMatchResults) {
+        matchFrameTimesByPath.set(r.path, new Set(r.matches.map((m) => m.frameTime)));
+      }
+      const semanticMatches = this.tableSegments.filter((seg) => {
+        const matchTimes = matchFrameTimesByPath.get(seg.path);
+        if (!matchTimes) return false;
+        return [...matchTimes].some((ft) => ft >= seg.startTime && ft < seg.endTime);
+      });
+      if (semanticMatches.length > 0) return semanticMatches;
+    }
+
+    // Text search: filter by description or tags containing the query
+    return this.tableSegments.filter((seg) => {
+      const desc = (seg.description ?? '').toLowerCase();
+      const tagMatch = seg.tags.some((t) => t.toLowerCase().includes(q));
+      return desc.includes(q) || tagMatch;
+    });
   }
 
   private loadConfiguration() {
@@ -541,6 +767,7 @@ View:
             : this.renderVideoEditor()
           }
         </div>
+        ${this.activeTab === 'assets' ? this.renderQueuePanel() : ''}
         
         <!-- Modal -->
         <div id="previewModal" class="modal">
@@ -552,6 +779,10 @@ View:
         </div>
       </div>
     `;
+  }
+
+  private formatTimeRange(startSec: number, endSec: number): string {
+    return `${this.formatTimestamp(startSec)} – ${this.formatTimestamp(endSec)}`;
   }
 
   private renderHomeScreen(): string {
@@ -676,12 +907,13 @@ View:
     }
 
     if (this.viewMode === 'table') {
-      // Table view with pagination for performance
-      const totalPages = Math.ceil(filteredFiles.length / this.itemsPerPage);
+      // Table view: clips with tags and explanation (semantically searchable)
+      const filteredSegments = this.getFilteredTableSegments();
+      const totalPages = Math.max(1, Math.ceil(filteredSegments.length / this.itemsPerPage));
       const startIndex = this.currentPage * this.itemsPerPage;
-      const endIndex = Math.min(startIndex + this.itemsPerPage, filteredFiles.length);
-      const paginatedFiles = filteredFiles.slice(startIndex, endIndex);
-      return this.renderTableView(paginatedFiles) + (totalPages > 1 ? this.renderPagination(totalPages) : '');
+      const endIndex = Math.min(startIndex + this.itemsPerPage, filteredSegments.length);
+      const paginatedSegments = filteredSegments.slice(startIndex, endIndex);
+      return this.renderSegmentsTableView(paginatedSegments) + (filteredSegments.length > this.itemsPerPage ? this.renderPagination(totalPages, filteredSegments.length) : '');
     }
 
     // Grid view with pagination for performance
@@ -700,9 +932,10 @@ View:
     `;
   }
 
-  private renderPagination(totalPages: number): string {
+  private renderPagination(totalPages: number, totalCount?: number): string {
     const prevDisabled = this.currentPage === 0 ? 'disabled' : '';
     const nextDisabled = this.currentPage >= totalPages - 1 ? 'disabled' : '';
+    const total = totalCount ?? this.getFilteredFiles().length;
     
     return `
       <div class="pagination">
@@ -710,11 +943,47 @@ View:
           ← Previous
         </button>
         <span class="pagination-info">
-          Page ${this.currentPage + 1} of ${totalPages} (${this.getFilteredFiles().length} total)
+          Page ${this.currentPage + 1} of ${totalPages} (${total} total)
         </span>
         <button class="pagination-btn" id="nextPage" ${nextDisabled}>
           Next →
         </button>
+      </div>
+    `;
+  }
+
+  private renderQueuePanel(): string {
+    const collapsed = this.queuePanelCollapsed;
+    const count = this.queueItems.length;
+    const hasItems = count > 0;
+    const label = hasItems
+      ? (count === 1 ? '1 item in queue' : `${count} items in queue`)
+      : 'Analysis queue';
+
+    const itemsHtml = this.queueItems.map((q) => {
+      const name = q.assetPath.split(/[/\\]/).pop() ?? q.assetPath;
+      const isProcessing = q.queuePosition === 0;
+      const status = isProcessing ? 'Processing' : `Queued #${q.queuePosition}`;
+      const statusClass = isProcessing ? 'queue-item--processing' : 'queue-item--queued';
+      return `
+        <div class="analysis-queue-item ${statusClass}">
+          <span class="analysis-queue-item-name">${this.escapeHtml(name)}</span>
+          <span class="analysis-queue-item-status">${status}</span>
+        </div>
+      `;
+    }).join('');
+
+    return `
+      <div class="analysis-queue-panel ${collapsed && hasItems ? 'analysis-queue-panel--collapsed' : ''}">
+        <button class="analysis-queue-header" data-action="toggle-queue-panel" type="button">
+          <span class="analysis-queue-header-label">${label}</span>
+          <span class="analysis-queue-header-chevron">${collapsed && hasItems ? '▶' : '▼'}</span>
+        </button>
+        ${!collapsed ? `
+          <div class="analysis-queue-list">
+            ${hasItems ? itemsHtml : '<div class="analysis-queue-empty">No items — click Analyze on a video to add</div>'}
+          </div>
+        ` : ''}
       </div>
     `;
   }
@@ -734,6 +1003,31 @@ View:
         const isVideo = window.electronAPI.isVideo(file.name);
         const fileUrl = window.electronAPI.getFileUrl(file.path);
         const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+        const tags = this.assetsWithTags[file.path] ?? [];
+        const status = this.understandingStatuses[file.path];
+        const isProcessing = status?.processingStatus === 'processing';
+        const isQueued = status?.processingStatus === 'queued' || file.path in this.queuePositions;
+        const hasUnderstanding = status?.hasUnderstanding ?? false;
+        const segmentMatches = this.segmentMatchResults.find((r) => r.path === file.path)?.matches ?? [];
+        const tagsHtml = tags.length > 0
+          ? `<div class="media-tags">${tags.slice(0, 3).map((t) => `<span class="media-tag">${this.escapeHtml(t)}</span>`).join('')}${tags.length > 3 ? `<span class="media-tag media-tag-more">+${tags.length - 3}</span>` : ''}</div>`
+          : '';
+        const btnDisabled = isProcessing || isQueued;
+        const btnLabel = isProcessing ? 'Analyzing...' : isQueued ? 'Queued' : hasUnderstanding ? 'Re-analyze' : 'Analyze';
+        const analyzeBtn = isVideo
+          ? `<button class="analyze-btn ${isProcessing ? 'analyzing' : ''} ${isQueued ? 'queued' : ''}" data-action="analyze" data-path="${file.path}" title="${btnLabel}" ${btnDisabled ? 'disabled' : ''}>
+              ${isProcessing ? '⟳' : isQueued ? '···' : '🔍'} ${btnLabel}
+            </button>`
+          : '';
+        const segmentChipsHtml =
+          isVideo && segmentMatches.length > 0
+            ? `<div class="segment-matches">${segmentMatches
+                .map(
+                  (m) =>
+                    `<button type="button" class="segment-match-chip" data-action="seek-segment" data-path="${file.path}" data-frame-time="${m.frameTime}" title="${this.escapeHtml(m.caption)}">${this.formatTimestamp(m.frameTime)} · ${this.escapeHtml(m.caption.slice(0, 30))}${m.caption.length > 30 ? '…' : ''}</button>`
+                )
+                .join('')}</div>`
+            : '';
         return `
           <div class="media-item" data-path="${file.path}" data-lazy-load="true">
             <div class="media-preview">
@@ -742,12 +1036,15 @@ View:
                 : isVideo
                 ? `<video data-src="${fileUrl}" muted preload="none" data-timestamp="${index * 10}" loading="lazy"></video>
                    <div class="play-overlay">▷</div>
-                   <div class="timestamp" data-duration>--:--</div>`
+                   <div class="timestamp" data-duration>--:--</div>
+                   <div class="analyze-overlay">${analyzeBtn}</div>`
                 : ''
               }
             </div>
+            ${segmentChipsHtml}
             <div class="media-info">
               <div class="media-name" title="${file.name}">${this.getDisplayName(file.name)}</div>
+              ${tagsHtml}
               <div class="media-meta">
                 <span>${sizeMB} MB</span>
               </div>
@@ -758,51 +1055,60 @@ View:
       .join('');
   }
 
-  private renderTableView(files: MediaFile[]): string {
+  private renderSegmentsTableView(segments: Array<{
+    path: string;
+    segmentIndex: number;
+    startTime: number;
+    endTime: number;
+    description: string | null;
+    tags: string[];
+  }>): string {
+    if (segments.length === 0) {
+      return `
+        <div class="table-view-container">
+          <div class="empty-state" style="padding: 3rem;">
+            <p>No analyzed clips yet</p>
+            <p style="font-size: 0.85rem; color: var(--nav-text-muted); margin-top: 0.5rem;">Click Analyze on videos in grid view to generate clips with tags and descriptions</p>
+          </div>
+        </div>
+      `;
+    }
     return `
       <div class="table-view-container">
-        <table class="assets-table">
+        <table class="assets-table assets-table--segments">
           <thead>
             <tr>
-              <th class="col-thumbnail">Thumbnail</th>
-              <th class="col-filename">Filename</th>
-              <th class="col-description">Description</th>
+              <th class="col-clip">Clip</th>
+              <th class="col-tags">Tags</th>
+              <th class="col-explanation">Explanation</th>
               <th class="col-actions">Actions</th>
             </tr>
           </thead>
           <tbody>
-            ${files.map((file, index) => {
-              const isImage = window.electronAPI.isImage(file.name);
-              const isVideo = window.electronAPI.isVideo(file.name);
-              const fileUrl = window.electronAPI.getFileUrl(file.path);
-              const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
-              const description = this.generateDescription(file);
+            ${segments.map((seg) => {
+              const fileName = seg.path.split(/[/\\]/).pop() ?? seg.path;
+              const timeRange = `${this.formatTimestamp(seg.startTime)} – ${this.formatTimestamp(seg.endTime)}`;
+              const tagsStr = seg.tags.length > 0
+                ? seg.tags.slice(0, 6).join(', ') + (seg.tags.length > 6 ? ` +${seg.tags.length - 6}` : '')
+                : '—';
+              const explanation = seg.description ?? '—';
+              const isFeatured = this.featuredFile?.path === seg.path;
               return `
-                <tr class="table-row ${this.featuredFile?.path === file.path ? 'selected' : ''}" data-path="${file.path}">
-                  <td class="col-thumbnail">
-                    <div class="table-thumbnail">
-                      ${isImage 
-                        ? `<img src="${fileUrl}" alt="${file.name}" loading="lazy" />`
-                        : isVideo
-                        ? `<video src="${fileUrl}" muted preload="none" data-src="${fileUrl}" data-timestamp="${index * 10}"></video>
-                           <div class="play-overlay-small">▷</div>`
-                        : ''
-                      }
+                <tr class="table-row table-row--segment ${isFeatured ? 'selected' : ''}" data-path="${seg.path}" data-seek="${seg.startTime}">
+                  <td class="col-clip">
+                    <div class="clip-cell">
+                      <div class="clip-source">${this.escapeHtml(fileName)}</div>
+                      <div class="clip-time">${timeRange}</div>
                     </div>
                   </td>
-                  <td class="col-filename">
-                    <div class="filename-cell">
-                      <div class="filename-main">${this.getDisplayName(file.name)}</div>
-                      <div class="filename-meta">${sizeMB} MB</div>
-                    </div>
+                  <td class="col-tags">
+                    <div class="tags-cell">${this.escapeHtml(tagsStr)}</div>
                   </td>
-                  <td class="col-description">
-                    <div class="description-cell">
-                      ${description}
-                    </div>
+                  <td class="col-explanation">
+                    <div class="explanation-cell" title="${this.escapeHtml(explanation)}">${this.escapeHtml(explanation.slice(0, 120))}${explanation.length > 120 ? '…' : ''}</div>
                   </td>
                   <td class="col-actions">
-                    <button class="table-action-btn" data-action="preview" data-path="${file.path}" title="Preview">👁</button>
+                    <button class="table-action-btn" data-action="preview-segment" data-path="${seg.path}" data-seek="${seg.startTime}" title="Preview at ${timeRange}">👁</button>
                   </td>
                 </tr>
               `;
@@ -819,10 +1125,15 @@ View:
     );
 
     if (this.searchQuery && this.searchQuery.length >= 2) {
-      const resultPaths = new Set(this.searchResults.map(r => r.path));
-      files = resultPaths.size > 0
-        ? files.filter(file => resultPaths.has(file.path))
-        : files.filter(file => file.name.toLowerCase().includes(this.searchQuery.toLowerCase()));
+      const resultPaths = new Set(this.searchResults.map((r) => r.path));
+      const segmentPaths = new Set(this.segmentMatchResults.map((r) => r.path));
+      const allMatchPaths = new Set([...resultPaths, ...segmentPaths]);
+      files =
+        allMatchPaths.size > 0
+          ? files.filter((file) => allMatchPaths.has(file.path))
+          : files.filter((file) =>
+              file.name.toLowerCase().includes(this.searchQuery.toLowerCase())
+            );
     }
 
     return files;
@@ -888,11 +1199,13 @@ View:
             this.unmountVideoEditor();
           }
           this.activeTab = tab;
+          if (tab === 'assets') {
+            await this.refreshQueueStatus();
+            if (this.viewMode === 'table') this.fetchTableSegments();
+          }
           this.render();
           this.attachEventListeners();
-          if (tab === 'assets') {
-            this.setupVideoThumbnails();
-          }
+          if (tab === 'assets') this.setupVideoThumbnails();
           if (tab === 'editor') {
             this.mountVideoEditor();
           }
@@ -1017,7 +1330,7 @@ View:
     const viewGridBtn = document.getElementById('viewGridBtn');
     viewGridBtn?.addEventListener('click', () => {
       this.viewMode = 'grid';
-      this.currentPage = 0; // Reset pagination
+      this.currentPage = 0;
       this.render();
       this.attachEventListeners();
       this.setupVideoThumbnails();
@@ -1026,10 +1339,11 @@ View:
     const viewTableBtn = document.getElementById('viewTableBtn');
     viewTableBtn?.addEventListener('click', () => {
       this.viewMode = 'table';
-      this.currentPage = 0; // Reset pagination
+      this.currentPage = 0;
       this.render();
       this.attachEventListeners();
       this.setupVideoThumbnails();
+      this.fetchTableSegments();
     });
 
     // Process all button
@@ -1078,7 +1392,7 @@ View:
           if (timeline) {
             const isHidden = timeline.style.display === 'none';
             timeline.style.display = isHidden ? 'block' : 'none';
-            const result = path ? this.timestampSearchResults.find((r) => r.path === path) : null;
+            const result = path ? this.timestampSearchResults.find((r: { path: string }) => r.path === path) : null;
             btn.textContent = isHidden
               ? (result ? `Hide matches` : 'Hide matches')
               : (result ? `+${result.matches.length - 1} more matches` : '+ more matches');
@@ -1090,6 +1404,81 @@ View:
     // Media item clicks
     document.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('.expand-timeline-btn')) return;
+
+      const queueToggle = (e.target as HTMLElement).closest('[data-action="toggle-queue-panel"]');
+      if (queueToggle) {
+        e.preventDefault();
+        this.queuePanelCollapsed = !this.queuePanelCollapsed;
+        this.render();
+        this.attachEventListeners();
+        if (this.activeTab === 'assets') this.setupVideoThumbnails();
+        return;
+      }
+
+      // Handle action buttons (Analyze, Preview) first — before media-item so Analyze works
+      const actionBtn = (e.target as HTMLElement).closest('.table-action-btn, .analyze-btn');
+      if (actionBtn) {
+        e.stopPropagation();
+        const action = actionBtn.getAttribute('data-action');
+        const filePath = actionBtn.getAttribute('data-path');
+        if (filePath) {
+          const file = this.mediaFiles.find((f) => f.path === filePath);
+          if (file && action === 'preview') {
+            this.featuredFile = file;
+            this.showPreview(file);
+          }
+          if (file && action === 'analyze' && window.electronAPI.videoUnderstanding) {
+            window.electronAPI.videoUnderstanding.enqueue(filePath, {
+              workspaceFolder: this.currentFolder,
+              workspaceId: this.currentWorkspace?.id,
+            });
+            this.understandingStatuses[filePath] = { hasUnderstanding: false, segmentCount: 0, processingStatus: 'processing' };
+            this.showNotification(`"${file.name}" added to analysis queue`);
+            this.refreshQueueStatus().then(() => {
+              this.render();
+              this.attachEventListeners();
+              this.setupVideoThumbnails();
+            });
+            this.render();
+            this.attachEventListeners();
+            this.setupVideoThumbnails();
+          }
+        }
+        return;
+      }
+
+      const seekSegmentBtn = (e.target as HTMLElement).closest('[data-action="seek-segment"]');
+      if (seekSegmentBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const filePath = seekSegmentBtn.getAttribute('data-path');
+        const frameTime = parseFloat(seekSegmentBtn.getAttribute('data-frame-time') ?? '0');
+        if (filePath) {
+          const file = this.mediaFiles.find((f) => f.path === filePath);
+          if (file) {
+            this.featuredFile = file;
+            this.showPreview(file, frameTime);
+          }
+        }
+        return;
+      }
+
+      const previewSegmentBtn = (e.target as HTMLElement).closest('[data-action="preview-segment"]');
+      if (previewSegmentBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const filePath = previewSegmentBtn.getAttribute('data-path');
+        const seekTo = parseFloat(previewSegmentBtn.getAttribute('data-seek') ?? '0');
+        if (filePath) {
+          const file = this.mediaFiles.find((f) => f.path === filePath);
+          if (file) {
+            this.featuredFile = file;
+            this.showPreview(file, seekTo);
+          }
+        }
+        return;
+      }
+
       const mediaItem = (e.target as HTMLElement).closest('.media-item');
       if (mediaItem) {
         const filePath = mediaItem.getAttribute('data-path');
@@ -1102,30 +1491,16 @@ View:
         }
       }
 
-      // Table row clicks
+      // Table row clicks (segment rows seek to timestamp)
       const tableRow = (e.target as HTMLElement).closest('.table-row');
       if (tableRow && !(e.target as HTMLElement).closest('.table-action-btn')) {
         const filePath = tableRow.getAttribute('data-path');
+        const seekTo = tableRow.getAttribute('data-seek');
         if (filePath) {
           const file = this.mediaFiles.find((f) => f.path === filePath);
           if (file) {
             this.featuredFile = file;
-            this.showPreview(file);
-          }
-        }
-      }
-
-      // Table action buttons
-      const actionBtn = (e.target as HTMLElement).closest('.table-action-btn');
-      if (actionBtn) {
-        e.stopPropagation();
-        const action = actionBtn.getAttribute('data-action');
-        const filePath = actionBtn.getAttribute('data-path');
-        if (filePath) {
-          const file = this.mediaFiles.find((f) => f.path === filePath);
-          if (file && action === 'preview') {
-            this.featuredFile = file;
-            this.showPreview(file);
+            this.showPreview(file, seekTo ? parseFloat(seekTo) : undefined);
           }
         }
       }
@@ -1165,9 +1540,10 @@ View:
     setTimeout(() => this.setupVideoThumbnails(), 100);
   }
 
-  private performSearch() {
+  private async performSearch() {
     if (!this.searchQuery || this.searchQuery.length < 2) {
       this.searchResults = [];
+      this.segmentMatchResults = [];
       this.debouncedRender();
       return;
     }
@@ -1175,6 +1551,11 @@ View:
     this.searchResults = this.mediaFiles.filter(
       (f) => !f.isDirectory && (f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q))
     );
+    try {
+      this.segmentMatchResults = (await window.electronAPI.keyframeSearch?.(this.searchQuery)) ?? [];
+    } catch {
+      this.segmentMatchResults = [];
+    }
     this.debouncedRender();
   }
 
@@ -1193,6 +1574,9 @@ View:
       requestAnimationFrame(() => {
         this.render();
         this.attachEventListeners();
+        if (this.activeTab === 'assets' && this.viewMode === 'table') {
+          this.fetchTableSegments();
+        }
         
         // Restore focus to search input if it had focus before
         if (hadSearchFocus) {
@@ -1415,6 +1799,9 @@ View:
       this.mediaFiles = files.filter((file) => 
         !file.isDirectory && window.electronAPI.isMedia(file.name)
       );
+      await this.fetchAssetsData();
+      await this.refreshQueueStatus();
+      if (this.viewMode === 'table') this.fetchTableSegments();
     } catch (error) {
       console.error('Error loading media files:', error);
       this.mediaFiles = [];
@@ -1435,7 +1822,7 @@ View:
     return `${minutes}:${secs.toString().padStart(2, '0')}`;
   }
 
-  private showPreview(file: MediaFile) {
+  private showPreview(file: MediaFile, seekToSeconds?: number) {
     const modal = document.getElementById('previewModal');
     const previewContent = document.getElementById('previewContent');
     const previewInfo = document.getElementById('previewInfo');
@@ -1446,25 +1833,43 @@ View:
     const isImage = window.electronAPI.isImage(file.name);
     const isVideo = window.electronAPI.isVideo(file.name);
     const sizeMB = (file.size / (1024 * 1024)).toFixed(2);
+    const ext = (file.name.split('.').pop() ?? 'mp4').toLowerCase();
 
     if (isImage) {
-      previewContent.innerHTML = `<img src="${fileUrl}" alt="${file.name}" />`;
+      previewContent.innerHTML = `<img src="${fileUrl}" alt="${this.escapeHtml(file.name)}" />`;
     } else if (isVideo) {
       previewContent.innerHTML = `
-        <video controls autoplay>
-          <source src="${fileUrl}" type="video/${file.name.split('.').pop()}">
+        <video controls playsinline preload="metadata">
+          <source src="${fileUrl}" type="video/${this.escapeHtml(ext)}">
           Your browser does not support the video tag.
         </video>
       `;
+      if (seekToSeconds != null && seekToSeconds > 0) {
+        const video = previewContent.querySelector('video');
+        if (video) {
+          const seek = () => {
+            video.currentTime = seekToSeconds;
+            video.removeEventListener('loadedmetadata', seek);
+          };
+          video.addEventListener('loadedmetadata', seek);
+          if (video.readyState >= 1) seek();
+        }
+      }
+    } else {
+      previewContent.innerHTML = `<p class="preview-nonmedia">No preview for this file type.</p>`;
     }
 
     previewInfo.innerHTML = `
       <div class="preview-header">
-        <h3>${file.name}</h3>
+        <h3>${this.escapeHtml(file.name)}</h3>
       </div>
       <div class="info-row">
         <span class="info-label">Size:</span>
         <span>${sizeMB} MB</span>
+      </div>
+      <div class="info-row preview-duration-row" style="display:none">
+        <span class="info-label">Duration:</span>
+        <span class="preview-duration-value">—</span>
       </div>
       <div class="info-row">
         <span class="info-label">Modified:</span>
@@ -1472,11 +1877,92 @@ View:
       </div>
       <div class="info-row">
         <span class="info-label">Path:</span>
-        <span class="info-path">${file.path}</span>
+        <span class="info-path">${this.escapeHtml(file.path)}</span>
       </div>
+      <div class="preview-meta-loading">Loading indexed metadata…</div>
     `;
 
     modal.classList.add('active');
+
+    if (isVideo) {
+      void window.electronAPI
+        .getVideoDuration(file.path)
+        .then((dur) => {
+          const row = previewInfo.querySelector('.preview-duration-row');
+          const val = previewInfo.querySelector('.preview-duration-value');
+          if (dur != null && dur > 0 && row && val) {
+            val.textContent = this.formatTimestamp(dur);
+            (row as HTMLElement).style.display = '';
+          }
+        })
+        .catch(() => {
+          /* ignore */
+        });
+    }
+
+    void window.electronAPI
+      .getAssetPreviewDetails(file.path)
+      .then((meta) => {
+        const loading = previewInfo.querySelector('.preview-meta-loading');
+        if (loading) loading.remove();
+
+        const blocks: string[] = [];
+        const u = meta.understanding;
+        const statusLabel = u.processingStatus;
+        blocks.push(`
+        <div class="preview-section">
+          <h4 class="preview-section-title">Video understanding</h4>
+          <div class="info-row"><span class="info-label">Index status:</span><span>${this.escapeHtml(statusLabel)}</span></div>
+          <div class="info-row"><span class="info-label">Segments:</span><span>${u.segmentCount}${u.hasUnderstanding ? '' : ' — use <strong>Analyze</strong> on this asset to create scene segments'}</span></div>
+        </div>
+      `);
+
+        if (!meta.inDatabase) {
+          blocks.push(
+            `<div class="preview-section preview-section-muted"><p>Not in the asset database yet. Open this folder as a workspace in the editor or run <strong>Analyze</strong> to index tags and transcripts.</p></div>`
+          );
+        } else {
+          if (meta.tags.length) {
+            blocks.push(`
+            <div class="preview-section">
+              <h4 class="preview-section-title">Tags</h4>
+              <div class="preview-tags">${meta.tags.map((t) => `<span class="media-tag">${this.escapeHtml(t)}</span>`).join('')}</div>
+            </div>
+          `);
+          }
+          if (meta.captions.length) {
+            const capText = meta.captions.join('\n\n');
+            blocks.push(`
+            <div class="preview-section">
+              <h4 class="preview-section-title">Captions / scene descriptions</h4>
+              <pre class="preview-text-block">${this.escapeHtml(capText)}</pre>
+            </div>
+          `);
+          }
+          if (meta.transcriptPreview) {
+            blocks.push(`
+            <div class="preview-section">
+              <h4 class="preview-section-title">Transcript (preview)</h4>
+              <pre class="preview-text-block">${this.escapeHtml(meta.transcriptPreview)}</pre>
+            </div>
+          `);
+          }
+          if (!meta.tags.length && !meta.captions.length && !meta.transcriptPreview) {
+            blocks.push(
+              `<div class="preview-section preview-section-muted"><p>No tags, captions, or transcript stored for this asset yet. Run analysis to populate metadata.</p></div>`
+            );
+          }
+        }
+
+        previewInfo.insertAdjacentHTML('beforeend', blocks.join(''));
+      })
+      .catch(() => {
+        const loading = previewInfo.querySelector('.preview-meta-loading');
+        if (loading) {
+          loading.textContent = 'Could not load indexed metadata.';
+          loading.classList.add('preview-meta-error');
+        }
+      });
   }
 }
 

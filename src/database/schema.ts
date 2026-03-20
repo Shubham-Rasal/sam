@@ -1,6 +1,6 @@
 // Database schema definitions for the VLM auto-tagging system
 
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export const CREATE_TABLES_SQL = `
 -- Workspaces table: stores workspace/namespace information
@@ -62,6 +62,21 @@ CREATE TABLE IF NOT EXISTS transcripts (
   FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
 );
 
+-- Video segments table: stores Gemini video understanding results per 60s segment
+CREATE TABLE IF NOT EXISTS video_segments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  asset_id INTEGER NOT NULL,
+  segment_index INTEGER NOT NULL,
+  start_time REAL NOT NULL,
+  end_time REAL NOT NULL,
+  description TEXT,
+  tags_json TEXT,
+  key_moments_json TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE,
+  UNIQUE(asset_id, segment_index)
+);
+
 -- Embeddings table: stores vector embeddings for semantic search
 CREATE TABLE IF NOT EXISTS embeddings (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -91,6 +106,7 @@ CREATE INDEX IF NOT EXISTS idx_tags_tag ON tags(tag);
 CREATE INDEX IF NOT EXISTS idx_captions_asset_id ON captions(asset_id);
 CREATE INDEX IF NOT EXISTS idx_transcripts_asset_id ON transcripts(asset_id);
 CREATE INDEX IF NOT EXISTS idx_embeddings_asset_id ON embeddings(asset_id);
+CREATE INDEX IF NOT EXISTS idx_video_segments_asset_id ON video_segments(asset_id);
 
 -- Full-text search virtual table for tags and captions
 -- Note: Not using contentless mode so we can easily update/delete
@@ -149,6 +165,18 @@ export interface Embedding {
   embedding: Buffer;
   embedding_type: 'caption' | 'transcript' | 'combined' | 'keyframe';
   dimension: number;
+  created_at: string;
+}
+
+export interface VideoSegment {
+  id: number;
+  asset_id: number;
+  segment_index: number;
+  start_time: number;
+  end_time: number;
+  description: string | null;
+  tags_json: string | null;
+  key_moments_json: string | null;
   created_at: string;
 }
 

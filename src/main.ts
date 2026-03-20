@@ -18,6 +18,11 @@ import {
   getAssetByPath,
   getTagsForAsset,
   getCaptionsForAsset,
+  getVideoUnderstandingStatus,
+  getAssetPreviewDetails,
+  getSegmentsForPaths,
+  hybridSearch,
+  hybridKeyframeSearch,
   upsertWorkspace,
   getAllWorkspaces,
   getWorkspaceByPath,
@@ -27,6 +32,7 @@ import {
   type Workspace,
 } from './database';
 import { parsePromptToJson } from './services/gemini-service';
+import { generateEmbedding } from './services/embedding-service';
 import { startBridge, updateBridgeState, stopBridge } from './services/opencode-bridge';
 import {
   runAgent,
@@ -37,6 +43,11 @@ import {
   stopOpenCodeServer,
 } from './services/opencode-agent';
 import { downloadFromPexels, downloadFromYoutube } from './services/download-service';
+import { isImageMediaPath } from './editor/media-utils';
+import {
+  retryVideoSegment,
+} from './services/video-understanding-service';
+import { enqueue as enqueueAnalysis, getQueue as getAnalysisQueue } from './services/analysis-queue';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -453,12 +464,18 @@ function registerIpcHandlers() {
         spec: { clips: unknown[]; captions: unknown[]; overlays: unknown[] };
         currentTime: number;
         workspaceFolder: string | null;
+        selectedClipId?: string | null;
+        selectedTrackId?: string | null;
+        selectedClipIds?: string[];
       }
     ) => {
       updateBridgeState({
         spec: payload.spec as import('./editor/types').EditSpec,
         currentTime: payload.currentTime,
         workspaceFolder: payload.workspaceFolder,
+        selectedClipId: payload.selectedClipId ?? null,
+        selectedTrackId: payload.selectedTrackId ?? null,
+        selectedClipIds: payload.selectedClipIds ?? [],
       });
     }
   );
@@ -511,6 +528,149 @@ function registerIpcHandlers() {
         resolve(null);
       });
     });
+  });
+
+  ipcMain.handle(
+    'video:enqueueUnderstanding',
+    async (
+      _event,
+      payload: { assetPath: string; workspaceId?: number | null; workspaceFolder?: string | null }
+    ) => {
+      const { assetPath, workspaceId, workspaceFolder } = payload;
+      if (!assetPath || typeof assetPath !== 'string') {
+        throw new Error('assetPath is required');
+      }
+      const workspace = workspaceFolder ? getWorkspaceByPath(workspaceFolder) : undefined;
+      const contextPrompt = workspace?.context_prompt ?? null;
+      const win = BrowserWindow.getAllWindows()[0];
+      const sendProgress = (p: { assetPath: string; status: string; [key: string]: unknown }) => {
+        if (win && !win.isDestroyed()) {
+          win.webContents.send('video:understanding:progress', p);
+        }
+      };
+      return enqueueAnalysis(
+        {
+          assetPath,
+          workspaceId: workspaceId ?? workspace?.id ?? null,
+          contextPrompt,
+        },
+        sendProgress
+      );
+    }
+  );
+
+  ipcMain.handle('video:getUnderstandingStatus', (_event, assetPath: string) => {
+    return getVideoUnderstandingStatus(assetPath);
+  });
+
+  ipcMain.handle('video:getQueueStatus', () => {
+    return getAnalysisQueue();
+  });
+
+  ipcMain.handle(
+    'video:retrySegment',
+    async (
+      _event,
+      payload: { assetPath: string; segmentIndex: number; workspaceId?: number | null; workspaceFolder?: string | null }
+    ) => {
+      const { assetPath, segmentIndex, workspaceId, workspaceFolder } = payload;
+      if (!assetPath || typeof assetPath !== 'string') {
+        throw new Error('assetPath is required');
+      }
+      if (typeof segmentIndex !== 'number' || segmentIndex < 0) {
+        throw new Error('segmentIndex is required');
+      }
+      const workspace = workspaceFolder ? getWorkspaceByPath(workspaceFolder) : undefined;
+      const contextPrompt = workspace?.context_prompt ?? null;
+      await retryVideoSegment(
+        assetPath,
+        segmentIndex,
+        workspaceId ?? workspace?.id ?? null,
+        contextPrompt,
+        (progress) => {
+          const win = BrowserWindow.getAllWindows()[0];
+          if (win && !win.isDestroyed()) {
+            win.webContents.send('video:understanding:progress', progress);
+          }
+        }
+      );
+    }
+  );
+
+  ipcMain.handle('assets:getWithTags', (_event, paths: string[]) => {
+    return getAssetsWithTags(Array.isArray(paths) ? paths : []);
+  });
+
+  ipcMain.handle('assets:getUnderstandingStatuses', (_event, paths: string[]) => {
+    const pathList = Array.isArray(paths) ? paths : [];
+    const result: Record<string, { hasUnderstanding: boolean; segmentCount: number; processingStatus: string }> = {};
+    for (const p of pathList) {
+      result[p] = getVideoUnderstandingStatus(p);
+    }
+    return result;
+  });
+
+  ipcMain.handle('assets:getPreviewDetails', (_event, assetPath: string) => {
+    if (!assetPath || typeof assetPath !== 'string') {
+      return {
+        inDatabase: false,
+        tags: [],
+        captions: [],
+        transcriptPreview: '',
+        understanding: { hasUnderstanding: false, segmentCount: 0, processingStatus: 'pending' },
+      };
+    }
+    return getAssetPreviewDetails(assetPath);
+  });
+
+  ipcMain.handle('assets:getSegmentsForPaths', (_event, paths: string[]) => {
+    try {
+      return getSegmentsForPaths(Array.isArray(paths) ? paths : []);
+    } catch (err) {
+      console.error('[assets:getSegmentsForPaths]', err);
+      return [];
+    }
+  });
+
+  ipcMain.handle('assets:hybridSearch', async (_event, query: string) => {
+    const q = typeof query === 'string' ? query.trim() : '';
+    if (!q) return [];
+    let embedding: Float32Array | undefined;
+    try {
+      embedding = await generateEmbedding(q);
+    } catch {
+      // FTS-only search
+    }
+    const rows = hybridSearch(q, embedding, 50);
+    return rows
+      .filter((r) => /\.(mp4|webm|mov|avi|mkv|ogg)$/i.test(r.asset.path))
+      .map((r) => ({
+        path: r.asset.path,
+        tags: r.tags.map((t) => t.tag),
+        caption: r.captions[0]?.caption ?? null,
+        score: r.score,
+      }));
+  });
+
+  ipcMain.handle('assets:keyframeSearch', async (_event, query: string) => {
+    const q = typeof query === 'string' ? query.trim() : '';
+    if (!q) return [];
+    let embedding: Float32Array | undefined;
+    try {
+      embedding = await generateEmbedding(q);
+    } catch {
+      // FTS-only search
+    }
+    const results = hybridKeyframeSearch(q, embedding, 20);
+    return results
+      .filter((r) => /\.(mp4|webm|mov|avi|mkv|ogg)$/i.test(r.asset.path))
+      .map((r) => ({
+        path: r.asset.path,
+        matches: r.matches.slice(0, 3).map((m) => ({
+          frameTime: m.frameTime,
+          caption: m.caption,
+        })),
+      }));
   });
 
   ipcMain.handle('editor:selectOutputPath', async () => {
@@ -635,24 +795,45 @@ function registerIpcHandlers() {
           (a.timelineStart ?? 0) - (b.timelineStart ?? 0)
         );
 
-        // Trim each clip, normalize to same resolution/fps for concat compatibility
+        type RenderClip = {
+          videoPath: string;
+          start: number;
+          end: number;
+          mediaType?: string;
+        };
+        const isClipImage = (clip: RenderClip): boolean =>
+          clip.mediaType === 'image' || isImageMediaPath(clip.videoPath);
+
+        // Trim each clip (or loop stills), normalize to same resolution/fps for concat compatibility
         const videoOutputs: string[] = [];
         const audioOutputs: string[] = [];
-        clipsToRender.forEach((clip: { videoPath: string; start: number; end: number }, i: number) => {
+        clipsToRender.forEach((clip: RenderClip, i: number) => {
           const vLabel = `v${i}`;
           const aLabel = `a${i}`;
-          filterParts.push(
-            `[${i}:v]trim=start=${clip.start}:end=${clip.end},setpts=PTS-STARTPTS,` +
-            `scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
-            `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
-            `format=yuv420p,fps=${OUTPUT_FPS}[${vLabel}]`
-          );
+          const image = isClipImage(clip);
+          const dur = Math.max(clip.end - clip.start, 1 / OUTPUT_FPS);
+          if (image) {
+            filterParts.push(
+              `[${i}:v]scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
+                `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
+                `format=yuv420p,fps=${OUTPUT_FPS}[${vLabel}]`
+            );
+            filterParts.push(
+              `anullsrc=r=48000:cl=stereo,atrim=end=${dur},asetpts=PTS-STARTPTS[${aLabel}]`
+            );
+          } else {
+            filterParts.push(
+              `[${i}:v]trim=start=${clip.start}:end=${clip.end},setpts=PTS-STARTPTS,` +
+                `scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
+                `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
+                `format=yuv420p,fps=${OUTPUT_FPS}[${vLabel}]`
+            );
+            filterParts.push(
+              `[${i}:a]atrim=start=${clip.start}:end=${clip.end},asetpts=PTS-STARTPTS,` +
+                `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[${aLabel}]`
+            );
+          }
           videoOutputs.push(`[${vLabel}]`);
-          // Trim and normalize audio for concat (48kHz stereo for compatibility)
-          filterParts.push(
-            `[${i}:a]atrim=start=${clip.start}:end=${clip.end},asetpts=PTS-STARTPTS,` +
-            `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[${aLabel}]`
-          );
           audioOutputs.push(`[${aLabel}]`);
         });
 
@@ -686,8 +867,20 @@ function registerIpcHandlers() {
         const runFfmpegWithAudio = (): Promise<void> =>
           new Promise((resolve, reject) => {
             let cmd = ffmpeg();
-            clipsToRender.forEach((clip: { videoPath: string }) => {
-              cmd = cmd.input(clip.videoPath);
+            clipsToRender.forEach((clip: RenderClip) => {
+              if (isClipImage(clip)) {
+                const dur = Math.max(clip.end - clip.start, 1 / OUTPUT_FPS);
+                cmd = cmd.input(clip.videoPath).inputOptions([
+                  '-loop',
+                  '1',
+                  '-t',
+                  String(dur),
+                  '-framerate',
+                  String(OUTPUT_FPS),
+                ]);
+              } else {
+                cmd = cmd.input(clip.videoPath);
+              }
             });
             cmd = cmd
               .outputOptions([
@@ -753,18 +946,27 @@ function registerIpcHandlers() {
 
         const runFfmpegVideoOnly = (): Promise<void> => {
           const videoOnlyFilterParts: string[] = [];
-          clipsToRender.forEach((clip: { videoPath: string; start: number; end: number }, i: number) => {
+          const voLabels: string[] = [];
+          clipsToRender.forEach((clip: RenderClip, i: number) => {
             const outLabel = `v${i}`;
-            videoOnlyFilterParts.push(
-              `[${i}:v]trim=start=${clip.start}:end=${clip.end},setpts=PTS-STARTPTS,` +
-              `scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
-              `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
-              `format=yuv420p,fps=${OUTPUT_FPS}[${outLabel}]`
-            );
+            voLabels.push(`[${outLabel}]`);
+            if (isClipImage(clip)) {
+              videoOnlyFilterParts.push(
+                `[${i}:v]scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
+                  `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
+                  `format=yuv420p,fps=${OUTPUT_FPS}[${outLabel}]`
+              );
+            } else {
+              videoOnlyFilterParts.push(
+                `[${i}:v]trim=start=${clip.start}:end=${clip.end},setpts=PTS-STARTPTS,` +
+                  `scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
+                  `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
+                  `format=yuv420p,fps=${OUTPUT_FPS}[${outLabel}]`
+              );
+            }
           });
-          const concatInputsVideoOnly = videoOutputs.join('');
           videoOnlyFilterParts.push(
-            `${concatInputsVideoOnly}concat=n=${clipsToRender.length}:v=1:a=0[vout]`
+            `${voLabels.join('')}concat=n=${clipsToRender.length}:v=1:a=0[vout]`
           );
           let lastLabel = 'vout';
           textItems.forEach((item, i) => {
@@ -784,8 +986,20 @@ function registerIpcHandlers() {
 
           return new Promise((resolve, reject) => {
             let cmd = ffmpeg();
-            clipsToRender.forEach((clip: { videoPath: string }) => {
-              cmd = cmd.input(clip.videoPath);
+            clipsToRender.forEach((clip: RenderClip) => {
+              if (isClipImage(clip)) {
+                const dur = Math.max(clip.end - clip.start, 1 / OUTPUT_FPS);
+                cmd = cmd.input(clip.videoPath).inputOptions([
+                  '-loop',
+                  '1',
+                  '-t',
+                  String(dur),
+                  '-framerate',
+                  String(OUTPUT_FPS),
+                ]);
+              } else {
+                cmd = cmd.input(clip.videoPath);
+              }
             });
             cmd = cmd
               .outputOptions([

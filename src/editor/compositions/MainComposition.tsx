@@ -5,9 +5,11 @@ import {
   useVideoConfig,
   Video,
   Audio,
+  Img,
 } from 'remotion';
 import type { EditSpec, Caption, Overlay } from '../types';
-import { getVideoTracks, getClipsForTrack } from '../spec-utils';
+import { getVideoTracksCompositionOrder, getClipsForTrack } from '../spec-utils';
+import { isImageClip } from '../media-utils';
 
 const FPS = 30;
 
@@ -97,7 +99,7 @@ interface MainCompositionProps {
 
 export const MainComposition: React.FC<MainCompositionProps> = ({ spec }) => {
   const { width, height } = useVideoConfig();
-  const videoTracks = getVideoTracks(spec);
+  const videoTracks = getVideoTracksCompositionOrder(spec);
   const audioClips = spec.audioClips ?? [];
 
   const videoContent = (
@@ -118,12 +120,19 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec }) => {
               durationInFrames={durationInFrames}
               name={`Clip ${clip.id}`}
             >
-              <Video
-                src={src}
-                trimBefore={trimBefore}
-                trimAfter={trimAfter}
-                style={{ width, height, objectFit: 'contain' }}
-              />
+              {isImageClip(clip) ? (
+                <Img
+                  src={src}
+                  style={{ width, height, objectFit: 'contain' }}
+                />
+              ) : (
+                <Video
+                  src={src}
+                  trimBefore={trimBefore}
+                  trimAfter={trimAfter}
+                  style={{ width, height, objectFit: 'contain' }}
+                />
+              )}
             </Sequence>
           );
         })

@@ -5,6 +5,7 @@ import { MainComposition, getMainCompositionDuration } from './compositions/Main
 import { IconPlayCircle, IconArrowLeft } from './EditorIcons';
 import type { EditSpec, Clip, AspectRatioId } from './types';
 import { ASPECT_RATIO_PRESETS } from './types';
+import { isImageClip } from './media-utils';
 
 const FPS = 30;
 
@@ -36,7 +37,7 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
 
   useEffect(() => {
     const v = videoRef.current;
-    if (!v || !selectedClip) return;
+    if (!v || !selectedClip || isImageClip(selectedClip)) return;
     v.currentTime = selectedClip.start;
   }, [selectedClip?.id, selectedClip?.start]);
 
@@ -46,7 +47,7 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
         <div className="editor-player-empty-icon">
           <IconPlayCircle />
         </div>
-        <p>Add clips from the bin or search above to preview</p>
+        <p>Add video or images from the bin to preview</p>
       </div>
     );
   }
@@ -59,21 +60,34 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
     return (
       <div className="editor-player-panel">
         <div className="editor-player-clip-preview">
-          <video
-            ref={videoRef}
-            src={url}
-            style={{
-              width: '100%',
-              maxHeight: '100%',
-              aspectRatio: `${compositionWidth} / ${compositionHeight}`,
-              objectFit: 'contain',
-            }}
-            onLoadedMetadata={() => {
-              if (videoRef.current) {
-                videoRef.current.currentTime = selectedClip.start;
-              }
-            }}
-          />
+          {isImageClip(selectedClip) ? (
+            <img
+              src={url}
+              alt=""
+              style={{
+                width: '100%',
+                maxHeight: '100%',
+                aspectRatio: `${compositionWidth} / ${compositionHeight}`,
+                objectFit: 'contain',
+              }}
+            />
+          ) : (
+            <video
+              ref={videoRef}
+              src={url}
+              style={{
+                width: '100%',
+                maxHeight: '100%',
+                aspectRatio: `${compositionWidth} / ${compositionHeight}`,
+                objectFit: 'contain',
+              }}
+              onLoadedMetadata={() => {
+                if (videoRef.current) {
+                  videoRef.current.currentTime = selectedClip.start;
+                }
+              }}
+            />
+          )}
           <button
             type="button"
             className="editor-player-back-btn"

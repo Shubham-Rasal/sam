@@ -6,11 +6,35 @@ interface PermissionRequest {
   title: string;
   type: string;
   metadata: Record<string, unknown>;
+  promptBody?: string;
+}
+
+function extractQuestionTextFromToolInput(
+  tool: string,
+  input: Record<string, unknown> | undefined
+): string {
+  const i = input ?? {};
+  const keys = ['question', 'message', 'prompt', 'text', 'title', 'body'] as const;
+  for (const k of keys) {
+    const v = i[k];
+    if (typeof v === 'string' && v.trim()) return v.trim();
+  }
+  const strVals = Object.values(i).filter(
+    (v): v is string => typeof v === 'string' && v.trim().length > 0
+  );
+  if (strVals.length === 1) return strVals[0].trim();
+  return '';
+}
+
+function isQuestionLikeTool(tool: string | undefined): boolean {
+  if (!tool) return false;
+  const t = tool.toLowerCase();
+  return t === 'question' || t.includes('question');
 }
 
 interface ToolActivity {
   tool: string;
-  status: string;
+  status: 'running' | 'pending' | string;
   title: string;
 }
 
@@ -40,9 +64,9 @@ function MessageBlock({ msg }: { msg: ChatMessage }) {
   const kind = msg.kind ?? msg.role;
   if (kind === 'reasoning') {
     return (
-      <details className="editor-prompt-message editor-prompt-message-reasoning">
-        <summary>Thinking</summary>
-        <pre className="editor-agent-reasoning-content">{msg.text}</pre>
+      <details className="editor-agent-reasoning">
+        <summary className="editor-agent-reasoning-summary">Reasoning</summary>
+        <pre className="editor-agent-reasoning-body">{msg.text}</pre>
       </details>
     );
   }
@@ -87,6 +111,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
   const [streamingReasoning, setStreamingReasoning] = useState('');
   const [isRunning, setIsRunning] = useState(false);
   const [pendingPermission, setPendingPermission] = useState<PermissionRequest | null>(null);
+  const [agentQuestionText, setAgentQuestionText] = useState<string | null>(null);
   const [activeTools, setActiveTools] = useState<ToolActivity[]>([]);
   const [streamingTodos, setStreamingTodos] = useState<TodoItem[]>([]);
   const completedToolsThisTurnRef = useRef<ChatMessage[]>([]);
@@ -158,6 +183,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
     const unsubDone = api.onDone?.(() => {
       setIsRunning(false);
       setActiveTools([]);
+      setAgentQuestionText(null);
       const reasoning = streamingReasoningRef.current;
       const todos = streamingTodosRef.current;
       const text = streamingTextRef.current;
@@ -169,13 +195,6 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
       streamingTextRef.current = '';
       setMessages((m) => {
         const next = [...m];
-        for (const msg of completedReasoningPartsRef.current) {
-          next.push(msg);
-        }
-        completedReasoningPartsRef.current = [];
-        if (reasoning) {
-          next.push({ role: 'assistant', kind: 'reasoning', text: reasoning });
-        }
         for (const msg of completedToolsThisTurnRef.current) {
           next.push(msg);
         }
@@ -186,6 +205,13 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
         if (text) {
           next.push({ role: 'assistant', text });
         }
+        for (const msg of completedReasoningPartsRef.current) {
+          next.push(msg);
+        }
+        completedReasoningPartsRef.current = [];
+        if (reasoning) {
+          next.push({ role: 'assistant', kind: 'reasoning', text: reasoning });
+        }
         return next;
       });
     });
@@ -193,6 +219,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
     const unsubError = api.onError?.((data) => {
       setIsRunning(false);
       setActiveTools([]);
+      setAgentQuestionText(null);
       setStreamingTodos([]);
       setStreamingText('');
       setStreamingReasoning('');
@@ -205,15 +232,24 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
     });
 
     const unsubTool = api.onTool?.((data) => {
-      if (data.status === 'running') {
+      if (isQuestionLikeTool(data.tool)) {
+        if (data.status === 'running' || data.status === 'pending') {
+          const q = extractQuestionTextFromToolInput(data.tool, data.input);
+          setAgentQuestionText(q || data.title || null);
+        } else {
+          setAgentQuestionText(null);
+        }
+      }
+      if (data.status === 'running' || data.status === 'pending') {
         setActiveTools((prev) => {
           const existing = prev.findIndex((t) => t.tool === data.tool);
+          const row = { tool: data.tool, status: data.status, title: data.title };
           if (existing >= 0) {
             const next = [...prev];
-            next[existing] = { tool: data.tool, status: data.status, title: data.title };
+            next[existing] = row;
             return next;
           }
-          return [...prev, { tool: data.tool, status: data.status, title: data.title }];
+          return [...prev, row];
         });
       } else if (data.status === 'completed' || data.status === 'error') {
         setActiveTools((prev) => prev.filter((t) => t.tool !== data.tool));
@@ -264,6 +300,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
       streamingTodosRef.current = [];
       streamingTextRef.current = '';
       setIsRunning(true);
+      setAgentQuestionText(null);
 
       try {
         await window.electronAPI.agent.send({
@@ -295,6 +332,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
     setStreamingTodos([]);
     setActiveTools([]);
     setPendingPermission(null);
+    setAgentQuestionText(null);
   }, []);
 
   const handleCancel = useCallback(() => {
@@ -314,10 +352,13 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
     [pendingPermission]
   );
 
-  // Allow input when agent is waiting for a question answer (question tool running)
-  const isWaitingForQuestion = activeTools.some(
-    (t) => t.status === 'running' && (t.tool === 'question' || t.tool?.toLowerCase?.().includes?.('question'))
-  );
+  // Allow input when agent is waiting for a question answer (question tool running/pending)
+  const isWaitingForQuestion =
+    !!agentQuestionText ||
+    activeTools.some(
+      (t) =>
+        (t.status === 'running' || t.status === 'pending') && isQuestionLikeTool(t.tool)
+    );
   const inputDisabled = (isRunning && !isWaitingForQuestion) || !!pendingPermission;
 
   return (
@@ -347,13 +388,18 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
           <MessageBlock key={i} msg={msg} />
         ))}
 
-        {/* Streaming reasoning (thinking) - first */}
         {streamingReasoning && (
-          <div className="editor-prompt-message editor-prompt-message-reasoning editor-prompt-message-streaming">
-            <details className="editor-agent-reasoning-details" open>
-              <summary>Thinking</summary>
-              <pre className="editor-agent-reasoning-content">{streamingReasoning}</pre>
-            </details>
+          <details className="editor-agent-reasoning">
+            <summary className="editor-agent-reasoning-summary">Reasoning</summary>
+            <pre className="editor-agent-reasoning-body">{streamingReasoning}</pre>
+          </details>
+        )}
+
+        {agentQuestionText && (
+          <div className="editor-agent-question-card" role="status">
+            <div className="editor-agent-question-label">The assistant is asking</div>
+            <div className="editor-agent-question-text">{agentQuestionText}</div>
+            <div className="editor-agent-question-hint">Reply in the box below.</div>
           </div>
         )}
 
@@ -400,6 +446,9 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
           <div className="editor-agent-permission">
             <div className="editor-agent-permission-title">Permission required</div>
             <div className="editor-agent-permission-desc">{pendingPermission.title}</div>
+            {pendingPermission.promptBody?.trim() && (
+              <pre className="editor-agent-permission-body">{pendingPermission.promptBody}</pre>
+            )}
             <div className="editor-agent-permission-actions">
               <button
                 type="button"

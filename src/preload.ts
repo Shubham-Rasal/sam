@@ -61,6 +61,38 @@ try {
     getVideoDuration: (filePath: string) =>
       ipcRenderer.invoke('video:getDuration', filePath),
 
+    // Get assets with tags (for display)
+    getAssetsWithTags: (paths: string[]) =>
+      ipcRenderer.invoke('assets:getWithTags', paths),
+
+    // Get video understanding status for multiple paths
+    getUnderstandingStatuses: (paths: string[]) =>
+      ipcRenderer.invoke('assets:getUnderstandingStatuses', paths),
+
+    // Indexed metadata for a single asset (preview modal)
+    getAssetPreviewDetails: (assetPath: string) =>
+      ipcRenderer.invoke('assets:getPreviewDetails', assetPath),
+
+    // Segments (clips) for table view — path, time range, tags, description
+    getSegmentsForPaths: (paths: string[]) =>
+      ipcRenderer.invoke('assets:getSegmentsForPaths', paths) as Promise<
+        Array<{ path: string; segmentIndex: number; startTime: number; endTime: number; description: string | null; tags: string[] }>
+      >,
+
+    /** Semantic + keyword search over indexed assets (used by prompt chat). alias: vlm */
+    vlm: {
+      search: (query: string) =>
+        ipcRenderer.invoke('assets:hybridSearch', query) as Promise<
+          Array<{ path: string; tags: string[]; caption: string | null; score: number }>
+        >,
+    },
+
+    /** Keyframe/segment search — returns per-segment matches with timestamps */
+    keyframeSearch: (query: string) =>
+      ipcRenderer.invoke('assets:keyframeSearch', query) as Promise<
+        Array<{ path: string; matches: Array<{ frameTime: number; caption: string }> }>
+      >,
+
     // Check if file is an image
     isImage,
     
@@ -152,9 +184,27 @@ try {
         ipcRenderer.on('agent:tool', handler);
         return () => ipcRenderer.removeListener('agent:tool', handler);
       },
-      onPermissionPending: (callback: (data: { permissionId: string; sessionId: string; title: string; type: string; metadata: Record<string, unknown> }) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: { permissionId: string; sessionId: string; title: string; type: string; metadata: Record<string, unknown> }) =>
-          callback(data);
+      onPermissionPending: (
+        callback: (data: {
+          permissionId: string;
+          sessionId: string;
+          title: string;
+          type: string;
+          metadata: Record<string, unknown>;
+          promptBody?: string;
+        }) => void
+      ) => {
+        const handler = (
+          _event: Electron.IpcRendererEvent,
+          data: {
+            permissionId: string;
+            sessionId: string;
+            title: string;
+            type: string;
+            metadata: Record<string, unknown>;
+            promptBody?: string;
+          }
+        ) => callback(data);
         ipcRenderer.on('agent:permission_pending', handler);
         return () => ipcRenderer.removeListener('agent:permission_pending', handler);
       },
@@ -168,6 +218,50 @@ try {
       },
     },
 
+    // ============ Video Understanding API ============
+
+    videoUnderstanding: {
+      enqueue: (assetPath: string, options?: { workspaceId?: number | null; workspaceFolder?: string | null }) =>
+        ipcRenderer.invoke('video:enqueueUnderstanding', {
+          assetPath,
+          workspaceId: options?.workspaceId,
+          workspaceFolder: options?.workspaceFolder,
+        }) as Promise<{ queuePosition: number }>,
+      retrySegment: (assetPath: string, segmentIndex: number, options?: { workspaceId?: number | null; workspaceFolder?: string | null }) =>
+        ipcRenderer.invoke('video:retrySegment', {
+          assetPath,
+          segmentIndex,
+          workspaceId: options?.workspaceId,
+          workspaceFolder: options?.workspaceFolder,
+        }),
+      getStatus: (assetPath: string) =>
+        ipcRenderer.invoke('video:getUnderstandingStatus', assetPath),
+      getQueueStatus: () =>
+        ipcRenderer.invoke('video:getQueueStatus') as Promise<Array<{ assetPath: string; queuePosition: number }>>,
+      onProgress: (callback: (data: {
+        assetPath: string;
+        status: string;
+        segmentIndex?: number;
+        totalSegments?: number;
+        message?: string;
+        error?: string;
+      }) => void) => {
+        const handler = (
+          _event: Electron.IpcRendererEvent,
+          data: {
+            assetPath: string;
+            status: string;
+            segmentIndex?: number;
+            totalSegments?: number;
+            message?: string;
+            error?: string;
+          }
+        ) => callback(data);
+        ipcRenderer.on('video:understanding:progress', handler);
+        return () => ipcRenderer.removeListener('video:understanding:progress', handler);
+      },
+    },
+
     // ============ Video Editor API ============
 
     editor: {
@@ -178,6 +272,9 @@ try {
         spec: unknown;
         currentTime: number;
         workspaceFolder: string | null;
+        selectedClipId?: string | null;
+        selectedTrackId?: string | null;
+        selectedClipIds?: string[];
       }) => ipcRenderer.invoke('editor:spec:sync', payload),
 
       selectOutputPath: () =>

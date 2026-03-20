@@ -46,6 +46,9 @@ import type {
   AspectRatioId,
 } from './types';
 import { ASPECT_RATIO_PRESETS } from './types';
+import { isImageClip, isImageMediaPath } from './media-utils';
+
+const AGENT_UNDO_STACK_MAX = 40;
 
 const FPS = 30;
 const DEFAULT_CLIP_DURATION = 10;
@@ -84,6 +87,28 @@ async function getVideoDuration(videoPath: string): Promise<number> {
 
 function generateId(): string {
   return `id_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+/** Split a clip at a timeline time `splitAt` (seconds). Returns null if split invalid. */
+function splitClipAtTimeline(clip: Clip, timelineStart: number, splitAt: number): [Clip, Clip] | null {
+  const dur = clip.end - clip.start;
+  const timelineEnd = timelineStart + dur;
+  if (splitAt <= timelineStart || splitAt >= timelineEnd) return null;
+  const id1 = generateId();
+  const id2 = generateId();
+  if (isImageClip(clip)) {
+    const firstLen = splitAt - timelineStart;
+    const secondLen = dur - firstLen;
+    return [
+      { ...clip, id: id1, start: 0, end: firstLen, timelineStart },
+      { ...clip, id: id2, start: 0, end: secondLen, timelineStart: splitAt },
+    ];
+  }
+  const splitPoint = clip.start + (splitAt - timelineStart);
+  return [
+    { ...clip, id: id1, start: clip.start, end: splitPoint, timelineStart },
+    { ...clip, id: id2, start: splitPoint, end: clip.end, timelineStart: splitAt },
+  ];
 }
 
 function trimSpecToRange(
@@ -299,12 +324,23 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
   const [inPoint, setInPoint] = useState<number | null>(null);
   const [outPoint, setOutPoint] = useState<number | null>(null);
   const [aspectRatio, setAspectRatio] = useState<AspectRatioId>('16:9');
+  const [activityBanner, setActivityBanner] = useState<{ text: string; kind: 'info' | 'success' } | null>(null);
+  const activityBannerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const playerRef = useRef<PlayerRef>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
 
   const hasPlayer = spec.clips.length > 0 && !selectedClipId;
   const renderCountRef = useRef(0);
   const showPerfOverlay = shouldShowPerformanceOverlay();
+
+  useEffect(() => {
+    return () => {
+      if (activityBannerTimeoutRef.current) {
+        clearTimeout(activityBannerTimeoutRef.current);
+        activityBannerTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   const playerFrame = useSyncExternalStore(
     useCallback(
@@ -457,6 +493,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
   currentTimeRef.current = currentTime;
   const specRef = useRef(spec);
   specRef.current = spec;
+  const agentUndoStackRef = useRef<EditSpec[]>([]);
   const shuttleIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const handleRippleDelete = useCallback(() => {
@@ -672,20 +709,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
     pendingSeekRef.current = currentTime;
     setSelectedClipId(null);
     setSelectedClipIds(new Set());
-    const splitPoint = clip.start + (currentTime - timelineStart);
-    const first: Clip = {
-      ...clip,
-      id: generateId(),
-      start: clip.start,
-      end: splitPoint,
-    };
-    const second: Clip = {
-      ...clip,
-      id: generateId(),
-      start: splitPoint,
-      end: clip.end,
-      timelineStart: currentTime,
-    };
+    const pair = splitClipAtTimeline(clip, timelineStart, currentTime);
+    if (!pair) return;
+    const [first, second] = pair;
     setSpec((prev) => ({
       ...prev,
       clips: [
@@ -724,10 +750,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
       setSpec((prev) => {
         const next = { ...prev, clips: [...prev.clips], captions: [...prev.captions], overlays: [...prev.overlays] };
         for (const { clip, clipIdx, timelineStart } of clipSplits) {
-          const splitPoint = clip.start + (currentTime - timelineStart);
-          const first: Clip = { ...clip, id: generateId(), start: clip.start, end: splitPoint };
-          const second: Clip = { ...clip, id: generateId(), start: splitPoint, end: clip.end, timelineStart: currentTime };
-          next.clips.splice(clipIdx, 1, first, second);
+          const pair = splitClipAtTimeline(clip, timelineStart, currentTime);
+          if (!pair) continue;
+          next.clips.splice(clipIdx, 1, pair[0], pair[1]);
         }
         for (const { cap, i } of captionSplits) {
           const first = { id: generateId(), text: cap.text, start: cap.start, end: currentTime };
@@ -748,9 +773,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
       setSelectedClipId(null);
       setSelectedClipIds(new Set());
       const { clip, clipIdx, timelineStart } = found;
-      const splitPoint = clip.start + (currentTime - timelineStart);
-      const first: Clip = { ...clip, id: generateId(), start: clip.start, end: splitPoint };
-      const second: Clip = { ...clip, id: generateId(), start: splitPoint, end: clip.end, timelineStart: currentTime };
+      const pair = splitClipAtTimeline(clip, timelineStart, currentTime);
+      if (!pair) return;
+      const [first, second] = pair;
       setSpec((prev) => ({
         ...prev,
         clips: [
@@ -770,9 +795,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
         const dur = clip.end - clip.start;
         const timelineEnd = clip.timelineStart + dur;
         if (time > clip.timelineStart && time < timelineEnd) {
-          const splitPoint = clip.start + (time - clip.timelineStart);
-          const first: Clip = { ...clip, id: generateId(), start: clip.start, end: splitPoint };
-          const second: Clip = { ...clip, id: generateId(), start: splitPoint, end: clip.end, timelineStart: time };
+          const pair = splitClipAtTimeline(clip, clip.timelineStart, time);
+          if (!pair) return;
+          const [first, second] = pair;
           setSpec((prev) => ({
             ...prev,
             clips: [
@@ -1070,7 +1095,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
     try {
       const allFiles = await window.electronAPI.readDirectoryRecursive(workspaceFolder);
       const videos = allFiles
-        .filter((f) => !f.isDirectory && window.electronAPI.isVideo(f.name))
+        .filter(
+          (f) =>
+            !f.isDirectory &&
+            (window.electronAPI.isVideo(f.name) || window.electronAPI.isImage(f.name))
+        )
         .map((f) => ({ path: f.path, name: f.name, size: f.size }));
       setVideoAssets(videos);
     } catch (err) {
@@ -1081,11 +1110,15 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
   }, [workspaceFolder]);
 
   const handleAddClip = useCallback(
-    async (path: string, start?: number, end?: number, trackId?: string) => {
+    async (path: string, start?: number, end?: number, trackId?: string, timelineStartOverride?: number) => {
       if (!path || typeof path !== 'string') return;
+      const baseName = path.split(/[/\\]/).pop() ?? path;
+      const isImage =
+        (typeof window.electronAPI?.isImage === 'function' && window.electronAPI.isImage(baseName)) ||
+        isImageMediaPath(path);
       setVideoAssets((prev) => {
         if (prev.some((v) => v.path === path)) return prev;
-        const name = path.split(/[/\\]/).pop() ?? path;
+        const name = baseName;
         return [...prev, { path, name, size: undefined }];
       });
       const videoTracks = getVideoTracks(spec);
@@ -1093,12 +1126,29 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
         trackId ?? selectedTrackId ?? videoTracks[0]?.id ?? 'track_video_0';
       const trackClips = getClipsForTrack(spec, targetTrackId);
       const timelineStart =
-        trackClips.length > 0
-          ? Math.max(
-              ...trackClips.map((c) => c.timelineStart + (c.end - c.start))
-            )
-          : 0;
+        timelineStartOverride != null
+          ? Math.max(0, timelineStartOverride)
+          : trackClips.length > 0
+            ? Math.max(
+                ...trackClips.map((c) => c.timelineStart + (c.end - c.start))
+              )
+            : 0;
       const clipId = generateId();
+      const shortLabel =
+        baseName.length > 52 ? `${baseName.slice(0, 49)}…` : baseName;
+      if (activityBannerTimeoutRef.current) {
+        clearTimeout(activityBannerTimeoutRef.current);
+        activityBannerTimeoutRef.current = null;
+      }
+      setActivityBanner({
+        text: `${isImage ? 'Image' : 'Clip'} added to timeline — ${shortLabel}`,
+        kind: 'success',
+      });
+      activityBannerTimeoutRef.current = setTimeout(() => {
+        setActivityBanner(null);
+        activityBannerTimeoutRef.current = null;
+      }, 6500);
+
       setSpec((prev) => ({
         ...prev,
         clips: [
@@ -1107,38 +1157,48 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
             id: clipId,
             trackId: targetTrackId,
             videoPath: path,
+            mediaType: isImage ? 'image' : 'video',
             start: start ?? 0,
             end: end ?? DEFAULT_CLIP_DURATION,
             timelineStart,
           },
         ],
       }));
-    try {
-      const duration = await getVideoDuration(path);
-      const clipStart = start ?? 0;
-      const clipEnd = end ?? duration;
-      setSpec((prev) => {
-        const idx = prev.clips.findIndex((c) => c.id === clipId);
-        if (idx < 0) return prev;
-        const updated = [...prev.clips];
-        updated[idx] = {
-          ...updated[idx],
-          start: clipStart,
-          end: Math.min(clipEnd, duration),
-        };
-        return { ...prev, clips: updated };
-      });
-    } catch (err) {
-      console.warn('[VideoEditor] getVideoDuration failed, clip added with default duration:', err);
-    }
-  }, [spec, selectedTrackId]);
+      if (isImage) return;
+      try {
+        const duration = await getVideoDuration(path);
+        const clipStart = start ?? 0;
+        const clipEnd = end ?? duration;
+        setSpec((prev) => {
+          const idx = prev.clips.findIndex((c) => c.id === clipId);
+          if (idx < 0) return prev;
+          const updated = [...prev.clips];
+          updated[idx] = {
+            ...updated[idx],
+            start: clipStart,
+            end: Math.min(clipEnd, duration),
+          };
+          return { ...prev, clips: updated };
+        });
+      } catch (err) {
+        console.warn('[VideoEditor] getVideoDuration failed, clip added with default duration:', err);
+      }
+    }, [spec, selectedTrackId]
+  );
 
   // Sync spec to OpenCode bridge for tool access (retry on "No handler" race at startup)
   useEffect(() => {
     const sync = (retries = 3) => {
       const api = window.electronAPI?.editor?.syncSpec;
       if (!api) return;
-      api({ spec, currentTime, workspaceFolder }).catch((err: unknown) => {
+      api({
+        spec,
+        currentTime,
+        workspaceFolder,
+        selectedClipId,
+        selectedTrackId,
+        selectedClipIds: Array.from(selectedClipIds),
+      }).catch((err: unknown) => {
         const msg = err instanceof Error ? err.message : String(err);
         if (retries > 0 && msg.includes('No handler registered')) {
           setTimeout(() => sync(retries - 1), 200);
@@ -1148,14 +1208,26 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
       });
     };
     sync();
-  }, [spec, currentTime, workspaceFolder]);
+  }, [spec, currentTime, workspaceFolder, selectedClipId, selectedTrackId, selectedClipIds]);
 
   // Apply edits from OpenCode tools (agent:apply_edit)
   useEffect(() => {
     const unsub = window.electronAPI?.agent?.onApplyEdit?.((data: { type: string; params: unknown }) => {
       const { type, params } = data;
       const p = params as Record<string, unknown>;
+      if (type !== 'undo') {
+        const snap = JSON.parse(JSON.stringify(specRef.current)) as EditSpec;
+        agentUndoStackRef.current.push(snap);
+        if (agentUndoStackRef.current.length > AGENT_UNDO_STACK_MAX) {
+          agentUndoStackRef.current.shift();
+        }
+      }
       switch (type) {
+        case 'undo': {
+          const prev = agentUndoStackRef.current.pop();
+          if (prev) setSpec(prev);
+          break;
+        }
         case 'add_clip':
           handleAddClip(
             p.path as string,
@@ -1538,6 +1610,15 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
 
   return (
     <div className="editor-layout">
+      {activityBanner && (
+        <div
+          className={`editor-activity-banner editor-activity-banner-${activityBanner.kind}`}
+          role="status"
+          aria-live="polite"
+        >
+          {activityBanner.text}
+        </div>
+      )}
       {editorNavSlot ? createPortal(editorTopBar, editorNavSlot) : <div className="editor-top-bar">{editorTopBar}</div>}
       {activeTab === 'timeline' ? (
         <>
@@ -1546,7 +1627,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
               <ClipBin
                 videos={videoAssets}
                 clipsInTimeline={clipsInTimeline}
-                onAddClip={handleAddClip}
                 onAddAudio={handleAddAudioClip}
                 assetTags={assetTags}
                 workspaceFolder={workspaceFolder}
@@ -1775,6 +1855,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({ videoAssets: initialVi
               canSplitClip={canSplitClip}
               pixelsPerSecond={80 * timelineZoom}
               scrollContainerRef={timelineScrollRef}
+              onDropClip={(path, timelineStart, trackId) => {
+                handleAddClip(path, undefined, undefined, trackId, timelineStart);
+              }}
               onWheelToZoom={(delta) => {
                 const step = (delta > 0 ? 1 : -1) * 0.15;
                 setTimelineZoom((z) =>

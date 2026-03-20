@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { IconSearch, IconCheck, IconPlay } from './EditorIcons';
+import { isImageMediaPath } from './media-utils';
 
 export interface VideoAsset {
   path: string;
@@ -16,7 +17,6 @@ export interface AssetTags {
 interface ClipBinProps {
   videos: VideoAsset[];
   clipsInTimeline: string[];
-  onAddClip: (path: string) => void;
   onAddAudio?: () => void;
   assetTags?: Record<string, AssetTags>;
   workspaceFolder?: string | null;
@@ -35,15 +35,22 @@ function getDisplayName(name: string): string {
   return name.length > 28 ? name.slice(0, 25) + '…' : name;
 }
 
-const VideoPreview: React.FC<{ path: string }> = ({ path }) => {
+const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
   const [hasError, setHasError] = useState(false);
+  const baseName = path.split(/[/\\]/).pop() ?? path;
+  const isImage =
+    (typeof window !== 'undefined' &&
+      typeof window.electronAPI?.isImage === 'function' &&
+      window.electronAPI.isImage(baseName)) ||
+    isImageMediaPath(path);
 
   useEffect(() => {
     setHasError(false);
   }, [path]);
 
   useEffect(() => {
+    if (isImage) return;
     const v = videoRef.current;
     if (!v || hasError) return;
     const handleLoaded = () => {
@@ -52,12 +59,20 @@ const VideoPreview: React.FC<{ path: string }> = ({ path }) => {
     v.addEventListener('loadedmetadata', handleLoaded);
     if (v.readyState >= 1 && v.duration >= 1) v.currentTime = 1;
     return () => v.removeEventListener('loadedmetadata', handleLoaded);
-  }, [path, hasError]);
+  }, [path, hasError, isImage]);
 
   const url =
     typeof window !== 'undefined' && window.electronAPI?.getFileUrl
       ? window.electronAPI.getFileUrl(path)
       : path;
+
+  if (isImage) {
+    return (
+      <div className="media-preview editor-asset-preview editor-asset-preview-image">
+        <img src={url} alt="" className="editor-asset-image-thumb" />
+      </div>
+    );
+  }
 
   return (
     <div className="media-preview editor-asset-preview">
@@ -86,7 +101,6 @@ const VideoPreview: React.FC<{ path: string }> = ({ path }) => {
 const ClipBinInner: React.FC<ClipBinProps> = ({
   videos,
   clipsInTimeline,
-  onAddClip,
   onAddAudio,
   assetTags = {},
   workspaceFolder = null,
@@ -128,7 +142,7 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
               + Audio
             </button>
           )}
-          <span className="editor-asset-panel-count">{videos.length} videos</span>
+          <span className="editor-asset-panel-count">{videos.length} media</span>
         </div>
       </div>
       <div className="editor-asset-panel-search">
@@ -176,15 +190,19 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
             const inTimeline = clipsInTimelineSet.has(v.path);
             const tags = assetTags[v.path]?.tags ?? [];
             return (
-              <button
+              <div
                 key={v.path}
-                type="button"
-                className={`media-item editor-asset-item ${inTimeline ? 'editor-clip-in-timeline' : ''}`}
-                onClick={() => onAddClip(v.path)}
-                title={`Add ${v.name} to timeline`}
+                className={`media-item editor-asset-item editor-asset-item-draggable ${inTimeline ? 'editor-clip-in-timeline' : ''}`}
+                draggable
+                onDragStart={(e) => {
+                  e.dataTransfer.setData('application/x-sam-video-path', v.path);
+                  e.dataTransfer.setData('text/plain', v.name);
+                  e.dataTransfer.effectAllowed = 'copy';
+                }}
+                title="Drag to timeline to add"
               >
                 <div className="editor-asset-thumb">
-                  <VideoPreview path={v.path} />
+                  <AssetThumb path={v.path} />
                 </div>
                 <div className="media-info editor-asset-info">
                   <div className="media-name editor-asset-name" title={v.name}>
@@ -212,7 +230,7 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
                     </div>
                   )}
                 </div>
-              </button>
+              </div>
             );
           })
         )}

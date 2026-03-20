@@ -11,6 +11,8 @@
     "navigate_seek_to": "ask",
     "navigate_set_in_point": "ask",
     "navigate_set_out_point": "ask",
-    "download_download_video": "ask"
+    "download_download_video": "ask",
+    "perception_undo_last_edit": "ask",
+    "perception_extract_frame": "ask"
   }
 }

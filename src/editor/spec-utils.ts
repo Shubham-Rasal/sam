@@ -1,4 +1,5 @@
 import type { EditSpec, Track, Clip, AudioClip } from './types';
+import { isImageMediaPath } from './media-utils';
 
 export const DEFAULT_VIDEO_TRACK_ID = 'track_video_0';
 export const DEFAULT_AUDIO_TRACK_ID = 'track_audio_0';
@@ -37,10 +38,14 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
     const clipDuration = clip.end - clip.start;
     const timelineStart = legacyClip.timelineStart ?? timelinePos;
     timelinePos = timelineStart + clipDuration;
+    const mediaType =
+      clip.mediaType ??
+      (isImageMediaPath(clip.videoPath) ? ('image' as const) : ('video' as const));
     return {
       ...clip,
       trackId,
       timelineStart,
+      mediaType,
     };
   });
 
@@ -63,6 +68,16 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
 
 export function getVideoTracks(spec: EditSpec): Track[] {
   return (spec.tracks ?? []).filter((t) => t.type === 'video').sort((a, b) => a.order - b.order);
+}
+
+/**
+ * Video tracks in order for compositing: first = back, last = front.
+ * Timeline lists tracks top-to-bottom via {@link getVideoTracks} (lower `order` at top).
+ * React stacks later siblings on top, so we reverse for preview/export so the top timeline row wins overlaps.
+ */
+export function getVideoTracksCompositionOrder(spec: EditSpec): Track[] {
+  const tracks = getVideoTracks(spec);
+  return [...tracks].reverse();
 }
 
 export function getAudioTracks(spec: EditSpec): Track[] {
