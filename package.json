@@ -1,8 +1,8 @@
 {
-  "name": "my-app",
-  "productName": "my-app",
+  "name": "sam",
+  "productName": "SAM",
   "version": "1.0.0",
-  "description": "My Electron application description",
+  "description": "SAM — AI-assisted video editor and asset workspace",
   "main": ".vite/build/main.js",
   "private": true,
   "scripts": {
@@ -52,6 +52,7 @@
     "eslint": "^8.57.1",
     "eslint-plugin-import": "^2.32.0",
     "jsdom": "^25.0.0",
+    "png-to-ico": "2.1.8",
     "typescript": "~5.4.5",
     "vite": "^5.4.21",
     "vitest": "^2.1.0"

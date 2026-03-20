@@ -364,7 +364,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({ workspaceFolder, spec = {}, 
   return (
     <div className="editor-prompt-chat editor-agent-chat">
       <div className="editor-prompt-header">
-        <span className="editor-prompt-title">Editor Agent</span>
+        <span className="editor-prompt-title">SAM</span>
         <div className="editor-prompt-header-actions">
           <button type="button" className="editor-prompt-header-btn" title="New chat" onClick={handleNewChat}>
             +

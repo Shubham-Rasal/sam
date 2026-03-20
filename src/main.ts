@@ -10,6 +10,58 @@ import started from 'electron-squirrel-startup';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStaticPath from 'ffmpeg-static';
 
+/**
+ * Icons for window / taskbar / dock. Packaged builds use `extraResource` assets;
+ * dev (`pnpm start`) resolves from cwd / app path / main bundle dir — `app.getAppPath()`
+ * is often wrong under Electron Forge.
+ */
+function getAppIconPath(): string | undefined {
+  const candidates: string[] = [];
+
+  if (app.isPackaged) {
+    const res = path.join(process.resourcesPath, 'assets');
+    candidates.push(
+      path.join(res, 'icon.icns'),
+      path.join(res, 'icon.png'),
+      path.join(res, 'icon.ico')
+    );
+  } else {
+    const assetDirs = [
+      path.join(app.getAppPath(), 'assets'),
+      path.join(process.cwd(), 'assets'),
+      path.resolve(__dirname, '../../assets'),
+    ];
+    const prefer = (base: string) => {
+      if (process.platform === 'darwin') {
+        candidates.push(path.join(base, 'icon.icns'), path.join(base, 'icon.png'));
+      } else if (process.platform === 'win32') {
+        candidates.push(path.join(base, 'icon.ico'), path.join(base, 'icon.png'));
+      } else {
+        candidates.push(path.join(base, 'icon.png'));
+      }
+    };
+    for (const dir of assetDirs) {
+      prefer(dir);
+    }
+  }
+
+  for (const p of candidates) {
+    if (fsSync.existsSync(p)) return p;
+  }
+  console.warn('[SAM] App icon not found (checked assets/icon.* under project and resources).');
+  return undefined;
+}
+
+/** macOS: dock icon is the Electron binary in dev unless we set it explicitly. */
+function setDockIconIfNeeded(iconPath: string | undefined): void {
+  if (process.platform !== 'darwin' || !iconPath || !app.dock) return;
+  try {
+    app.dock.setIcon(iconPath);
+  } catch (err) {
+    console.warn('[SAM] app.dock.setIcon failed:', err);
+  }
+}
+
 // Database and services imports
 import { 
   initDatabase, 
@@ -1130,7 +1182,7 @@ async function loadUrlWithRetry(window: BrowserWindow, url: string, maxRetries =
       } else {
         console.error('Max retries reached. Could not load URL:', url);
         // Show error in window
-        window.loadURL(`data:text/html,<h1>Failed to connect to dev server</h1><p>URL: ${url}</p><p>Please restart the application.</p>`);
+        window.loadURL(`data:text/html,<h1>Failed to connect to dev server</h1><p>URL: ${url}</p><p>Please restart SAM.</p>`);
       }
     }
   }
@@ -1321,14 +1373,15 @@ function createMenu() {
       label: 'Help',
       submenu: [
         {
-          label: 'About Assets Manager',
+          label: 'About SAM',
           click: async () => {
             if (mainWindow) {
               dialog.showMessageBox(mainWindow, {
                 type: 'info',
-                title: 'About Assets Manager',
-                message: 'Assets Manager',
-                detail: 'AI-powered asset management and tagging system\n\nVersion 1.0.0'
+                title: 'About SAM',
+                message: 'SAM',
+                detail:
+                  'AI-assisted video editor and asset workspace.\n\nVersion 1.0.0',
               });
             }
           }
@@ -1404,10 +1457,14 @@ function createMenu() {
 
 const createWindow = async () => {
   try {
+    const iconPath = getAppIconPath();
+    setDockIconIfNeeded(iconPath);
+
     // Create the browser window.
     mainWindow = new BrowserWindow({
       width: 1200,
       height: 800,
+      icon: iconPath,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         contextIsolation: true,
@@ -1447,7 +1504,7 @@ const createWindow = async () => {
             <html>
               <head><title>Error</title></head>
               <body style="font-family: sans-serif; padding: 2rem;">
-                <h1>Failed to load application</h1>
+                <h1>Failed to load SAM</h1>
                 <p>Could not connect to dev server: ${MAIN_WINDOW_VITE_DEV_SERVER_URL}</p>
                 <p>This may be due to shared memory issues on your system.</p>
                 <h2>Try these fixes:</h2>

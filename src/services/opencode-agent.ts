@@ -184,7 +184,7 @@ export async function fetchSessionHistory(workspaceFolder: string | null): Promi
     currentSessionId = sessionId;
     log('Reusing session:', sessionId);
   } else {
-    const createRes = await client.session.create({ body: { title: 'Video Editor Session' } });
+    const createRes = await client.session.create({ body: { title: 'SAM session' } });
     if (createRes.error) throw new Error((createRes.error as { message?: string })?.message ?? 'Failed to create session');
     sessionId = (createRes.data as { id: string })?.id ?? '';
     currentSessionId = sessionId;
@@ -244,7 +244,7 @@ export async function runAgent(params: {
     let ocSessionId = currentSessionId;
     if (!ocSessionId) {
       log('Creating new OpenCode session...');
-      const createRes = await client.session.create({ body: { title: 'Video Editor Session' } });
+      const createRes = await client.session.create({ body: { title: 'SAM session' } });
       log(`session.create response: error=${JSON.stringify(createRes.error)}  data=${JSON.stringify(createRes.data)}`);
       if (createRes.error) {
         throw new Error((createRes.error as { message?: string })?.message ?? 'Failed to create session');

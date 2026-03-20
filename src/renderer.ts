@@ -2,7 +2,7 @@ import './index.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { VideoEditor } from './editor/VideoEditor';
-import { navIcons } from './nav-icons';
+import { navIcons, navBrandImg } from './nav-icons';
 
 console.log('Renderer script loaded!');
 
@@ -151,7 +151,7 @@ interface Workspace {
   asset_count: number;
 }
 
-class AssetsManager {
+class SamApp {
   private currentFolder: string | null = null;
   private currentWorkspace: Workspace | null = null;
   private mediaFiles: MediaFile[] = [];
@@ -299,7 +299,7 @@ class AssetsManager {
       this.understandingStatuses = statuses ?? {};
       await this.refreshQueueStatus();
     } catch (err) {
-      console.error('[AssetsManager] fetchAssetsData error:', err);
+      console.error('[SAM] fetchAssetsData error:', err);
     }
   }
 
@@ -722,13 +722,13 @@ View:
     const allMediaFiles = this.mediaFiles.filter(f => !f.isDirectory && window.electronAPI.isMedia(f.name));
 
     app.innerHTML = `
-      <div class="assets-manager">
+      <div class="sam-app">
         <!-- Unified thin navbar -->
         <div class="unified-nav">
           <div class="nav-brand">
             <button id="homeBtn" class="nav-icon-btn" title="Home">${navIcons.home}</button>
-            <span class="brand-icon">${navIcons.brand}</span>
-            <span class="brand-text">Assets</span>
+            <span class="brand-icon">${navBrandImg}</span>
+            <span class="brand-text">SAM</span>
           </div>
 
           <div class="tab-nav-inline">
@@ -792,11 +792,11 @@ View:
         <div class="home-content home-content--cursor">
           <div class="home-header--cursor">
             <div class="home-logo--cursor">
-              <span class="logo-icon--cursor">${navIcons.brand}</span>
+              <span class="logo-icon--cursor">${navBrandImg}</span>
               <span class="logo-text--cursor">SAM</span>
             </div>
             <div class="home-settings-link--cursor">
-              <span class="home-edition--cursor">Assets</span>
+              <span class="home-edition--cursor">SAM</span>
               <a href="#" id="homeSettingsLink" class="home-settings-anchor--cursor">Settings</a>
             </div>
           </div>
@@ -1966,7 +1966,7 @@ View:
   }
 }
 
-// Initialize the assets manager when DOM is ready
+// Initialize SAM when DOM is ready
 function initApp() {
   console.log('initApp called, document.readyState:', document.readyState);
   console.log('electronAPI available:', !!window.electronAPI);
@@ -1981,7 +1981,7 @@ function initApp() {
       app.innerHTML = `
         <div style="padding: 2rem; text-align: center; color: #e0e0e0; background: #1a1a1a;">
           <h1>⚠️ Error</h1>
-          <p>Electron API is not available. Please restart the application.</p>
+          <p>Electron API is not available. Please restart SAM.</p>
           <p style="color: #666; font-size: 0.9rem;">Check DevTools console for more details.</p>
         </div>
       `;
@@ -1990,10 +1990,10 @@ function initApp() {
   }
 
   try {
-    new AssetsManager();
-    console.log('AssetsManager initialized successfully');
+    new SamApp();
+    console.log('SAM initialized successfully');
   } catch (error) {
-    console.error('Error initializing AssetsManager:', error);
+    console.error('Error initializing SAM:', error);
     if (app) {
       app.innerHTML = `
         <div style="padding: 2rem; text-align: center; color: #e0e0e0; background: #1a1a1a;">

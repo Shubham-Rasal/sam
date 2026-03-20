@@ -23,7 +23,7 @@ body {
   background: transparent;
 }
 
-.assets-manager {
+.sam-app {
   display: flex;
   flex-direction: column;
   height: 100vh;
@@ -77,6 +77,11 @@ body {
 .unified-nav .brand-icon .nav-icon {
   width: 16px;
   height: 16px;
+}
+
+.unified-nav .brand-icon .nav-brand-img {
+  width: 18px;
+  height: 18px;
 }
 
 .unified-nav .brand-text {
@@ -262,6 +267,18 @@ body {
 }
 
 .brand-icon .nav-icon {
+  width: 20px;
+  height: 20px;
+}
+
+.brand-icon .nav-brand-img,
+.logo-icon--cursor .nav-brand-img {
+  display: block;
+  object-fit: contain;
+  border-radius: 5px;
+}
+
+.brand-icon .nav-brand-img {
   width: 20px;
   height: 20px;
 }
@@ -2011,6 +2028,11 @@ body {
 .logo-icon--cursor .nav-icon {
   width: 28px;
   height: 28px;
+}
+
+.logo-icon--cursor .nav-brand-img {
+  width: 32px;
+  height: 32px;
 }
 
 .logo-text--cursor {

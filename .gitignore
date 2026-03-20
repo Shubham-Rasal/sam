@@ -1,3 +1,6 @@
+# Generated images (Nano Banana / Gemini CLI)
+nanobanana-output/
+
 # Logs
 logs
 *.log
@@ -90,3 +93,4 @@ typings/
 
 # Electron-Forge
 out/
+src/services/gemini-service.ts
