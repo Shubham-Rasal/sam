@@ -1,8 +1,11 @@
 /**
  * Background analysis queue — FIFO queue for video understanding.
- * Jobs run one at a time; closing the app or dialog does not cancel.
+ * Jobs run one at a time; persists across app restarts.
  */
 
+import path from 'node:path';
+import fs from 'node:fs';
+import { app } from 'electron';
 import { runVideoUnderstanding } from './video-understanding-service';
 import type { UnderstandingProgress, ProgressCallback } from './video-understanding-service';
 
@@ -23,6 +26,62 @@ const queue: QueueEntry[] = [];
 let isProcessing = false;
 let currentAssetPath: string | null = null;
 let progressCallback: QueueProgressCallback | null = null;
+
+function getQueueFilePath(): string {
+  const userData = typeof app !== 'undefined' ? app.getPath('userData') : process.cwd();
+  return path.join(userData, 'analysis-queue.json');
+}
+
+function loadPersistedQueue(): void {
+  try {
+    const fp = getQueueFilePath();
+    if (!fs.existsSync(fp)) return;
+    const raw = fs.readFileSync(fp, 'utf-8');
+    const parsed = JSON.parse(raw) as QueueEntry[];
+    if (Array.isArray(parsed)) {
+      queue.length = 0;
+      for (const e of parsed) {
+        if (e && typeof e.assetPath === 'string') {
+          queue.push({
+            assetPath: e.assetPath,
+            workspaceId: e.workspaceId ?? null,
+            contextPrompt: e.contextPrompt ?? null,
+          });
+        }
+      }
+    }
+  } catch (err) {
+    console.warn('[AnalysisQueue] Failed to load persisted queue:', err);
+  }
+}
+
+function savePersistedQueue(): void {
+  try {
+    const fp = getQueueFilePath();
+    const dir = path.dirname(fp);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(fp, JSON.stringify(queue), 'utf-8');
+  } catch (err) {
+    console.warn('[AnalysisQueue] Failed to save queue:', err);
+  }
+}
+
+/**
+ * Initialize the analysis queue: load persisted state from disk.
+ * Call this when app is ready (after app.setPath etc.) so userData path is correct.
+ */
+export function initAnalysisQueue(): void {
+  loadPersistedQueue();
+}
+
+/**
+ * Start processing the queue if there are items (called by main after progress callback is registered).
+ */
+export function startProcessingIfNeeded(): void {
+  if (queue.length > 0 && !isProcessing) {
+    process.nextTick(() => processNext());
+  }
+}
 
 function sendProgress(p: QueueProgress): void {
   progressCallback?.(p);
@@ -78,6 +137,7 @@ function processNext(): void {
     .finally(() => {
       isProcessing = false;
       currentAssetPath = null;
+      savePersistedQueue();
       queue.forEach((e, i) => {
         sendProgress({
           assetPath: e.assetPath,
@@ -104,6 +164,7 @@ export function enqueue(
 
   const position = queue.length + (isProcessing ? 1 : 0);
   queue.push(entry);
+  savePersistedQueue();
 
   if (!isProcessing) {
     processNext();
@@ -121,6 +182,13 @@ export function enqueue(
 }
 
 /**
+ * Register the progress callback (called by main process at startup so persisted queue can send progress).
+ */
+export function setProgressCallback(cb: QueueProgressCallback | null): void {
+  progressCallback = cb;
+}
+
+/**
  * Get current queue state (for IPC / polling).
  */
 export function getQueue(): Array<{ assetPath: string; queuePosition: number }> {
@@ -132,4 +200,39 @@ export function getQueue(): Array<{ assetPath: string; queuePosition: number }> 
     result.push({ assetPath: e.assetPath, queuePosition: i + 1 });
   });
   return result;
+}
+
+/**
+ * Remove an item from the queue by asset path. Only affects queued items (not the one currently processing).
+ * Returns true if removed, false if not found or currently processing.
+ */
+export function removeFromQueue(assetPath: string): boolean {
+  if (isProcessing && currentAssetPath === assetPath) {
+    return false;
+  }
+  const idx = queue.findIndex((e) => e.assetPath === assetPath);
+  if (idx < 0) return false;
+  queue.splice(idx, 1);
+  savePersistedQueue();
+  queue.forEach((e, i) => {
+    sendProgress({
+      assetPath: e.assetPath,
+      status: 'queued',
+      queuePosition: i + 1,
+      totalQueued: queue.length,
+      message: `Queued (position ${i + 1})`,
+    });
+  });
+  return true;
+}
+
+/**
+ * Remove all queued items. Does not stop the item currently processing.
+ * Returns the number of items removed.
+ */
+export function clearQueue(): number {
+  const removed = queue.length;
+  queue.length = 0;
+  savePersistedQueue();
+  return removed;
 }

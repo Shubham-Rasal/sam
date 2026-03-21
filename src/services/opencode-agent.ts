@@ -153,8 +153,96 @@ let activeStream: AsyncGenerator<unknown> | null = null;
 
 export type ChatMessageFromHistory = { role: 'user' | 'assistant' | 'tool'; text: string; toolName?: string };
 
+type SessionListRow = {
+  id: string;
+  directory?: string;
+  time?: { updated: number };
+  title?: string;
+};
+
 function log(msg: string, ...args: unknown[]) {
   console.log(`[Agent] ${msg}`, ...args);
+}
+
+function parseMessagesFromOpenCodeRaw(
+  rawMessages: Array<{
+    info: { role: string };
+    parts: Array<{ type: string; text?: string; tool?: string }>;
+  }>
+): ChatMessageFromHistory[] {
+  const messages: ChatMessageFromHistory[] = [];
+  for (const m of rawMessages) {
+    const role = m.info.role as 'user' | 'assistant' | 'system';
+    if (role === 'system') continue;
+    const textParts = (m.parts ?? []).filter((p) => p.type === 'text' && p.text).map((p) => p.text!);
+    const toolParts = (m.parts ?? []).filter((p) => p.type === 'tool' && p.tool);
+    if (textParts.length) {
+      messages.push({ role: role as 'user' | 'assistant', text: textParts.join('\n') });
+    }
+    for (const p of toolParts) {
+      messages.push({ role: 'tool', text: `✓ ${p.tool}`, toolName: p.tool });
+    }
+  }
+  return messages;
+}
+
+function filterSessionsForWorkspace(sessions: SessionListRow[], cwd: string): SessionListRow[] {
+  const dirNorm = (p: string) => path.normalize(p).replace(/\/$/, '');
+  const targetDir = dirNorm(cwd);
+  const forWorkspace = sessions.filter(
+    (s) => s.directory && dirNorm(s.directory) === targetDir
+  );
+  return forWorkspace.sort((a, b) => (b.time?.updated ?? 0) - (a.time?.updated ?? 0));
+}
+
+export type OpenCodeSessionSummary = {
+  id: string;
+  title: string;
+  updatedAt: number;
+};
+
+/** All OpenCode sessions for this workspace folder (each is a separate chat thread). */
+export async function listWorkspaceSessions(workspaceFolder: string | null): Promise<OpenCodeSessionSummary[]> {
+  const cwd = workspaceFolder || process.cwd();
+  log('listWorkspaceSessions: cwd=', cwd);
+  const { client } = await startOpenCodeServer(cwd);
+  const listRes = await client.session.list();
+  const sessions = (listRes.data as SessionListRow[]) ?? [];
+  const sorted = filterSessionsForWorkspace(sessions, cwd);
+  return sorted.map((s) => ({
+    id: s.id,
+    title:
+      typeof s.title === 'string' && s.title.trim()
+        ? s.title.trim()
+        : `Chat ${s.id.slice(0, 8)}`,
+    updatedAt: s.time?.updated ?? 0,
+  }));
+}
+
+/** Switch active OpenCode session and load its messages (same thread model as OpenCode TUI). */
+export async function loadOpenCodeSession(
+  sessionId: string,
+  workspaceFolder: string | null
+): Promise<{ sessionId: string; messages: ChatMessageFromHistory[] }> {
+  const cwd = workspaceFolder || process.cwd();
+  log('loadOpenCodeSession:', sessionId, 'cwd=', cwd);
+  const { client } = await startOpenCodeServer(cwd);
+  const listRes = await client.session.list();
+  const sessions = (listRes.data as SessionListRow[]) ?? [];
+  const sorted = filterSessionsForWorkspace(sessions, cwd);
+  if (!sorted.some((s) => s.id === sessionId)) {
+    throw new Error('Session not found for this workspace');
+  }
+  currentSessionId = sessionId;
+  const msgRes = await client.session.messages({ path: { id: sessionId } });
+  const rawMessages =
+    (msgRes.data as Array<{
+      info: { role: string };
+      parts: Array<{ type: string; text?: string; tool?: string }>;
+    }>) ?? [];
+  const messages = parseMessagesFromOpenCodeRaw(rawMessages);
+  log(`Loaded ${messages.length} messages from session ${sessionId}`);
+  return { sessionId, messages };
 }
 
 /**
@@ -169,14 +257,8 @@ export async function fetchSessionHistory(workspaceFolder: string | null): Promi
 
   const { client } = await startOpenCodeServer(cwd);
   const listRes = await client.session.list();
-  const sessions = (listRes.data as Array<{ id: string; directory?: string; time?: { updated: number } }>) ?? [];
-
-  const dirNorm = (p: string) => path.normalize(p).replace(/\/$/, '');
-  const targetDir = dirNorm(cwd);
-  const forWorkspace = sessions.filter(
-    (s) => s.directory && dirNorm(s.directory) === targetDir
-  );
-  const sorted = forWorkspace.sort((a, b) => (b.time?.updated ?? 0) - (a.time?.updated ?? 0));
+  const sessions = (listRes.data as SessionListRow[]) ?? [];
+  const sorted = filterSessionsForWorkspace(sessions, cwd);
 
   let sessionId: string;
   if (sorted.length > 0) {
@@ -192,21 +274,13 @@ export async function fetchSessionHistory(workspaceFolder: string | null): Promi
   }
 
   const msgRes = await client.session.messages({ path: { id: sessionId } });
-  const rawMessages = (msgRes.data as Array<{ info: { role: string }; parts: Array<{ type: string; text?: string; tool?: string }> }>) ?? [];
+  const rawMessages =
+    (msgRes.data as Array<{
+      info: { role: string };
+      parts: Array<{ type: string; text?: string; tool?: string }>;
+    }>) ?? [];
 
-  const messages: ChatMessageFromHistory[] = [];
-  for (const m of rawMessages) {
-    const role = m.info.role as 'user' | 'assistant' | 'system';
-    if (role === 'system') continue;
-    const textParts = (m.parts ?? []).filter((p) => p.type === 'text' && p.text).map((p) => p.text!);
-    const toolParts = (m.parts ?? []).filter((p) => p.type === 'tool' && p.tool);
-    if (textParts.length) {
-      messages.push({ role: role as 'user' | 'assistant', text: textParts.join('\n') });
-    }
-    for (const p of toolParts) {
-      messages.push({ role: 'tool', text: `✓ ${p.tool}`, toolName: p.tool });
-    }
-  }
+  const messages = parseMessagesFromOpenCodeRaw(rawMessages);
 
   log(`Loaded ${messages.length} messages from session ${sessionId}`);
   return { sessionId, messages };
@@ -221,11 +295,17 @@ export async function runAgent(params: {
   prompt: string;
   sessionId: string;
   workspaceFolder: string | null;
+  agentMode?: 'explore' | 'edit';
 }): Promise<void> {
-  const { send, prompt, sessionId, workspaceFolder } = params;
+  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit' } = params;
   const cwd = workspaceFolder || process.cwd();
 
-  log(`runAgent called — prompt="${prompt.slice(0, 80)}"  cwd=${cwd}`);
+  /** UI Explore → OpenCode `plan` agent; UI Edit → OpenCode `build` agent (see opencode.json). */
+  const ocAgent = agentMode === 'explore' ? 'plan' : 'build';
+
+  log(
+    `runAgent called — mode=${agentMode} ocAgent=${ocAgent} prompt="${prompt.slice(0, 80)}"  cwd=${cwd}`
+  );
 
   // Stop any active stream from a previous call
   if (activeStream) {
@@ -278,7 +358,7 @@ export async function runAgent(params: {
     log(`Calling session.promptAsync for session ${sid}...`);
     const promptRes = await client.session.promptAsync({
       path: { id: sid },
-      body: { parts: [{ type: 'text', text: prompt }] },
+      body: { agent: ocAgent, parts: [{ type: 'text', text: prompt }] },
     });
     log(`promptAsync response: error=${JSON.stringify(promptRes.error)}  status=${(promptRes as Record<string, unknown>).status ?? 'N/A'}`);
 

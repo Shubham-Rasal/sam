@@ -8,12 +8,19 @@
  */
 import { spawn } from 'node:child_process';
 import path from 'node:path';
+import fs from 'node:fs/promises';
 import { app } from 'electron';
 import { createOpencodeClient } from '@opencode-ai/sdk';
 import type { OpencodeClient } from '@opencode-ai/sdk';
 
+export function getOpenCodeConfigPath(): string {
+  const appOpenCodeDir = path.join(app.getAppPath(), '.opencode');
+  return path.join(appOpenCodeDir, 'opencode.json');
+}
+
 // Try ports in order; 4096/4097 often used by OpenCode GUI or other instances
-const PORTS_TO_TRY = [4098, 4099, 4100, 4101, 4102];
+// 4098–4102 may be taken by other opencode serve instances
+const PORTS_TO_TRY = [4098, 4099, 4100, 4101, 4102, 4103, 4104, 4105];
 
 let serverProcess: ReturnType<typeof spawn> | null = null;
 let client: OpencodeClient | null = null;
@@ -190,6 +197,65 @@ async function _doStart(cwd: string): Promise<{ client: OpencodeClient }> {
 
 export function getClient(): OpencodeClient | null {
   return client;
+}
+
+export async function getAvailableModels(): Promise<string[]> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn('opencode', ['models'], {
+      env: { ...process.env },
+      cwd: process.cwd(),
+    });
+    let output = '';
+    proc.stdout?.on('data', (chunk) => {
+      output += chunk.toString();
+    });
+    proc.stderr?.on('data', (chunk) => {
+      output += chunk.toString();
+    });
+    proc.on('close', (code) => {
+      if (code !== 0) {
+        reject(new Error(`opencode models exited with ${code}`));
+        return;
+      }
+      const models = output
+        .split('\n')
+        .map((s) => s.trim())
+        .filter((s) => s.length > 0 && !s.startsWith('#'));
+      resolve(models);
+    });
+    proc.on('error', (err) => {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        reject(new Error('OpenCode not found. Install with: brew install opencode'));
+      } else {
+        reject(err);
+      }
+    });
+  });
+}
+
+export async function getCurrentModel(): Promise<string> {
+  const configPath = getOpenCodeConfigPath();
+  try {
+    const raw = await fs.readFile(configPath, 'utf-8');
+    const config = JSON.parse(raw) as { model?: string };
+    return config.model ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export async function setOpenCodeModel(modelId: string): Promise<void> {
+  const configPath = getOpenCodeConfigPath();
+  let config: Record<string, unknown>;
+  try {
+    const raw = await fs.readFile(configPath, 'utf-8');
+    config = JSON.parse(raw) as Record<string, unknown>;
+  } catch {
+    config = {};
+  }
+  config.model = modelId;
+  await fs.mkdir(path.dirname(configPath), { recursive: true });
+  await fs.writeFile(configPath, JSON.stringify(config, null, 2), 'utf-8');
 }
 
 export function stopOpenCodeServer(): void {
