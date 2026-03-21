@@ -1,0 +1,44 @@
+@import "tailwindcss";
+
+:root {
+  --cap-bg: #f1f0ef;
+  --cap-foreground: #0a0a0a;
+  --cap-muted: #6b7280;
+  --cap-blue: #2563eb;
+  --cap-card: #ffffff;
+}
+
+@theme inline {
+  --color-cap-bg: var(--cap-bg);
+  --color-cap-foreground: var(--cap-foreground);
+  --color-cap-muted: var(--cap-muted);
+  --color-cap-blue: var(--cap-blue);
+  --color-cap-card: var(--cap-card);
+  --font-sans: var(--font-geist-sans);
+  --font-mono: var(--font-geist-mono);
+}
+
+body {
+  background: var(--cap-bg);
+  color: var(--cap-foreground);
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
+
+@keyframes marquee {
+  0% {
+    transform: translateX(0);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.animate-marquee {
+  animation: marquee 40s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-marquee {
+    animation: none;
+  }
+}
