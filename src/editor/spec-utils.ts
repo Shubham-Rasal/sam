@@ -1,13 +1,16 @@
-import type { EditSpec, Track, Clip, AudioClip } from './types';
+import type { EditSpec, Track, Clip, AudioClip, TextClip, Caption, Overlay } from './types';
 import { isImageMediaPath } from './media-utils';
 
 export const DEFAULT_VIDEO_TRACK_ID = 'track_video_0';
 export const DEFAULT_AUDIO_TRACK_ID = 'track_audio_0';
+export const DEFAULT_TEXT_TRACK_ID = 'track_text_0';
+export const CAPTIONS_TRACK_ID = 'track_captions_0';
 
 export function createDefaultTracks(): Track[] {
   return [
     { id: DEFAULT_VIDEO_TRACK_ID, type: 'video', name: 'Video 1', order: 0 },
     { id: DEFAULT_AUDIO_TRACK_ID, type: 'audio', name: 'Audio 1', order: 0 },
+    { id: DEFAULT_TEXT_TRACK_ID, type: 'text', name: 'Text 1', order: 0 },
   ];
 }
 
@@ -19,20 +22,74 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
   let tracks = spec.tracks ?? [];
   const clips = [...(spec.clips ?? [])];
   const audioClips = [...(spec.audioClips ?? [])];
+  const textClips = [...(spec.textClips ?? [])];
 
   // Ensure we have at least default tracks
   if (tracks.length === 0) {
     tracks = createDefaultTracks();
   }
 
+  // Ensure text track exists for text clips
+  const hasTextTrack = tracks.some((t) => t.type === 'text');
+  if (!hasTextTrack) {
+    const maxOrder = Math.max(0, ...tracks.map((t) => t.order));
+    tracks = [
+      ...tracks,
+      { id: DEFAULT_TEXT_TRACK_ID, type: 'text', name: 'Text 1', order: maxOrder + 1 },
+    ];
+  }
+
+  // Migrate captions and overlays to TextClips on a dedicated Captions track
+  const captionsToMigrate = spec.captions ?? [];
+  const overlaysToMigrate = spec.overlays ?? [];
+  const hasCaptionsTrack = tracks.some((t) => t.id === CAPTIONS_TRACK_ID);
+  if ((captionsToMigrate.length > 0 || overlaysToMigrate.length > 0) && !hasCaptionsTrack) {
+    const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
+    tracks = [
+      ...tracks,
+      { id: CAPTIONS_TRACK_ID, type: 'text', name: 'Captions', order: maxOrder + 1 },
+    ];
+  }
+  const captionsTrackId = tracks.find((t) => t.id === CAPTIONS_TRACK_ID)?.id ?? DEFAULT_TEXT_TRACK_ID;
+  const migratedFromCaptions: TextClip[] = captionsToMigrate.map((c: Caption) => ({
+    id: c.id,
+    trackId: captionsTrackId,
+    start: c.start,
+    end: c.end,
+    mode: 'block' as const,
+    text: c.text,
+    position: c.position,
+    align: c.align,
+    x: c.x,
+    y: c.y,
+    fontSize: c.fontSize,
+    captionStyle: c.captionStyle,
+  }));
+  const migratedFromOverlays: TextClip[] = overlaysToMigrate.map((o: Overlay) => ({
+    id: o.id,
+    trackId: captionsTrackId,
+    start: o.start,
+    end: o.end,
+    mode: 'block' as const,
+    text: o.text,
+    position: o.position ?? (o.type === 'lower-third' ? 'bottom' : 'center'),
+    align: o.align,
+    x: o.x,
+    y: o.y,
+    fontSize: o.fontSize,
+    captionStyle: o.captionStyle,
+  }));
+  const allTextClips = [...migratedFromCaptions, ...migratedFromOverlays, ...textClips];
+
   const videoTracks = tracks.filter((t) => t.type === 'video').sort((a, b) => a.order - b.order);
   const audioTracks = tracks.filter((t) => t.type === 'audio').sort((a, b) => a.order - b.order);
   const firstVideoTrackId = videoTracks[0]?.id ?? DEFAULT_VIDEO_TRACK_ID;
   const firstAudioTrackId = audioTracks[0]?.id ?? DEFAULT_AUDIO_TRACK_ID;
+  const firstTextTrackId = tracks.find((t) => t.type === 'text')?.id ?? DEFAULT_TEXT_TRACK_ID;
 
   // Migrate clips: add trackId and timelineStart if missing
   let timelinePos = 0;
-  const migratedClips: Clip[] = clips.map((clip, i) => {
+  const migratedClips: Clip[] = clips.map((clip) => {
     const legacyClip = clip as Clip & { trackId?: string; timelineStart?: number };
     const trackId = legacyClip.trackId ?? firstVideoTrackId;
     const clipDuration = clip.end - clip.start;
@@ -58,11 +115,23 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
     };
   });
 
+  // Migrate textClips: add trackId if missing
+  const migratedTextClips: TextClip[] = allTextClips.map((tc) => {
+    const legacy = tc as TextClip & { trackId?: string };
+    return {
+      ...tc,
+      trackId: legacy.trackId ?? firstTextTrackId,
+    };
+  });
+
   return {
     ...spec,
     tracks,
     clips: migratedClips,
+    captions: [],
+    overlays: [],
     audioClips: migratedAudioClips,
+    textClips: migratedTextClips,
   };
 }
 
@@ -84,10 +153,76 @@ export function getAudioTracks(spec: EditSpec): Track[] {
   return (spec.tracks ?? []).filter((t) => t.type === 'audio').sort((a, b) => a.order - b.order);
 }
 
+/**
+ * Returns the audio track ID that corresponds to the given video track (by index).
+ * Video track 1 → Audio track 1, Video track 2 → Audio track 2, etc.
+ * Creates the audio track if it doesn't exist.
+ */
+export function getOrCreateAudioTrackForVideoTrack(
+  spec: EditSpec,
+  videoTrackId: string
+): { audioTrackId: string; tracks: Track[] } {
+  const videoTracks = getVideoTracks(spec);
+  const videoIdx = videoTracks.findIndex((t) => t.id === videoTrackId);
+  const audioTracks = getAudioTracks(spec);
+  let tracks = [...(spec.tracks ?? [])];
+
+  if (videoIdx < 0) {
+    return { audioTrackId: audioTracks[0]?.id ?? DEFAULT_AUDIO_TRACK_ID, tracks };
+  }
+
+  let audioTrack = audioTracks[videoIdx];
+  if (!audioTrack) {
+    const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
+    const newTrack: Track = {
+      id: `track_audio_${Date.now()}`,
+      type: 'audio',
+      name: `Audio ${audioTracks.length + 1}`,
+      order: maxOrder + 1,
+    };
+    tracks = [...tracks, newTrack];
+    audioTrack = newTrack;
+  }
+
+  return { audioTrackId: audioTrack.id, tracks };
+}
+
 export function getClipsForTrack(spec: EditSpec, trackId: string): Clip[] {
   return (spec.clips ?? []).filter((c) => c.trackId === trackId).sort((a, b) => a.timelineStart - b.timelineStart);
 }
 
 export function getAudioClipsForTrack(spec: EditSpec, trackId: string): AudioClip[] {
   return (spec.audioClips ?? []).filter((a) => a.trackId === trackId).sort((a, b) => a.start - b.start);
+}
+
+export function getTextTracks(spec: EditSpec): Track[] {
+  return (spec.tracks ?? []).filter((t) => t.type === 'text').sort((a, b) => a.order - b.order);
+}
+
+export function getTextClipsForTrack(spec: EditSpec, trackId: string): TextClip[] {
+  return (spec.textClips ?? []).filter((c) => c.trackId === trackId).sort((a, b) => a.start - b.start);
+}
+
+/**
+ * When video clips are removed, keep their linked audio as standalone timeline audio
+ * (clear `linkedClipId`) instead of deleting the audio or leaving a dangling link.
+ */
+export function unlinkAudioFromDeletedClips(
+  audioClips: AudioClip[] | undefined,
+  removedClipIds: Set<string>
+): AudioClip[] | undefined {
+  if (!audioClips?.length || removedClipIds.size === 0) return audioClips;
+  return audioClips.map((a) =>
+    a.linkedClipId && removedClipIds.has(a.linkedClipId) ? { ...a, linkedClipId: undefined } : a
+  );
+}
+
+/** Clear `linkedClipId` on the audio row(s) tied to this video clip (keep both clips on the timeline). */
+export function unlinkAudioForVideoClip(spec: EditSpec, videoClipId: string): EditSpec {
+  return {
+    ...spec,
+    audioClips: (spec.audioClips ?? []).map((a) =>
+      a.linkedClipId === videoClipId ? { ...a, linkedClipId: undefined } : a
+    ),
+  };
 }

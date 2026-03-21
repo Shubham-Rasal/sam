@@ -39,10 +39,10 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
         });
         setParseError(null);
       } else {
-        setParseError('Invalid structure: need clips, captions, overlays arrays');
+        setParseError('Spec must include clips, captions, and overlays arrays');
       }
     } catch (e) {
-      setParseError(e instanceof Error ? e.message : 'Invalid JSON');
+      setParseError(e instanceof Error ? e.message : 'Invalid JSON — check syntax');
     }
   };
 

@@ -9,6 +9,27 @@ interface RenderPanelProps {
   onCancel: () => void;
 }
 
+function getFileName(path: string): string {
+  const sep = path.includes('\\') ? '\\' : '/';
+  const parts = path.split(sep);
+  return parts[parts.length - 1] || path;
+}
+
+function formatStatus(status: string): string {
+  const map: Record<string, string> = {
+    queued: 'Queued',
+    processing: 'Processing…',
+    remotion_rendering: 'Rendering…',
+    ffmpeg_processing: 'Encoding…',
+    uploading: 'Uploading…',
+    completed: 'Done',
+    failed: 'Failed',
+    cancelled: 'Cancelled',
+    idle: 'Idle',
+  };
+  return map[status] ?? status;
+}
+
 export const RenderPanel: React.FC<RenderPanelProps> = ({
   spec,
   progress,
@@ -22,7 +43,20 @@ export const RenderPanel: React.FC<RenderPanelProps> = ({
     progress.status === 'ffmpeg_processing' ||
     progress.status === 'uploading';
 
-  const canRender = spec.clips.length > 0 && !isProcessing;
+  const hasRenderableContent =
+    spec.clips.length > 0 ||
+    (spec.audioClips?.length ?? 0) > 0 ||
+    (spec.textClips?.length ?? 0) > 0 ||
+    spec.captions.length > 0 ||
+    spec.overlays.length > 0;
+  const canRender = hasRenderableContent && !isProcessing;
+  const isCompleted = progress.status === 'completed' && progress.outputPath;
+
+  const handleOpenInFinder = () => {
+    if (progress.outputPath && window.electronAPI?.editor?.showItemInFolder) {
+      window.electronAPI.editor.showItemInFolder(progress.outputPath);
+    }
+  };
 
   return (
     <div className="editor-render-panel">
@@ -55,24 +89,36 @@ export const RenderPanel: React.FC<RenderPanelProps> = ({
       </div>
       {progress.status !== 'idle' && (
         <div className="editor-render-status">
-          <span className={`editor-status-badge editor-status-${progress.status}`}>
-            {progress.status}
-          </span>
-          {progress.message && (
-            <span className="editor-status-message">{progress.message}</span>
-          )}
+          <div className="editor-render-status-header">
+            <span className={`editor-status-badge editor-status-${progress.status}`}>
+              {formatStatus(progress.status)}
+            </span>
+            {progress.message && (
+              <span className="editor-status-message">{progress.message}</span>
+            )}
+          </div>
           {isProcessing && (
             <div className="editor-progress-bar">
               <div
-                className={`editor-progress-fill ${isProcessing ? 'editor-progress-animated' : ''}`}
-                style={{ width: `${progress.progress}%` }}
+                className="editor-progress-fill editor-progress-animated"
+                style={{ width: `${Math.max(0, Math.min(100, progress.progress))}%` }}
               />
             </div>
           )}
-          {progress.outputPath && progress.status === 'completed' && (
-            <p className="editor-output-path">
-              Saved to: <code>{progress.outputPath}</code>
-            </p>
+          {isCompleted && (
+            <div className="editor-render-completed">
+              <p className="editor-output-path" title={progress.outputPath}>
+                <span className="editor-output-label">Saved:</span>{' '}
+                <code>{getFileName(progress.outputPath!)}</code>
+              </p>
+              <button
+                type="button"
+                className="editor-open-in-finder-btn"
+                onClick={handleOpenInFinder}
+              >
+                Show in Folder
+              </button>
+            </div>
           )}
           {progress.error && (
             <p className="editor-render-error">{progress.error}</p>

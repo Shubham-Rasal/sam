@@ -1,6 +1,6 @@
-import React from 'react';
-import type { EditSpec, AspectRatioId } from './types';
-import { ASPECT_RATIO_PRESETS } from './types';
+import React, { useState } from 'react';
+import type { EditSpec, AspectRatioId, ExportFormatId } from './types';
+import { ASPECT_RATIO_PRESETS, EXPORT_FORMAT_PRESETS } from './types';
 
 const OUTPUT_FPS = 30;
 
@@ -27,9 +27,11 @@ interface ExportPreviewProps {
   inPoint?: number | null;
   outPoint?: number | null;
   aspectRatio?: AspectRatioId;
-  onConfirm: () => void;
+  onConfirm: (format: { width: number; height: number }) => void;
   onCancel: () => void;
 }
+
+const FORMAT_ORDER: ExportFormatId[] = ['youtube', 'instagram-reel', 'instagram-square', 'twitter', 'custom'];
 
 export const ExportPreview: React.FC<ExportPreviewProps> = ({
   spec,
@@ -40,17 +42,46 @@ export const ExportPreview: React.FC<ExportPreviewProps> = ({
   onConfirm,
   onCancel,
 }) => {
-  const preset = ASPECT_RATIO_PRESETS[aspectRatio];
+  const [exportFormat, setExportFormat] = useState<ExportFormatId>('youtube');
+  const formatPreset = exportFormat === 'custom'
+    ? ASPECT_RATIO_PRESETS[aspectRatio]
+    : EXPORT_FORMAT_PRESETS[exportFormat];
   const hasRange = inPoint != null && outPoint != null && inPoint < outPoint;
   const exportDuration = hasRange ? outPoint - inPoint : totalDuration;
+
+  const handleConfirm = () => {
+    onConfirm({ width: formatPreset.width, height: formatPreset.height });
+  };
 
   return (
     <div className="editor-export-preview-overlay">
       <div className="editor-export-preview">
         <h3 className="editor-export-preview-title">Export Preview</h3>
         <p className="editor-export-preview-subtitle">
-          Review what will be rendered before exporting
+          Choose format and review settings before exporting
         </p>
+
+        <div className="editor-export-preview-formats">
+          <h4 className="editor-export-preview-formats-title">Format</h4>
+          <div className="editor-export-preview-format-btns">
+            {FORMAT_ORDER.map((id) => {
+              const p = EXPORT_FORMAT_PRESETS[id];
+              const isCustom = id === 'custom';
+              const label = isCustom ? `${p.label} (${ASPECT_RATIO_PRESETS[aspectRatio].label})` : p.label;
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  className={`editor-export-format-btn ${exportFormat === id ? 'active' : ''}`}
+                  onClick={() => setExportFormat(id)}
+                  title={p.description}
+                >
+                  {label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
 
         <div className="editor-export-preview-summary">
           {hasRange && (
@@ -76,18 +107,18 @@ export const ExportPreview: React.FC<ExportPreviewProps> = ({
           <div className="editor-export-preview-row">
             <span className="editor-export-preview-label">Resolution</span>
             <span className="editor-export-preview-value">
-              {preset.width} × {preset.height} ({preset.label})
+              {formatPreset.width} × {formatPreset.height} ({formatPreset.label})
             </span>
           </div>
           <div className="editor-export-preview-row">
             <span className="editor-export-preview-label">Clips</span>
             <span className="editor-export-preview-value">{spec.clips.length}</span>
           </div>
-          {(spec.captions?.length > 0 || spec.overlays?.length > 0) && (
+          {((spec.textClips?.length ?? 0) > 0 || spec.captions?.length > 0 || spec.overlays?.length > 0) && (
             <div className="editor-export-preview-row">
-              <span className="editor-export-preview-label">Captions / overlays</span>
+              <span className="editor-export-preview-label">Text / captions</span>
               <span className="editor-export-preview-value">
-                {(spec.captions?.length || 0) + (spec.overlays?.length || 0)}
+                {(spec.textClips?.length ?? 0) + spec.captions.length + spec.overlays.length}
               </span>
             </div>
           )}
@@ -124,7 +155,7 @@ export const ExportPreview: React.FC<ExportPreviewProps> = ({
           <button
             type="button"
             className="editor-export-preview-btn editor-export-preview-confirm"
-            onClick={onConfirm}
+            onClick={handleConfirm}
           >
             Export
           </button>

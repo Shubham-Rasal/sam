@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { Player } from '@remotion/player';
 import type { PlayerRef } from '@remotion/player';
 import { MainComposition, getMainCompositionDuration } from './compositions/MainComposition';
+import { DraggableCaptionOverlay } from './DraggableCaptionOverlay';
 import { IconPlayCircle, IconArrowLeft } from './EditorIcons';
 import type { EditSpec, Clip, AspectRatioId } from './types';
 import { ASPECT_RATIO_PRESETS } from './types';
@@ -15,6 +16,10 @@ interface PlayerPanelProps {
   onClearSelection?: () => void;
   playerRef?: React.RefObject<PlayerRef | null>;
   aspectRatio?: AspectRatioId;
+  currentTime?: number;
+  onTextClipChange?: (id: string, updates: Partial<import('./types').TextClip>) => void;
+  onSelectTextClip?: (id: string | null) => void;
+  selectedTextClipId?: string | null;
 }
 
 const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
@@ -23,6 +28,10 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
   onClearSelection,
   playerRef,
   aspectRatio = '16:9',
+  currentTime = 0,
+  onTextClipChange,
+  onSelectTextClip,
+  selectedTextClipId,
 }) => {
   const preset = ASPECT_RATIO_PRESETS[aspectRatio];
   const compositionWidth = preset.width;
@@ -41,13 +50,18 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
     v.currentTime = selectedClip.start;
   }, [selectedClip?.id, selectedClip?.start]);
 
-  if (spec.clips.length === 0) {
+  const hasRenderableContent =
+    spec.clips.length > 0 ||
+    (spec.audioClips?.length ?? 0) > 0 ||
+    (spec.textClips?.length ?? 0) > 0;
+
+  if (!hasRenderableContent) {
     return (
       <div className="editor-player-panel editor-player-empty">
         <div className="editor-player-empty-icon">
           <IconPlayCircle />
         </div>
-        <p>Add video or images from the bin to preview</p>
+        <p>Add clips from the left panel to preview your video</p>
       </div>
     );
   }
@@ -102,23 +116,46 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
     );
   }
 
+  const hasTextClips = (spec.textClips?.length ?? 0) > 0;
+  const showDraggableOverlay = hasTextClips && onTextClipChange != null;
+
   return (
-    <div className="editor-player-panel">
-      <Player
-        ref={playerRef}
-        component={MainComposition as React.ComponentType<{ spec: EditSpec }>}
-        inputProps={inputProps}
-        durationInFrames={durationInFrames}
-        compositionWidth={compositionWidth}
-        compositionHeight={compositionHeight}
-        fps={FPS}
+    <div className="editor-player-panel editor-player-panel-with-overlay">
+      <div
+        className="editor-player-wrapper"
         style={{
+          position: 'relative',
           width: '100%',
           maxHeight: '100%',
           aspectRatio: `${compositionWidth} / ${compositionHeight}`,
         }}
-        loop
-      />
+      >
+        <Player
+          ref={playerRef}
+          component={MainComposition as React.ComponentType<{ spec: EditSpec }>}
+          inputProps={inputProps}
+          durationInFrames={durationInFrames}
+          compositionWidth={compositionWidth}
+          compositionHeight={compositionHeight}
+          fps={FPS}
+          style={{
+            width: '100%',
+            height: '100%',
+            display: 'block',
+          }}
+        />
+        {showDraggableOverlay && (
+          <DraggableCaptionOverlay
+            spec={spec}
+            currentTime={currentTime}
+            width={compositionWidth}
+            height={compositionHeight}
+            onTextClipChange={onTextClipChange ?? (() => {})}
+            onSelectTextClip={onSelectTextClip}
+            selectedTextClipId={selectedTextClipId}
+          />
+        )}
+      </div>
     </div>
   );
 };

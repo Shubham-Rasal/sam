@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef } from 'react';
+import { isPerformanceOverlayEnabled } from '../settings/global-settings';
 
 interface PerformanceOverlayProps {
   renderCountRef?: React.RefObject<number>;
@@ -7,9 +8,9 @@ interface PerformanceOverlayProps {
 export const PerformanceOverlay: React.FC<PerformanceOverlayProps> = ({
   renderCountRef,
 }) => {
-  const [fps, setFps] = useState(0);
-  const [frameTime, setFrameTime] = useState(0);
-  const [renderCount, setRenderCount] = useState(0);
+  const fpsRef = useRef<HTMLDivElement>(null);
+  const frameTimeRef = useRef<HTMLDivElement>(null);
+  const renderCountRefEl = useRef<HTMLDivElement>(null);
   const frameCountRef = useRef(0);
   const lastTimeRef = useRef(performance.now());
   const rafRef = useRef<number>();
@@ -21,13 +22,15 @@ export const PerformanceOverlay: React.FC<PerformanceOverlayProps> = ({
       frameCountRef.current += 1;
 
       if (delta >= 1000) {
-        setFps(Math.round((frameCountRef.current * 1000) / delta));
-        setFrameTime(delta / frameCountRef.current);
+        const fps = Math.round((frameCountRef.current * 1000) / delta);
+        const frameTime = delta / frameCountRef.current;
+        if (fpsRef.current) fpsRef.current.textContent = `FPS: ${fps}`;
+        if (frameTimeRef.current) frameTimeRef.current.textContent = `Frame: ${frameTime.toFixed(1)}ms`;
         frameCountRef.current = 0;
         lastTimeRef.current = now;
       }
-      if (renderCountRef?.current != null) {
-        setRenderCount(renderCountRef.current);
+      if (renderCountRef?.current != null && renderCountRefEl.current) {
+        renderCountRefEl.current.textContent = `Renders: ${renderCountRef.current}`;
       }
 
       rafRef.current = requestAnimationFrame(measure);
@@ -56,9 +59,9 @@ export const PerformanceOverlay: React.FC<PerformanceOverlayProps> = ({
         pointerEvents: 'none',
       }}
     >
-      <div>FPS: {fps}</div>
-      <div>Frame: {frameTime.toFixed(1)}ms</div>
-      {renderCountRef && <div>Renders: {renderCount}</div>}
+      <div ref={fpsRef}>FPS: 0</div>
+      <div ref={frameTimeRef}>Frame: 0ms</div>
+      {renderCountRef && <div ref={renderCountRefEl}>Renders: 0</div>}
     </div>
   );
 };
@@ -68,8 +71,8 @@ export function shouldShowPerformanceOverlay(): boolean {
   try {
     const params = new URLSearchParams(window.location.search);
     if (params.get('perf') === '1') return true;
-    return localStorage.getItem('perf') === '1';
   } catch {
-    return false;
+    /* ignore */
   }
+  return isPerformanceOverlayEnabled();
 }

@@ -1,6 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { IconSearch, IconCheck, IconPlay } from './EditorIcons';
-import { isImageMediaPath } from './media-utils';
+import { isImageMediaPath, isAudioMediaPath, isVideoMediaPath } from './media-utils';
+
+const BRIDGE_URL = 'http://127.0.0.1:7824';
+
+interface PexelsVideoResult {
+  id: number;
+  url: string;
+  image: string;
+  duration: number;
+  user: { name: string; url: string };
+}
 
 export interface VideoAsset {
   path: string;
@@ -18,6 +28,9 @@ interface ClipBinProps {
   videos: VideoAsset[];
   clipsInTimeline: string[];
   onAddAudio?: () => void;
+  onAddImage?: () => void;
+  onAddCaption?: () => void;
+  onAddTextClip?: () => void;
   assetTags?: Record<string, AssetTags>;
   workspaceFolder?: string | null;
   onLoadFromWorkspace?: () => Promise<void>;
@@ -44,13 +57,23 @@ const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
       typeof window.electronAPI?.isImage === 'function' &&
       window.electronAPI.isImage(baseName)) ||
     isImageMediaPath(path);
+  const isAudio =
+    (typeof window !== 'undefined' &&
+      typeof window.electronAPI?.isAudio === 'function' &&
+      window.electronAPI.isAudio(baseName)) ||
+    isAudioMediaPath(path);
+  const isVideo =
+    (typeof window !== 'undefined' &&
+      typeof window.electronAPI?.isVideo === 'function' &&
+      window.electronAPI.isVideo(baseName)) ||
+    isVideoMediaPath(path);
 
   useEffect(() => {
     setHasError(false);
   }, [path]);
 
   useEffect(() => {
-    if (isImage) return;
+    if (isImage || isAudio) return;
     const v = videoRef.current;
     if (!v || hasError) return;
     const handleLoaded = () => {
@@ -59,17 +82,41 @@ const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
     v.addEventListener('loadedmetadata', handleLoaded);
     if (v.readyState >= 1 && v.duration >= 1) v.currentTime = 1;
     return () => v.removeEventListener('loadedmetadata', handleLoaded);
-  }, [path, hasError, isImage]);
+  }, [path, hasError, isImage, isAudio]);
 
   const url =
     typeof window !== 'undefined' && window.electronAPI?.getFileUrl
       ? window.electronAPI.getFileUrl(path)
       : path;
 
+  const ext = (() => {
+    const i = baseName.lastIndexOf('.');
+    return i >= 0 ? baseName.slice(i).toUpperCase() : '';
+  })();
+
   if (isImage) {
     return (
       <div className="media-preview editor-asset-preview editor-asset-preview-image">
         <img src={url} alt="" className="editor-asset-image-thumb" />
+      </div>
+    );
+  }
+
+  if (isAudio) {
+    return (
+      <div className="media-preview editor-asset-preview editor-asset-preview-audio">
+        <span className="editor-asset-audio-icon" aria-hidden>
+          <IconPlay />
+        </span>
+        <span className="editor-asset-audio-label">Audio</span>
+      </div>
+    );
+  }
+
+  if (!isVideo) {
+    return (
+      <div className="media-preview editor-asset-preview editor-asset-preview-file">
+        <span className="editor-asset-file-ext">{ext || 'FILE'}</span>
       </div>
     );
   }
@@ -102,13 +149,22 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
   videos,
   clipsInTimeline,
   onAddAudio,
+  onAddImage,
+  onAddCaption,
+  onAddTextClip,
   assetTags = {},
   workspaceFolder = null,
   onLoadFromWorkspace,
   isLoadingAssets = false,
 }) => {
+  const [tab, setTab] = useState<'local' | 'pexels'>('local');
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [pexelsQuery, setPexelsQuery] = useState('');
+  const [pexelsResults, setPexelsResults] = useState<PexelsVideoResult[]>([]);
+  const [pexelsLoading, setPexelsLoading] = useState(false);
+  const [pexelsError, setPexelsError] = useState<string | null>(null);
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const clipsInTimelineSet = useMemo(
     () => new Set(clipsInTimeline),
     [clipsInTimeline]
@@ -127,34 +183,181 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
     );
   }, [videos, searchQuery, assetTags]);
 
+  const searchPexels = async () => {
+    const q = pexelsQuery.trim();
+    if (!q) return;
+    setPexelsLoading(true);
+    setPexelsError(null);
+    try {
+      const res = await fetch(
+        `${BRIDGE_URL}/api/search-pexels?query=${encodeURIComponent(q)}&per_page=12`
+      );
+      if (!res.ok) {
+        const err = await res.text();
+        throw new Error(err || `Search failed: ${res.status}`);
+      }
+      const data = await res.json();
+      setPexelsResults(data.videos ?? []);
+    } catch (e) {
+      setPexelsError(e instanceof Error ? e.message : String(e));
+      setPexelsResults([]);
+    } finally {
+      setPexelsLoading(false);
+    }
+  };
+
+  const downloadPexelsVideo = async (videoId: number) => {
+    setDownloadingId(videoId);
+    try {
+      const res = await fetch(`${BRIDGE_URL}/api/download-video`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ source: 'pexels', videoId }),
+      });
+      if (!res.ok) {
+        const err = await res.text();
+        throw new Error(err || `Download failed: ${res.status}`);
+      }
+      const { path: destPath } = await res.json();
+      if (destPath && onLoadFromWorkspace) {
+        await onLoadFromWorkspace();
+      }
+    } catch (e) {
+      setPexelsError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setDownloadingId(null);
+    }
+  };
+
+  const formatDuration = (sec: number) => {
+    const m = Math.floor(sec / 60);
+    const s = Math.floor(sec % 60);
+    return `${m}:${s.toString().padStart(2, '0')}`;
+  };
+
   return (
     <div className="editor-asset-panel">
       <div className="editor-asset-panel-header">
         <h3 className="editor-asset-panel-title">Assets</h3>
         <div className="editor-asset-panel-header-actions">
-          {onAddAudio && (
+          <div className="editor-asset-tabs">
             <button
               type="button"
-              className="editor-add-audio-btn"
-              onClick={onAddAudio}
-              title="Add audio file at playhead"
+              className={`editor-asset-tab ${tab === 'local' ? 'editor-asset-tab-active' : ''}`}
+              onClick={() => setTab('local')}
             >
-              + Audio
+              Local
             </button>
+            <button
+              type="button"
+              className={`editor-asset-tab ${tab === 'pexels' ? 'editor-asset-tab-active' : ''}`}
+              onClick={() => setTab('pexels')}
+            >
+              Pexels
+            </button>
+          </div>
+          {tab === 'local' && (
+            <>
+              {onAddCaption && (
+                <button
+                  type="button"
+                  className="editor-add-caption-btn"
+                  onClick={onAddCaption}
+                  title="Add caption at playhead"
+                >
+                  + Caption
+                </button>
+              )}
+              {onAddTextClip && (
+                <button
+                  type="button"
+                  className="editor-add-text-btn"
+                  onClick={onAddTextClip}
+                  title="Add text block at playhead"
+                >
+                  + Text
+                </button>
+              )}
+              {onAddImage && (
+                <button
+                  type="button"
+                  className="editor-add-image-btn"
+                  onClick={onAddImage}
+                  title="Add image at playhead"
+                >
+                  + Image
+                </button>
+              )}
+              {onAddAudio && (
+                <button
+                  type="button"
+                  className="editor-add-audio-btn"
+                  onClick={onAddAudio}
+                  title="Add audio file at playhead"
+                >
+                  + Audio
+                </button>
+              )}
+              <span className="editor-asset-panel-count">{videos.length} files</span>
+            </>
           )}
-          <span className="editor-asset-panel-count">{videos.length} media</span>
         </div>
       </div>
-      <div className="editor-asset-panel-search">
-        <IconSearch className="editor-clip-bin-search-icon" />
-        <input
-          type="text"
-          className="editor-clip-bin-search-input"
-          placeholder="Search assets..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-        />
-      </div>
+
+      {tab === 'local' && (
+        <>
+          <div className="editor-asset-panel-search">
+            <IconSearch className="editor-clip-bin-search-icon" />
+            <input
+              type="text"
+              className="editor-clip-bin-search-input"
+              placeholder="Search clips..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          </div>
+        </>
+      )}
+
+      {tab === 'pexels' && (
+        <div className="editor-pexels-search">
+          <div className="editor-pexels-search-row">
+            <IconSearch className="editor-clip-bin-search-icon" />
+            <input
+              type="text"
+              className="editor-clip-bin-search-input"
+              placeholder="Search stock footage (e.g. city timelapse, ocean waves)"
+              value={pexelsQuery}
+              onChange={(e) => {
+                setPexelsQuery(e.target.value);
+                setPexelsError(null);
+              }}
+              onKeyDown={(e) => e.key === 'Enter' && searchPexels()}
+            />
+            <button
+              type="button"
+              className="editor-pexels-search-btn"
+              onClick={searchPexels}
+              disabled={pexelsLoading || !pexelsQuery.trim()}
+            >
+              {pexelsLoading ? (
+                <span className="spinner-small" style={{ display: 'inline-block', width: 14, height: 14 }} />
+              ) : (
+                'Search'
+              )}
+            </button>
+          </div>
+          {pexelsError && (
+            <div className="editor-pexels-error">
+              {pexelsError.startsWith('Search') || pexelsError.startsWith('Download')
+                ? pexelsError
+                : `Something went wrong: ${pexelsError}`}
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'local' && (
       <div className="media-grid editor-asset-grid">
         {filteredVideos.length === 0 ? (
           <div className="editor-empty-hint editor-clip-bin-empty">
@@ -175,14 +378,14 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
                 {isLoadingAssets || isLoading ? (
                   <>
                     <span className="spinner-small" style={{ display: 'inline-block', marginRight: 8 }} />
-                    Loading…
+                    Loading workspace…
                   </>
                 ) : (
                   'Load from workspace'
                 )}
               </button>
             ) : (
-              <p>Add clips via the agent or load from workspace</p>
+              <p>No clips yet. Ask SAM to add clips, or open a project to load from your workspace.</p>
             )}
           </div>
         ) : (
@@ -199,7 +402,7 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
                   e.dataTransfer.setData('text/plain', v.name);
                   e.dataTransfer.effectAllowed = 'copy';
                 }}
-                title="Drag to timeline to add"
+                title="Drag to timeline to add clip"
               >
                 <div className="editor-asset-thumb">
                   <AssetThumb path={v.path} />
@@ -235,6 +438,58 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
           })
         )}
       </div>
+      )}
+
+      {tab === 'pexels' && (
+        <div className="media-grid editor-asset-grid editor-pexels-grid">
+          {pexelsResults.length === 0 && !pexelsLoading ? (
+            <div className="editor-empty-hint editor-clip-bin-empty">
+              <p>
+                {pexelsQuery.trim()
+                  ? 'No videos found. Try different keywords (e.g. sunset, office, nature).'
+                  : 'Search free stock footage (e.g. city timelapse, ocean waves)'}
+              </p>
+            </div>
+          ) : (
+            pexelsResults.map((v) => (
+              <div
+                key={v.id}
+                className="media-item editor-asset-item editor-pexels-item"
+              >
+                <div className="editor-asset-thumb">
+                  <div className="media-preview editor-asset-preview editor-asset-preview-image">
+                    <img
+                      src={v.image}
+                      alt=""
+                      className="editor-asset-image-thumb"
+                    />
+                  </div>
+                  <span className="editor-pexels-duration">
+                    {formatDuration(v.duration)}
+                  </span>
+                </div>
+                <div className="media-info editor-asset-info">
+                  <div className="media-name editor-asset-name" title={v.user?.name}>
+                    Pexels #{v.id}
+                  </div>
+                  <button
+                    type="button"
+                    className="editor-pexels-download-btn"
+                    onClick={() => downloadPexelsVideo(v.id)}
+                    disabled={downloadingId === v.id}
+                  >
+                    {downloadingId === v.id ? (
+                      <span className="spinner-small" style={{ display: 'inline-block', width: 12, height: 12 }} />
+                    ) : (
+                      'Download'
+                    )}
+                  </button>
+                </div>
+              </div>
+            ))
+          )}
+        </div>
+      )}
     </div>
   );
 };
