@@ -54,6 +54,50 @@ export const extract_frame = tool({
   },
 });
 
+export const analyse_asset = tool({
+  description:
+    'Analyse a video, image, or text file with Gemini. Returns description, tags, key moments, and transcript (for video). ' +
+    'Use to understand workspace assets before editing. If the video is already indexed, returns cached results instantly.',
+  args: {
+    path: tool.schema.string().describe('Absolute path to the video, image, or text file'),
+    contextPrompt: tool.schema
+      .string()
+      .optional()
+      .describe('Optional extra context or question for Gemini (e.g. "focus on the product demo section")'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/analyse-asset', {
+      method: 'POST',
+      body: JSON.stringify({ path: args.path, contextPrompt: args.contextPrompt }),
+    });
+  },
+});
+
+export const extract_video_clip = tool({
+  description:
+    'Cut a time range from a source video with ffmpeg (stream copy) and save a new file under workspace downloads/clips. Use for creating subclips from indexed workspace videos; then you can timeline_add_clip the output path. endSeconds is exclusive.',
+  args: {
+    path: tool.schema.string().describe('Absolute path to the source video file'),
+    startSeconds: tool.schema.number().describe('Start time in seconds (inclusive)'),
+    endSeconds: tool.schema.number().describe('End time in seconds (exclusive)'),
+    outputBasename: tool.schema
+      .string()
+      .optional()
+      .describe('Optional output filename without extension; sanitized if omitted'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/extract-video-clip', {
+      method: 'POST',
+      body: JSON.stringify({
+        path: args.path,
+        startSeconds: args.startSeconds,
+        endSeconds: args.endSeconds,
+        outputBasename: args.outputBasename,
+      }),
+    });
+  },
+});
+
 export const get_media_info = tool({
   description: 'Run ffprobe on a media file; returns JSON with format and stream metadata.',
   args: {

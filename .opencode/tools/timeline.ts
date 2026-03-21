@@ -16,7 +16,8 @@ async function bridgeFetch(path: string, init?: RequestInit): Promise<string> {
 }
 
 export const get_timeline_state = tool({
-  description: 'Get current timeline state (clips, captions, overlays)',
+  description:
+    'Get full timeline state: `spec` includes `tracks` (video/audio), `clips` (each has `trackId` and `timelineStart`), `audioClips`, captions, overlays. Use this before placing media so you pick the correct `trackId`.',
   args: {},
   async execute(_args, _context) {
     return bridgeFetch('/api/timeline');
@@ -24,15 +25,48 @@ export const get_timeline_state = tool({
 });
 
 export const add_clip = tool({
-  description: 'Add a video clip to the timeline. Requires user approval.',
+  description:
+    'Add a video or image clip to a **video** track. Call `timeline_get_timeline_state` first; use a `trackId` from a track where `type === "video"`. If `trackId` is omitted, the editor picks a default video track. `timelineStart` is where the clip begins on the timeline (seconds); omit to append after the last clip on that track.',
   args: {
-    path: tool.schema.string().describe('Absolute path to the video file'),
-    start: tool.schema.number().optional().describe('Start time in source video seconds'),
-    end: tool.schema.number().optional().describe('End time in source video seconds'),
+    path: tool.schema.string().describe('Absolute path to the video or image file'),
+    start: tool.schema.number().optional().describe('Trim: start time in source file (seconds)'),
+    end: tool.schema.number().optional().describe('Trim: end time in source file (seconds)'),
+    trackId: tool.schema
+      .string()
+      .optional()
+      .describe('Video track id from spec.tracks (type "video").'),
+    timelineStart: tool.schema
+      .number()
+      .optional()
+      .describe('Position on the timeline (seconds). Omit to append at end of that track.'),
   },
   async execute(args) {
     const body = JSON.stringify(args);
     return bridgeFetch('/api/add-clip', { method: 'POST', body });
+  },
+});
+
+export const add_audio_clip = tool({
+  description:
+    'Add an audio clip to an **audio** track. Timeline `start` / `end` are absolute timeline seconds (not source trim). Call `timeline_get_timeline_state` and use a `trackId` where `type === "audio"`. Omit `start` to use current playhead; omit `end` to use a placeholder duration (extend after add if needed).',
+  args: {
+    path: tool.schema.string().describe('Absolute path to the audio file'),
+    trackId: tool.schema
+      .string()
+      .optional()
+      .describe('Audio track id from spec.tracks (type "audio").'),
+    start: tool.schema
+      .number()
+      .optional()
+      .describe('Timeline start time (seconds). Default: current playhead.'),
+    end: tool.schema
+      .number()
+      .optional()
+      .describe('Timeline end time (seconds). Default: start + 10s if unknown.'),
+  },
+  async execute(args) {
+    const body = JSON.stringify(args);
+    return bridgeFetch('/api/add-audio-clip', { method: 'POST', body });
   },
 });
 
@@ -89,6 +123,130 @@ export const add_overlay = tool({
     return bridgeFetch('/api/add-overlay', {
       method: 'POST',
       body: JSON.stringify(args),
+    });
+  },
+});
+
+export const add_text_clip = tool({
+  description:
+    'Add a text clip to a **text** track. Use mode "block" for full text displayed for the whole duration, or "word_timed" for one-word-per-second (or custom timing). For word_timed, provide a `words` array with { text, start, end } for each word. Call get_timeline_state first to get a text trackId.',
+  args: {
+    text: tool.schema.string().describe('Text content (full block or phrase for word_timed)'),
+    start: tool.schema.number().describe('Start time in timeline seconds'),
+    end: tool.schema.number().describe('End time in timeline seconds'),
+    mode: tool.schema
+      .enum(['block', 'word_timed'])
+      .optional()
+      .describe('block: show full text for duration. word_timed: show one word at a time.'),
+    trackId: tool.schema
+      .string()
+      .optional()
+      .describe('Text track id from spec.tracks (type "text").'),
+    words: tool.schema
+      .array(
+        tool.schema.object({
+          text: tool.schema.string(),
+          start: tool.schema.number(),
+          end: tool.schema.number(),
+        })
+      )
+      .optional()
+      .describe('For word_timed mode: array of { text, start, end } in timeline seconds.'),
+    position: tool.schema
+      .enum(['top', 'center', 'bottom'])
+      .optional()
+      .describe('Vertical position of text on screen.'),
+    align: tool.schema
+      .enum(['left', 'center', 'right'])
+      .optional()
+      .describe('Horizontal alignment.'),
+    fontSize: tool.schema.number().optional().describe('Font size in pixels.'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/add-text-clip', {
+      method: 'POST',
+      body: JSON.stringify(args),
+    });
+  },
+});
+
+export const add_word_timed_text = tool({
+  description:
+    'Add a word-timed text clip where each word appears for ~1 second. Splits the phrase into words and assigns start/end times. Use when you want karaoke-style or one-word-per-second captions synced to narration.',
+  args: {
+    phrase: tool.schema.string().describe('Full phrase to split into words (e.g. "Hello world")'),
+    start: tool.schema.number().describe('Start time in timeline seconds'),
+    durationPerWord: tool.schema
+      .number()
+      .optional()
+      .describe('Seconds per word. Default 1.'),
+    trackId: tool.schema
+      .string()
+      .optional()
+      .describe('Text track id from spec.tracks (type "text").'),
+    position: tool.schema
+      .enum(['top', 'center', 'bottom'])
+      .optional()
+      .describe('Vertical position.'),
+    align: tool.schema
+      .enum(['left', 'center', 'right'])
+      .optional()
+      .describe('Horizontal alignment.'),
+    fontSize: tool.schema.number().optional().describe('Font size.'),
+  },
+  async execute(args) {
+    const words = args.phrase.trim().split(/\s+/).filter(Boolean);
+    const secPerWord = args.durationPerWord ?? 1;
+    const start = args.start;
+    const wordItems = words.map((text, i) => ({
+      text,
+      start: start + i * secPerWord,
+      end: start + (i + 1) * secPerWord,
+    }));
+    const end = wordItems.length > 0 ? wordItems[wordItems.length - 1].end : start + secPerWord;
+    return bridgeFetch('/api/add-text-clip', {
+      method: 'POST',
+      body: JSON.stringify({
+        text: args.phrase,
+        start,
+        end,
+        mode: 'word_timed',
+        words: wordItems,
+        trackId: args.trackId,
+        position: args.position,
+        align: args.align,
+        fontSize: args.fontSize,
+      }),
+    });
+  },
+});
+
+export const update_text_clip = tool({
+  description: 'Update a text clip. Use to change text, timing, position, or style.',
+  args: {
+    textClipId: tool.schema.string().describe('ID of the text clip to update'),
+    updates: tool.schema
+      .object({})
+      .passthrough()
+      .describe('Partial updates: text, start, end, mode, words, position, align, fontSize, x, y'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/update-text-clip', {
+      method: 'POST',
+      body: JSON.stringify({ textClipId: args.textClipId, updates: args.updates }),
+    });
+  },
+});
+
+export const delete_text_clip = tool({
+  description: 'Delete a text clip from the timeline.',
+  args: {
+    textClipId: tool.schema.string().describe('ID of the text clip to delete'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/delete-text-clip', {
+      method: 'POST',
+      body: JSON.stringify({ textClipId: args.textClipId }),
     });
   },
 });

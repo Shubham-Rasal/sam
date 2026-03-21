@@ -16,11 +16,13 @@ async function bridgeFetch(path: string, init?: RequestInit): Promise<string> {
 }
 
 export const download_video = tool({
-  description: 'Download video from Pexels (source=pexels, query=...) or YouTube (source=youtube, url=...)',
+  description:
+    'Download video from Pexels (source=pexels, query=... or videoId=...). Set forStoryPlan=true when sourcing for a story plan — saves to workspace/footage/auto/.',
   args: {
-    source: tool.schema.enum(['pexels', 'youtube']).describe('Source: pexels or youtube'),
-    query: tool.schema.string().optional().describe('Search query for Pexels'),
-    url: tool.schema.string().optional().describe('YouTube URL'),
+    source: tool.schema.enum(['pexels']).describe('Source: pexels'),
+    query: tool.schema.string().optional().describe('Search query for Pexels (or use videoId from search_pexels)'),
+    videoId: tool.schema.number().optional().describe('Pexels video ID from search_pexels to download a specific result'),
+    forStoryPlan: tool.schema.boolean().optional().describe('When true, save to workspace/footage/auto/ for story plan'),
   },
   async execute(args) {
     return bridgeFetch('/api/download-video', {

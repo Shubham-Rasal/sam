@@ -2,17 +2,64 @@
   "$schema": "https://opencode.ai/config.json",
   "model": "google/gemini-2.0-flash",
   "instructions": [".opencode/instructions.md"],
-  "permission": {
-    "timeline_add_clip": "ask",
-    "timeline_delete_clip": "ask",
-    "timeline_split_at_time": "ask",
-    "timeline_add_caption": "ask",
-    "timeline_add_overlay": "ask",
-    "navigate_seek_to": "ask",
-    "navigate_set_in_point": "ask",
-    "navigate_set_out_point": "ask",
-    "download_download_video": "ask",
-    "perception_undo_last_edit": "ask",
-    "perception_extract_frame": "ask"
+  "agent": {
+    "plan": {
+      "mode": "primary",
+      "permission": {
+        "timeline_add_clip": "deny",
+        "timeline_add_audio_clip": "deny",
+        "timeline_delete_clip": "deny",
+        "timeline_split_at_time": "deny",
+        "timeline_add_caption": "deny",
+        "timeline_add_overlay": "deny",
+        "navigate_seek_to": "deny",
+        "navigate_set_in_point": "deny",
+        "navigate_set_out_point": "deny",
+        "perception_undo_last_edit": "deny",
+        "perception_extract_frame": "deny",
+        "perception_extract_video_clip": "deny",
+        "tts_generate_tts": "deny",
+        "tts_generate_voiceover": "deny",
+        "download_download_video": "ask",
+        "perception_analyse_asset": "allow",
+        "story_story_set_script": "allow",
+        "story_story_set_segments": "allow",
+        "story_story_update_segment": "allow",
+        "story_story_remove_segment": "allow",
+        "story_story_set_summary": "allow",
+        "story_story_clear": "allow",
+        "story_story_get_plan": "allow",
+        "story_story_save_plan": "allow"
+      }
+    },
+    "build": {
+      "mode": "primary",
+      "permission": {
+        "timeline_add_clip": "ask",
+        "timeline_add_audio_clip": "ask",
+        "timeline_delete_clip": "ask",
+        "timeline_split_at_time": "ask",
+        "timeline_add_caption": "ask",
+        "timeline_add_overlay": "ask",
+        "navigate_seek_to": "ask",
+        "navigate_set_in_point": "ask",
+        "navigate_set_out_point": "ask",
+        "download_download_video": "ask",
+        "perception_undo_last_edit": "ask",
+        "perception_extract_frame": "ask",
+        "perception_extract_video_clip": "ask",
+        "perception_analyse_asset": "ask",
+        "tts_generate_tts": "ask",
+        "tts_generate_voiceover": "ask",
+        "story_story_set_script": "allow",
+        "story_story_set_segments": "allow",
+        "story_story_update_segment": "allow",
+        "story_story_remove_segment": "allow",
+        "story_story_set_summary": "allow",
+        "story_story_clear": "allow",
+        "story_story_get_plan": "allow",
+        "story_story_save_plan": "allow"
+      }
+    }
   }
 }

@@ -51,3 +51,17 @@ export const search_web = tool({
     });
   },
 });
+
+export const search_pexels = tool({
+  description:
+    'Search Pexels for stock footage clips. Returns metadata (id, thumbnail, duration). Use download_video to fetch a specific result.',
+  args: {
+    query: tool.schema.string().describe('Search keywords, e.g. "city skyline timelapse"'),
+    per_page: tool.schema.number().optional().describe('Results to return (default 10, max 20)'),
+  },
+  async execute(args) {
+    const q = encodeURIComponent(args.query);
+    const n = args.per_page ?? 10;
+    return bridgeFetch(`/api/search-pexels?query=${q}&per_page=${n}`);
+  },
+});
