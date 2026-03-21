@@ -3,7 +3,7 @@
 
 console.log('Preload script starting...');
 
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 console.log('Electron modules imported');
 
@@ -16,16 +16,42 @@ const getFileExtension = (fileName: string): string => {
 
 const isImage = (fileName: string): boolean => {
   const ext = getFileExtension(fileName);
-  return ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg'].includes(ext);
+  return ['.jpg', '.jpeg', '.png', '.gif', '.bmp', '.webp', '.svg', '.avif', '.heif', '.heic'].includes(ext);
 };
 
 const isVideo = (fileName: string): boolean => {
   const ext = getFileExtension(fileName);
-  return ['.mp4', '.webm', '.ogg', '.mov', '.avi', '.mkv'].includes(ext);
+  return ['.mp4', '.webm', '.ogg', '.mov', '.avi', '.mkv', '.m4v', '.wmv'].includes(ext);
+};
+
+const isAudio = (fileName: string): boolean => {
+  const ext = getFileExtension(fileName);
+  return ['.mp3', '.wav', '.aac', '.m4a', '.flac', '.opus', '.wma', '.aiff', '.aif'].includes(ext);
+};
+
+/** Markdown, notes, and common text/config assets (not necessarily timeline-eligible). */
+const isDocument = (fileName: string): boolean => {
+  const ext = getFileExtension(fileName);
+  return [
+    '.md',
+    '.mdx',
+    '.markdown',
+    '.txt',
+    '.rst',
+    '.csv',
+    '.json',
+    '.yaml',
+    '.yml',
+    '.toml',
+    '.xml',
+    '.html',
+    '.htm',
+    '.env',
+  ].includes(ext);
 };
 
 const isMedia = (fileName: string): boolean => {
-  return isImage(fileName) || isVideo(fileName);
+  return isImage(fileName) || isVideo(fileName) || isAudio(fileName) || isDocument(fileName);
 };
 
 console.log('Setting up contextBridge...');
@@ -60,6 +86,12 @@ try {
     // Get video duration via ffprobe (main process)
     getVideoDuration: (filePath: string) =>
       ipcRenderer.invoke('video:getDuration', filePath),
+
+    // Extract embedded subtitles from video to SRT entries
+    extractSubtitles: (videoPath: string) =>
+      ipcRenderer.invoke('video:extractSubtitles', videoPath) as Promise<
+        Array<{ text: string; start: number; end: number }>
+      >,
 
     // Get assets with tags (for display)
     getAssetsWithTags: (paths: string[]) =>
@@ -98,9 +130,24 @@ try {
     
     // Check if file is a video
     isVideo,
+
+    // Audio files (for timeline + asset panel)
+    isAudio,
     
-    // Check if file is media (image or video)
+    // Check if file is media (image, video, audio, or document)
     isMedia,
+
+    /** Scripts, markdown, and other text files for the asset manager */
+    isDocument,
+
+    /** Absolute path for a File from a file input (Electron). */
+    getPathForFile: (file: File) => {
+      try {
+        return webUtils.getPathForFile(file);
+      } catch {
+        return '';
+      }
+    },
 
     // ============ Workspace API ============
     
@@ -128,22 +175,67 @@ try {
       // Delete workspace
       delete: (workspaceId: number) => 
         ipcRenderer.invoke('workspace:delete', workspaceId),
+
+      readSettings: (workspaceFolder: string) =>
+        ipcRenderer.invoke('workspace:readSettings', workspaceFolder) as Promise<unknown | null>,
+
+      writeSettings: (workspaceFolder: string, data: unknown) =>
+        ipcRenderer.invoke('workspace:writeSettings', { workspaceFolder, data }) as Promise<{
+          success: boolean;
+          error?: string;
+        }>,
+
+      /** Native open dialog — multi-select images & video. */
+      pickMediaFiles: () =>
+        ipcRenderer.invoke('workspace:pickMediaFiles') as Promise<string[] | null>,
+
+      /** Copy files into workspace / imports, register in DB, queue video analysis. */
+      importMediaFiles: (workspaceFolder: string, sourcePaths: string[]) =>
+        ipcRenderer.invoke('workspace:importMediaFiles', { workspaceFolder, sourcePaths }) as Promise<{
+          success: boolean;
+          error?: string;
+          imported: Array<{ path: string; name: string; size: number; type: 'image' | 'video' }>;
+        }>,
+
+      /** Newest `*storyboard*.md` or `plans/*.md` in the workspace — single canonical story file for the session */
+      readStoryboardMarkdown: (workspaceFolder: string) =>
+        ipcRenderer.invoke('workspace:readStoryboardMarkdown', workspaceFolder) as Promise<{
+          path: string;
+          content: string;
+          mtimeMs: number;
+        } | null>,
     },
 
     // ============ OpenCode Agent API (SDK-based) ============
 
     agent: {
+      getModels: () => ipcRenderer.invoke('agent:getModels') as Promise<string[]>,
+      getCurrentModel: () => ipcRenderer.invoke('agent:getCurrentModel') as Promise<string>,
+      setModel: (modelId: string) =>
+        ipcRenderer.invoke('agent:setModel', modelId) as Promise<{ success: boolean; error?: string }>,
       send: (params: {
         prompt: string;
         sessionId: string;
         spec: unknown;
         currentTime: number;
         workspaceFolder: string | null;
+        agentMode?: 'explore' | 'edit';
       }) => ipcRenderer.invoke('agent:send', params),
       fetchHistory: (workspaceFolder: string | null) =>
         ipcRenderer.invoke('agent:fetch_history', workspaceFolder),
+      listSessions: (workspaceFolder: string | null) =>
+        ipcRenderer.invoke('agent:list_sessions', workspaceFolder) as Promise<
+          Array<{ id: string; title: string; updatedAt: number }>
+        >,
+      loadSession: (payload: { sessionId: string; workspaceFolder: string | null }) =>
+        ipcRenderer.invoke('agent:load_session', payload) as Promise<{
+          sessionId: string;
+          messages: Array<{ role: 'user' | 'assistant' | 'tool'; text: string; toolName?: string }>;
+        }>,
       cancel: () => ipcRenderer.invoke('agent:cancel'),
       newSession: (sessionId: string) => ipcRenderer.invoke('agent:new_session', sessionId),
+      getCurrentSessionId: () =>
+        ipcRenderer.invoke('agent:get_current_session') as Promise<string | null>,
       permissionResponse: (params: {
         sessionId: string;
         permissionId: string;
@@ -216,6 +308,11 @@ try {
         ipcRenderer.on('agent:apply_edit', handler);
         return () => ipcRenderer.removeListener('agent:apply_edit', handler);
       },
+      onPlanUpdate: (callback: (data: unknown) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data);
+        ipcRenderer.on('agent:plan_update', handler);
+        return () => ipcRenderer.removeListener('agent:plan_update', handler);
+      },
     },
 
     // ============ Video Understanding API ============
@@ -238,6 +335,12 @@ try {
         ipcRenderer.invoke('video:getUnderstandingStatus', assetPath),
       getQueueStatus: () =>
         ipcRenderer.invoke('video:getQueueStatus') as Promise<Array<{ assetPath: string; queuePosition: number }>>,
+      removeFromQueue: (assetPath: string) =>
+        ipcRenderer.invoke('video:removeFromQueue', assetPath) as Promise<boolean>,
+      resumeAnalysisQueue: () =>
+        ipcRenderer.invoke('video:resumeAnalysisQueue'),
+      clearQueue: () =>
+        ipcRenderer.invoke('video:clearQueue') as Promise<number>,
       onProgress: (callback: (data: {
         assetPath: string;
         status: string;
@@ -280,8 +383,14 @@ try {
       selectOutputPath: () =>
         ipcRenderer.invoke('editor:selectOutputPath'),
 
+      showItemInFolder: (filePath: string) =>
+        ipcRenderer.invoke('editor:showItemInFolder', filePath),
+
       selectAudioFile: () =>
         ipcRenderer.invoke('editor:selectAudioFile'),
+
+      selectImageFile: () =>
+        ipcRenderer.invoke('editor:selectImageFile'),
 
       render: (spec: unknown, outputPath: string, options?: { width?: number; height?: number }) =>
         ipcRenderer.invoke('editor:render', spec, outputPath, options),
@@ -301,6 +410,14 @@ try {
 
       loadProject: (workspaceFolder: string | null) =>
         ipcRenderer.invoke('editor:loadProject', workspaceFolder),
+
+      getStoryPlan: () => ipcRenderer.invoke('editor:getStoryPlan'),
+
+      updateStoryPlan: (plan: unknown) =>
+        ipcRenderer.invoke('editor:updateStoryPlan', plan),
+
+      saveStoryPlanMarkdown: (opts?: { filename?: string }) =>
+        ipcRenderer.invoke('editor:saveStoryPlanMarkdown', opts ?? {}),
     },
 
     // Menu event listeners

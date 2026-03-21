@@ -5,7 +5,7 @@
 const svg = (path: string, viewBox = '0 0 24 24') =>
   `<svg class="nav-icon" viewBox="${viewBox}" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 
-/** App logo (Nano Banana / Gemini); served from Vite `public/favicon.png`. */
+/** App logo; served from Vite `public/favicon.png`. */
 export const navBrandImg =
   '<img class="nav-brand-img" src="/favicon.png" alt="" draggable="false" />';
 

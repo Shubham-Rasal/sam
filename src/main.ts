@@ -1,6 +1,7 @@
 import 'dotenv/config';
-import { app, BrowserWindow, dialog, ipcMain, protocol, session, Menu } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, session, Menu, shell, nativeImage } from 'electron';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
@@ -14,17 +15,21 @@ import ffmpegStaticPath from 'ffmpeg-static';
  * Icons for window / taskbar / dock. Packaged builds use `extraResource` assets;
  * dev (`pnpm start`) resolves from cwd / app path / main bundle dir — `app.getAppPath()`
  * is often wrong under Electron Forge.
+ *
+ * On macOS, `nativeImage.createFromPath` often fails on newer `.icns` (`ic12`); prefer `icon.png`
+ * for anything that goes through `nativeImage` (dock, BrowserWindow when using NativeImage).
  */
 function getAppIconPath(): string | undefined {
   const candidates: string[] = [];
 
   if (app.isPackaged) {
     const res = path.join(process.resourcesPath, 'assets');
-    candidates.push(
-      path.join(res, 'icon.icns'),
-      path.join(res, 'icon.png'),
-      path.join(res, 'icon.ico')
-    );
+    if (process.platform === 'darwin') {
+      candidates.push(path.join(res, 'icon.png'), path.join(res, 'icon.icns'));
+    } else {
+      candidates.push(path.join(res, 'icon.icns'), path.join(res, 'icon.png'));
+    }
+    candidates.push(path.join(res, 'icon.ico'));
   } else {
     const assetDirs = [
       path.join(app.getAppPath(), 'assets'),
@@ -33,7 +38,8 @@ function getAppIconPath(): string | undefined {
     ];
     const prefer = (base: string) => {
       if (process.platform === 'darwin') {
-        candidates.push(path.join(base, 'icon.icns'), path.join(base, 'icon.png'));
+        // PNG first: Electron loads it reliably; some .icns (e.g. ic12) fail in nativeImage.
+        candidates.push(path.join(base, 'icon.png'), path.join(base, 'icon.icns'));
       } else if (process.platform === 'win32') {
         candidates.push(path.join(base, 'icon.ico'), path.join(base, 'icon.png'));
       } else {
@@ -52,11 +58,42 @@ function getAppIconPath(): string | undefined {
   return undefined;
 }
 
+/** First icon path that `nativeImage` can decode (PNG preferred on macOS). */
+function getAppIconNativeImage(): Electron.NativeImage | undefined {
+  const dirs: string[] = [];
+  if (app.isPackaged) {
+    dirs.push(path.join(process.resourcesPath, 'assets'));
+  } else {
+    dirs.push(
+      path.join(app.getAppPath(), 'assets'),
+      path.join(process.cwd(), 'assets'),
+      path.resolve(__dirname, '../../assets')
+    );
+  }
+  const extOrder =
+    process.platform === 'darwin'
+      ? ['png', 'icns', 'ico']
+      : process.platform === 'win32'
+        ? ['ico', 'png']
+        : ['png'];
+  for (const dir of dirs) {
+    for (const ext of extOrder) {
+      const p = path.join(dir, `icon.${ext}`);
+      if (!fsSync.existsSync(p)) continue;
+      const img = nativeImage.createFromPath(p);
+      if (!img.isEmpty()) return img;
+    }
+  }
+  return undefined;
+}
+
 /** macOS: dock icon is the Electron binary in dev unless we set it explicitly. */
-function setDockIconIfNeeded(iconPath: string | undefined): void {
-  if (process.platform !== 'darwin' || !iconPath || !app.dock) return;
+function setDockIconIfNeeded(): void {
+  if (process.platform !== 'darwin' || !app.dock) return;
+  const img = getAppIconNativeImage();
+  if (!img) return;
   try {
-    app.dock.setIcon(iconPath);
+    app.dock.setIcon(img);
   } catch (err) {
     console.warn('[SAM] app.dock.setIcon failed:', err);
   }
@@ -75,31 +112,142 @@ import {
   getSegmentsForPaths,
   hybridSearch,
   hybridKeyframeSearch,
+  resetProcessingStatus,
   upsertWorkspace,
   getAllWorkspaces,
   getWorkspaceByPath,
   updateWorkspaceName,
   updateWorkspaceContext,
   deleteWorkspace,
+  upsertAsset,
+  updateWorkspaceAssetCount,
   type Workspace,
 } from './database';
 import { parsePromptToJson } from './services/gemini-service';
 import { generateEmbedding } from './services/embedding-service';
-import { startBridge, updateBridgeState, stopBridge } from './services/opencode-bridge';
+import {
+  startBridge,
+  updateBridgeState,
+  stopBridge,
+  getBridgeStoryPlan,
+  setBridgeStoryPlan,
+  saveStoryPlanMarkdownToWorkspace,
+} from './services/opencode-bridge';
 import {
   runAgent,
   fetchSessionHistory,
+  listWorkspaceSessions,
+  loadOpenCodeSession,
   cancelAgent,
   newSession,
+  getCurrentSessionId,
   respondToPermission,
   stopOpenCodeServer,
 } from './services/opencode-agent';
-import { downloadFromPexels, downloadFromYoutube } from './services/download-service';
+import {
+  getAvailableModels,
+  getCurrentModel,
+  setOpenCodeModel,
+} from './services/opencode-service';
+import { downloadFromPexels } from './services/download-service';
 import { isImageMediaPath } from './editor/media-utils';
 import {
   retryVideoSegment,
 } from './services/video-understanding-service';
-import { enqueue as enqueueAnalysis, getQueue as getAnalysisQueue } from './services/analysis-queue';
+import {
+  clearQueue as clearAnalysisQueue,
+  enqueue as enqueueAnalysis,
+  getQueue as getAnalysisQueue,
+  initAnalysisQueue,
+  removeFromQueue as removeFromAnalysisQueue,
+  setProgressCallback,
+  startProcessingIfNeeded,
+  type QueueProgressCallback,
+} from './services/analysis-queue';
+
+const STORYBOARD_MD_SKIP_DIRS = new Set([
+  'node_modules',
+  '.git',
+  'dist',
+  'build',
+  '.next',
+  'out',
+  'coverage',
+  '__pycache__',
+  '.venv',
+  'venv',
+  '.cache',
+  'target',
+]);
+
+/** Match renderer / DB paths with Electron `file://` URLs and resolve to an absolute filesystem path. */
+function normalizeWorkspaceFolderPath(input: string): string {
+  const t = input.trim();
+  if (!t) return t;
+  if (/^file:/i.test(t)) {
+    try {
+      return fileURLToPath(t);
+    } catch {
+      return path.resolve(t.replace(/^file:\/\//i, '/'));
+    }
+  }
+  return path.resolve(t);
+}
+
+/**
+ * One canonical storyboard file per workspace: newest mtime among
+ * `*storyboard*.md` anywhere, or any `.md` under `plans/` (nested allowed; SAM "Save Plan" exports).
+ */
+async function findStoryboardMarkdownInWorkspace(
+  workspaceFolder: string
+): Promise<{ path: string; mtimeMs: number } | null> {
+  const resolved = normalizeWorkspaceFolderPath(workspaceFolder);
+  let ws: string;
+  try {
+    ws = await fs.realpath(resolved);
+  } catch {
+    try {
+      const st = await fs.stat(resolved);
+      if (!st.isDirectory()) return null;
+    } catch {
+      return null;
+    }
+    ws = resolved;
+  }
+
+  const candidates: { path: string; mtimeMs: number }[] = [];
+
+  async function walk(dir: string): Promise<void> {
+    const entries = await fs.readdir(dir, { withFileTypes: true });
+    for (const ent of entries) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) {
+        if (STORYBOARD_MD_SKIP_DIRS.has(ent.name)) continue;
+        await walk(full);
+      } else {
+        const rel = path.relative(ws, full).replace(/\\/g, '/');
+        const lower = ent.name.toLowerCase();
+        if (!lower.endsWith('.md')) continue;
+        // Any markdown under plans/ (including nested), e.g. plans/foo.md or plans/archive/bar.md
+        const inPlans = /^plans\/.+\.md$/i.test(rel);
+        const isStoryboardName = /storyboard/i.test(ent.name);
+        if (!inPlans && !isStoryboardName) continue;
+        const st = await fs.stat(full);
+        candidates.push({ path: full, mtimeMs: st.mtimeMs });
+      }
+    }
+  }
+
+  try {
+    await walk(ws);
+  } catch (e) {
+    console.error('[findStoryboardMarkdownInWorkspace]', e);
+    return null;
+  }
+  if (candidates.length === 0) return null;
+  candidates.sort((a, b) => b.mtimeMs - a.mtimeMs);
+  return candidates[0]!;
+}
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -210,6 +358,25 @@ function registerAssetProtocol() {
         '.mov': 'video/quicktime',
         '.avi': 'video/x-msvideo',
         '.mkv': 'video/x-matroska',
+        '.mp3': 'audio/mpeg',
+        '.wav': 'audio/wav',
+        '.m4a': 'audio/mp4',
+        '.aac': 'audio/aac',
+        '.flac': 'audio/flac',
+        '.md': 'text/markdown',
+        '.mdx': 'text/markdown',
+        '.markdown': 'text/markdown',
+        '.txt': 'text/plain',
+        '.rst': 'text/plain',
+        '.csv': 'text/csv',
+        '.json': 'application/json',
+        '.yaml': 'text/yaml',
+        '.yml': 'text/yaml',
+        '.toml': 'text/plain',
+        '.xml': 'application/xml',
+        '.html': 'text/html',
+        '.htm': 'text/html',
+        '.env': 'text/plain',
       };
       const contentType = mime[ext] || 'application/octet-stream';
 
@@ -261,6 +428,22 @@ function registerAssetProtocol() {
 
 // IPC Handlers - Register when app is ready
 function registerIpcHandlers() {
+  // Load persisted queue (after app.setPath etc. so userData is correct)
+  initAnalysisQueue();
+  // Reset any assets stuck in 'processing' from a prior crash/restart — avoids "analysing" with empty queue
+  const resetCount = resetProcessingStatus();
+  if (resetCount > 0) {
+    console.log(`[Analysis] Reset ${resetCount} stuck asset(s) from processing to pending`);
+  }
+  // Register progress callback for analysis queue (so persisted queue can send progress to renderer)
+  setProgressCallback((p) => {
+    const win = BrowserWindow.getAllWindows()[0];
+    if (win && !win.isDestroyed()) {
+      win.webContents.send('video:understanding:progress', p);
+    }
+  });
+  // Do NOT auto-start processing on restart — user must click "Resume" to resume
+
   ipcMain.handle('dialog:selectFolder', async () => {
     try {
       const result = await dialog.showOpenDialog({
@@ -313,13 +496,38 @@ function registerIpcHandlers() {
       if (!folderPath || typeof folderPath !== 'string') {
         throw new Error('Invalid folder path');
       }
+      const resolved = normalizeWorkspaceFolderPath(folderPath);
+      let root: string;
+      try {
+        root = await fs.realpath(resolved);
+      } catch {
+        root = resolved;
+      }
       const results: Array<{ name: string; path: string; isDirectory: boolean; size: number; modified: Date }> = [];
+      /** Skip heavy or irrelevant subtrees when scanning project folders */
+      const SKIP_DIR_NAMES = new Set([
+        'node_modules',
+        '.git',
+        'dist',
+        'build',
+        '.next',
+        'out',
+        'coverage',
+        '__pycache__',
+        '.venv',
+        'venv',
+        '.cache',
+        'target',
+      ]);
       const walk = async (dir: string) => {
         const entries = await fs.readdir(dir, { withFileTypes: true });
         for (const ent of entries) {
           const filePath = path.join(dir, ent.name);
           try {
             if (ent.isDirectory()) {
+              if (SKIP_DIR_NAMES.has(ent.name)) {
+                continue;
+              }
               await walk(filePath);
             } else {
               const stats = await fs.stat(filePath);
@@ -336,7 +544,7 @@ function registerIpcHandlers() {
           }
         }
       };
-      await walk(folderPath);
+      await walk(root);
       return results;
     } catch (error) {
       console.error('Error reading directory recursively:', error);
@@ -426,6 +634,189 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.handle('workspace:readStoryboardMarkdown', async (_event, workspaceFolder: string) => {
+    try {
+      if (!workspaceFolder || typeof workspaceFolder !== 'string') return null;
+      const found = await findStoryboardMarkdownInWorkspace(workspaceFolder);
+      if (!found) return null;
+      const content = await fs.readFile(found.path, 'utf-8');
+      return { path: found.path, content, mtimeMs: found.mtimeMs };
+    } catch (e) {
+      console.error('[workspace:readStoryboardMarkdown]', e);
+      return null;
+    }
+  });
+
+  const WORKSPACE_SETTINGS_FILE = 'workspace-settings.json';
+
+  ipcMain.handle('workspace:readSettings', async (_event, workspaceFolder: string | null) => {
+    try {
+      if (!workspaceFolder || typeof workspaceFolder !== 'string') {
+        return null;
+      }
+      const projectDir = path.join(workspaceFolder, '.sam');
+      const filePath = path.join(projectDir, WORKSPACE_SETTINGS_FILE);
+      const raw = await fs.readFile(filePath, 'utf-8');
+      return JSON.parse(raw) as unknown;
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        return null;
+      }
+      console.error('Error reading workspace settings:', err);
+      return null;
+    }
+  });
+
+  ipcMain.handle(
+    'workspace:writeSettings',
+    async (_event, payload: { workspaceFolder: string; data: unknown }) => {
+      try {
+        const { workspaceFolder, data } = payload;
+        if (!workspaceFolder || typeof workspaceFolder !== 'string') {
+          return { success: false, error: 'No workspace folder' };
+        }
+        const projectDir = path.join(workspaceFolder, '.sam');
+        await fs.mkdir(projectDir, { recursive: true });
+        const filePath = path.join(projectDir, WORKSPACE_SETTINGS_FILE);
+        await fs.writeFile(filePath, JSON.stringify(data, null, 2), 'utf-8');
+        return { success: true };
+      } catch (error) {
+        console.error('Error writing workspace settings:', error);
+        return { success: false, error: String(error) };
+      }
+    }
+  );
+
+  function isVideoFileName(fileName: string): boolean {
+    const ext = path.extname(fileName).toLowerCase();
+    return ['.mp4', '.webm', '.ogg', '.mov', '.avi', '.mkv'].includes(ext);
+  }
+
+  function isPathInsideWorkspace(workspaceFolder: string, filePath: string): boolean {
+    const ws = path.resolve(workspaceFolder);
+    const fp = path.resolve(filePath);
+    const rel = path.relative(ws, fp);
+    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+  }
+
+  ipcMain.handle('workspace:pickMediaFiles', async () => {
+    try {
+      const result = await dialog.showOpenDialog({
+        title: 'Add media to workspace',
+        properties: ['openFile', 'multiSelections'],
+        filters: [
+          {
+            name: 'Images & video',
+            extensions: ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'svg'],
+          },
+          { name: 'All files', extensions: ['*'] },
+        ],
+      });
+      if (result.canceled || result.filePaths.length === 0) return null;
+      return result.filePaths;
+    } catch (error) {
+      console.error('Error in workspace:pickMediaFiles:', error);
+      return null;
+    }
+  });
+
+  ipcMain.handle(
+    'workspace:importMediaFiles',
+    async (_event, payload: { workspaceFolder: string; sourcePaths: string[] }) => {
+      try {
+        const { workspaceFolder, sourcePaths } = payload;
+        if (!workspaceFolder || typeof workspaceFolder !== 'string') {
+          return { success: false, error: 'No workspace folder', imported: [] };
+        }
+        if (!Array.isArray(sourcePaths) || sourcePaths.length === 0) {
+          return { success: false, error: 'No files selected', imported: [] };
+        }
+        const wsFolder = path.resolve(workspaceFolder);
+        const dirStat = await fs.stat(wsFolder).catch(() => null);
+        if (!dirStat?.isDirectory()) {
+          return { success: false, error: 'Workspace folder not found', imported: [] };
+        }
+
+        const ws = upsertWorkspace(workspaceFolder);
+        const importsDir = path.join(wsFolder, 'imports');
+        await fs.mkdir(importsDir, { recursive: true });
+
+        const win = BrowserWindow.getAllWindows()[0];
+        const sendProgress: QueueProgressCallback = (p) => {
+          if (win && !win.isDestroyed()) {
+            win.webContents.send('video:understanding:progress', p);
+          }
+        };
+
+        const imported: Array<{ path: string; name: string; size: number; type: 'image' | 'video' }> = [];
+        const seen = new Set<string>();
+
+        for (const srcRaw of sourcePaths) {
+          if (!srcRaw || typeof srcRaw !== 'string') continue;
+          const src = path.resolve(srcRaw);
+          if (seen.has(src)) continue;
+          seen.add(src);
+          if (!fsSync.existsSync(src)) continue;
+          const st = await fs.stat(src);
+          if (!st.isFile()) continue;
+
+          const base = path.basename(src);
+          const isVid = isVideoFileName(base);
+          const isImg = !isVid && isImageMediaPath(src);
+          if (!isVid && !isImg) continue;
+
+          const type: 'image' | 'video' = isVid ? 'video' : 'image';
+          const insideWs = isPathInsideWorkspace(workspaceFolder, src);
+
+          let destPath: string;
+          if (insideWs) {
+            destPath = src;
+          } else {
+            const ext = path.extname(base);
+            const stem = path.basename(base, ext);
+            let destName = base;
+            destPath = path.join(importsDir, destName);
+            let n = 2;
+            while (fsSync.existsSync(destPath)) {
+              destName = `${stem}_${n}${ext}`;
+              destPath = path.join(importsDir, destName);
+              n++;
+            }
+            await fs.copyFile(src, destPath);
+          }
+
+          const finalStats = await fs.stat(destPath);
+          upsertAsset(destPath, type, finalStats.size, ws.id);
+          updateWorkspaceAssetCount(ws.id);
+          imported.push({
+            path: destPath,
+            name: path.basename(destPath),
+            size: finalStats.size,
+            type,
+          });
+
+          if (type === 'video') {
+            const workspace = getWorkspaceByPath(workspaceFolder);
+            const contextPrompt = workspace?.context_prompt ?? null;
+            enqueueAnalysis(
+              { assetPath: destPath, workspaceId: ws.id, contextPrompt },
+              sendProgress
+            );
+          }
+        }
+
+        return { success: true, imported };
+      } catch (e) {
+        console.error('[workspace:importMediaFiles]', e);
+        return {
+          success: false,
+          error: e instanceof Error ? e.message : String(e),
+          imported: [],
+        };
+      }
+    }
+  );
+
   // Video Editor IPC handlers
   let currentFfmpegProcess: { kill: () => void } | null = null;
 
@@ -437,6 +828,41 @@ function registerIpcHandlers() {
       ? ffmpegStaticPath
       : 'ffmpeg'; // fallback to system PATH
   ffmpeg.setFfmpegPath(ffmpegPath);
+
+  /** Probe if a video file has an audio stream (avoids "Filter not found" when [i:a] doesn't exist). */
+  async function probeVideoHasAudio(videoPath: string): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      const proc = spawn('ffprobe', [
+        '-v', 'error',
+        '-select_streams', 'a',
+        '-show_entries', 'stream=codec_type',
+        '-of', 'csv=p=0',
+        videoPath,
+      ]);
+      let out = '';
+      proc.stdout?.on('data', (d) => { out += d.toString(); });
+      proc.stderr?.on('data', (d) => { out += d.toString(); });
+      proc.on('close', (code) => resolve(code === 0 && out.trim().length > 0));
+      proc.on('error', () => resolve(false));
+    });
+  }
+
+  /** Cross-platform font path for drawtext (avoids "Filter not found" on systems requiring fontfile). */
+  function getDrawtextFontPath(): string {
+    if (process.platform === 'darwin') {
+      const candidates = ['/System/Library/Fonts/Helvetica.ttc', '/System/Library/Fonts/SFNSMono.ttf'];
+      for (const p of candidates) {
+        if (fsSync.existsSync(p)) return p;
+      }
+    }
+    if (process.platform === 'win32') {
+      const candidates = ['C:\\Windows\\Fonts\\arial.ttf', 'C:\\Windows\\Fonts\\Arial.ttf'];
+      for (const p of candidates) {
+        if (fsSync.existsSync(p)) return p;
+      }
+    }
+    return ''; // ffmpeg will use default if available
+  }
 
   ipcMain.handle('editor:parsePrompt', async (_event, prompt: string) => {
     try {
@@ -458,6 +884,7 @@ function registerIpcHandlers() {
         spec: unknown;
         currentTime: number;
         workspaceFolder: string | null;
+        agentMode?: 'explore' | 'edit';
       }
     ) => {
       const send = (channel: string, data: unknown) => {
@@ -469,6 +896,7 @@ function registerIpcHandlers() {
           prompt: params.prompt,
           sessionId: params.sessionId,
           workspaceFolder: params.workspaceFolder,
+          agentMode: params.agentMode,
         });
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
@@ -480,6 +908,35 @@ function registerIpcHandlers() {
     }
   );
 
+  ipcMain.handle('agent:getModels', async () => {
+    try {
+      return await getAvailableModels();
+    } catch (err) {
+      console.error('[Agent] getModels failed:', err);
+      return [];
+    }
+  });
+
+  ipcMain.handle('agent:getCurrentModel', async () => {
+    try {
+      return await getCurrentModel();
+    } catch (err) {
+      console.error('[Agent] getCurrentModel failed:', err);
+      return '';
+    }
+  });
+
+  ipcMain.handle('agent:setModel', async (_event, modelId: string) => {
+    try {
+      await setOpenCodeModel(modelId);
+      stopOpenCodeServer();
+      return { success: true };
+    } catch (err) {
+      console.error('[Agent] setModel failed:', err);
+      return { success: false, error: String(err) };
+    }
+  });
+
   ipcMain.handle('agent:fetch_history', async (_event, workspaceFolder: string | null) => {
     try {
       return await fetchSessionHistory(workspaceFolder);
@@ -489,6 +946,27 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.handle('agent:list_sessions', async (_event, workspaceFolder: string | null) => {
+    try {
+      return await listWorkspaceSessions(workspaceFolder);
+    } catch (err) {
+      console.error('[Agent] list_sessions failed:', err);
+      return [];
+    }
+  });
+
+  ipcMain.handle(
+    'agent:load_session',
+    async (_event, payload: { sessionId: string; workspaceFolder: string | null }) => {
+      try {
+        return await loadOpenCodeSession(payload.sessionId, payload.workspaceFolder);
+      } catch (err) {
+        console.error('[Agent] load_session failed:', err);
+        throw err;
+      }
+    }
+  );
+
   ipcMain.handle('agent:cancel', async () => {
     await cancelAgent();
   });
@@ -496,6 +974,8 @@ function registerIpcHandlers() {
   ipcMain.handle('agent:new_session', (_event, sessionId: string) => {
     newSession(sessionId);
   });
+
+  ipcMain.handle('agent:get_current_session', () => getCurrentSessionId());
 
   ipcMain.handle(
     'agent:permission_response',
@@ -532,6 +1012,25 @@ function registerIpcHandlers() {
     }
   );
 
+  ipcMain.handle('editor:getStoryPlan', () => {
+    return getBridgeStoryPlan();
+  });
+
+  ipcMain.handle(
+    'editor:updateStoryPlan',
+    (_event, plan: import('./editor/types').StoryPlan) => {
+      setBridgeStoryPlan(plan);
+      return { ok: true };
+    }
+  );
+
+  ipcMain.handle(
+    'editor:saveStoryPlanMarkdown',
+    async (_event, payload: { filename?: string }) => {
+      return saveStoryPlanMarkdownToWorkspace({ filename: payload?.filename });
+    }
+  );
+
   ipcMain.handle(
     'download:pexels',
     async (_event, { query, destFolder }: { query: string; destFolder: string }) => {
@@ -539,18 +1038,6 @@ function registerIpcHandlers() {
         return { path: await downloadFromPexels(query, destFolder) };
       } catch (err) {
         console.error('[Download] Pexels error:', err);
-        throw err;
-      }
-    }
-  );
-
-  ipcMain.handle(
-    'download:youtube',
-    async (_event, { url, destFolder }: { url: string; destFolder: string }) => {
-      try {
-        return { path: await downloadFromYoutube(url, destFolder) };
-      } catch (err) {
-        console.error('[Download] YouTube error:', err);
         throw err;
       }
     }
@@ -581,6 +1068,64 @@ function registerIpcHandlers() {
       });
     });
   });
+
+  ipcMain.handle(
+    'video:extractSubtitles',
+    async (_event, videoPath: string): Promise<Array<{ text: string; start: number; end: number }>> => {
+      if (!videoPath || typeof videoPath !== 'string') return [];
+      const tmpDir = os.tmpdir();
+      const tmpSrt = path.join(tmpDir, `sam-subtitles-${Date.now()}.srt`);
+      try {
+        const hasSubs = await new Promise<boolean>((resolve) => {
+          const proc = spawn('ffprobe', [
+            '-v', 'error',
+            '-select_streams', 's',
+            '-show_entries', 'stream=index',
+            '-of', 'csv=p=0',
+            videoPath,
+          ]);
+          let out = '';
+          proc.stdout?.on('data', (d) => { out += d.toString(); });
+          proc.on('close', (code) => resolve(code === 0 && out.trim().length > 0));
+          proc.on('error', () => resolve(false));
+        });
+        if (!hasSubs) return [];
+
+        await new Promise<void>((resolve, reject) => {
+          const cmd = spawn('ffmpeg', [
+            '-i', videoPath,
+            '-map', '0:s:0',
+            '-f', 'srt',
+            '-y',
+            tmpSrt,
+          ]);
+          cmd.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exit ${code}`))));
+          cmd.on('error', reject);
+        });
+
+        const content = await fs.readFile(tmpSrt, 'utf-8');
+        await fs.unlink(tmpSrt).catch(() => undefined);
+
+        const entries: Array<{ text: string; start: number; end: number }> = [];
+        const blocks = content.split(/\n\n+/);
+        for (const block of blocks) {
+          const lines = block.trim().split('\n');
+          if (lines.length < 2) continue;
+          const match = lines[1].match(/^(\d{2}):(\d{2}):(\d{2})[,.](\d{3})\s*-->\s*(\d{2}):(\d{2}):(\d{2})[,.](\d{3})/);
+          if (!match) continue;
+          const start = parseInt(match[1], 10) * 3600 + parseInt(match[2], 10) * 60 + parseInt(match[3], 10) + parseInt(match[4], 10) / 1000;
+          const end = parseInt(match[5], 10) * 3600 + parseInt(match[6], 10) * 60 + parseInt(match[7], 10) + parseInt(match[8], 10) / 1000;
+          const text = lines.slice(2).join('\n').trim();
+          if (text) entries.push({ text, start, end });
+        }
+        return entries;
+      } catch (err) {
+        console.warn('[Video] extractSubtitles failed:', videoPath, err);
+        await fs.unlink(tmpSrt).catch(() => undefined);
+        return [];
+      }
+    }
+  );
 
   ipcMain.handle(
     'video:enqueueUnderstanding',
@@ -617,6 +1162,18 @@ function registerIpcHandlers() {
 
   ipcMain.handle('video:getQueueStatus', () => {
     return getAnalysisQueue();
+  });
+
+  ipcMain.handle('video:removeFromQueue', (_event, assetPath: string) => {
+    return removeFromAnalysisQueue(assetPath);
+  });
+
+  ipcMain.handle('video:resumeAnalysisQueue', () => {
+    startProcessingIfNeeded();
+  });
+
+  ipcMain.handle('video:clearQueue', () => {
+    return clearAnalysisQueue();
   });
 
   ipcMain.handle(
@@ -742,6 +1299,16 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.handle('editor:showItemInFolder', async (_event, filePath: string) => {
+    try {
+      if (filePath && fsSync.existsSync(filePath)) {
+        shell.showItemInFolder(filePath);
+      }
+    } catch (error) {
+      console.error('Error in editor:showItemInFolder:', error);
+    }
+  });
+
   ipcMain.handle('editor:selectAudioFile', async () => {
     try {
       const result = await dialog.showOpenDialog({
@@ -758,6 +1325,26 @@ function registerIpcHandlers() {
       return null;
     } catch (error) {
       console.error('Error in editor:selectAudioFile:', error);
+      return null;
+    }
+  });
+
+  ipcMain.handle('editor:selectImageFile', async () => {
+    try {
+      const result = await dialog.showOpenDialog({
+        title: 'Add Image to Timeline',
+        properties: ['openFile'],
+        filters: [
+          { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif'] },
+          { name: 'All Files', extensions: ['*'] },
+        ],
+      });
+      if (!result.canceled && result.filePaths.length > 0) {
+        return result.filePaths[0];
+      }
+      return null;
+    } catch (error) {
+      console.error('Error in editor:selectImageFile:', error);
       return null;
     }
   });
@@ -798,14 +1385,190 @@ function registerIpcHandlers() {
     }
   });
 
+  function getRenderDuration(s: {
+    clips?: Array<{ timelineStart?: number; start: number; end: number }>;
+    audioClips?: Array<{ end: number }>;
+    captions?: Array<{ end: number }>;
+    overlays?: Array<{ end: number }>;
+    textClips?: Array<{ end: number }>;
+  }): number {
+    let maxEnd = 0;
+    for (const c of s.clips ?? []) {
+      maxEnd = Math.max(maxEnd, (c.timelineStart ?? 0) + (c.end - c.start));
+    }
+    for (const a of s.audioClips ?? []) {
+      maxEnd = Math.max(maxEnd, a.end);
+    }
+    for (const cap of s.captions ?? []) {
+      maxEnd = Math.max(maxEnd, cap.end);
+    }
+    for (const o of s.overlays ?? []) {
+      maxEnd = Math.max(maxEnd, o.end);
+    }
+    for (const tc of s.textClips ?? []) {
+      maxEnd = Math.max(maxEnd, tc.end);
+    }
+    return Math.max(maxEnd, 0.001);
+  }
+
+  function getDrawtextXY(
+    item: { position?: string; align?: string; fontSize?: number }
+  ): { x: string; y: string; fontsize: number } {
+    const pos = item.position ?? 'bottom';
+    const align = item.align ?? 'center';
+    const fontsize = item.fontSize ?? 24;
+    const x =
+      align === 'left' ? '40' : align === 'right' ? 'w-text_w-40' : '(w-text_w)/2';
+    const y =
+      pos === 'top' ? '80' : pos === 'center' ? '(h-text_h)/2' : 'h-80';
+    return { x, y, fontsize };
+  }
+
+  type TextExportItem = {
+    text: string;
+    start: number;
+    end: number;
+    position?: string;
+    align?: string;
+    fontSize?: number;
+    captionStyle?: string;
+  };
+
+  const drawtextFontPath = getDrawtextFontPath();
+
+  function getDrawtextStyleOpts(style?: string): string {
+    let opts: string;
+    switch (style) {
+      case 'bubble':
+        opts = 'box=1:boxcolor=white@0.95:boxborderw=8:fontcolor=0x1a1a1a';
+        break;
+      case 'minimal':
+        opts = 'fontcolor=white:shadowcolor=black@0.8:shadowx=1:shadowy=1';
+        break;
+      case 'outline':
+        opts = 'fontcolor=white:borderw=2:bordercolor=black';
+        break;
+      case 'karaoke':
+        opts = 'box=1:boxcolor=yellow@0.9:boxborderw=6:fontcolor=black';
+        break;
+      case 'subtitles':
+        opts = 'box=1:boxcolor=black@0.75:boxborderw=4:fontcolor=white';
+        break;
+      case 'neon':
+        opts = 'box=1:boxcolor=0x001830@0.65:boxborderw=8:fontcolor=0x7df9ff';
+        break;
+      case 'marker':
+        opts = 'box=1:boxcolor=yellow@0.42:boxborderw=6:fontcolor=black';
+        break;
+      case 'gradient':
+        opts = 'fontcolor=white:borderw=2:bordercolor=white';
+        break;
+      case 'glass':
+        opts = 'box=1:boxcolor=white@0.12:boxborderw=12:fontcolor=white';
+        break;
+      case 'sticker':
+        opts = 'box=1:boxcolor=white@1:boxborderw=10:fontcolor=black';
+        break;
+      case 'comic':
+        opts = 'box=1:boxcolor=red@0.9:boxborderw=8:fontcolor=white';
+        break;
+      case 'default':
+      default:
+        opts = 'box=1:boxcolor=black@0.8:boxborderw=5:fontcolor=white';
+    }
+    if (drawtextFontPath) {
+      const escaped = drawtextFontPath.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "'\\''");
+      opts = `fontfile='${escaped}':${opts}`;
+    }
+    return opts;
+  }
+
+  function buildTextExportItems(s: {
+    captions?: Array<{ text: string; start: number; end: number; position?: string; align?: string; fontSize?: number; captionStyle?: string }>;
+    overlays?: Array<{ text: string; start: number; end: number; position?: string; align?: string; fontSize?: number; captionStyle?: string }>;
+    textClips?: Array<{
+      text: string;
+      start: number;
+      end: number;
+      mode?: string;
+      words?: Array<{ text: string; start: number; end: number }>;
+      position?: string;
+      align?: string;
+      fontSize?: number;
+      captionStyle?: string;
+    }>;
+  }): TextExportItem[] {
+    const items: TextExportItem[] = [];
+    for (const c of s.captions ?? []) {
+      items.push({
+        text: c.text,
+        start: c.start,
+        end: c.end,
+        position: c.position,
+        align: c.align,
+        fontSize: c.fontSize,
+        captionStyle: c.captionStyle,
+      });
+    }
+    for (const o of s.overlays ?? []) {
+      items.push({
+        text: o.text,
+        start: o.start,
+        end: o.end,
+        position: o.position,
+        align: o.align,
+        fontSize: o.fontSize,
+        captionStyle: o.captionStyle,
+      });
+    }
+    for (const tc of s.textClips ?? []) {
+      if (tc.mode === 'word_timed' && tc.words?.length) {
+        for (const w of tc.words) {
+          items.push({
+            text: w.text,
+            start: w.start,
+            end: w.end,
+            position: tc.position,
+            align: tc.align,
+            fontSize: tc.fontSize,
+            captionStyle: tc.captionStyle,
+          });
+        }
+      } else {
+        items.push({
+          text: tc.text,
+          start: tc.start,
+          end: tc.end,
+          position: tc.position,
+          align: tc.align,
+          fontSize: tc.fontSize,
+          captionStyle: tc.captionStyle,
+        });
+      }
+    }
+    return items;
+  }
+
   ipcMain.handle(
     'editor:render',
     async (
       event: Electron.IpcMainInvokeEvent,
       spec: {
-        clips: Array<{ videoPath: string; start: number; end: number }>;
-        captions: Array<{ text: string; start: number; end: number }>;
-        overlays: Array<{ text: string; start: number; end: number }>;
+        clips?: Array<{ videoPath: string; start: number; end: number; trackId?: string; timelineStart?: number; mediaType?: string }>;
+        tracks?: Array<{ id: string; type?: string }>;
+        captions?: Array<{ text: string; start: number; end: number; position?: string; align?: string; fontSize?: number }>;
+        overlays?: Array<{ text: string; start: number; end: number; type?: string; position?: string; align?: string; fontSize?: number }>;
+        textClips?: Array<{
+          text: string;
+          start: number;
+          end: number;
+          mode?: string;
+          words?: Array<{ text: string; start: number; end: number }>;
+          position?: string;
+          align?: string;
+          fontSize?: number;
+        }>;
+        audioClips?: Array<{ audioPath: string; start: number; end: number; trimBefore?: number; trimAfter?: number; trackId?: string }>;
       },
       outputPath: string,
       options?: { width?: number; height?: number }
@@ -827,8 +1590,14 @@ function registerIpcHandlers() {
           message: 'Starting render...',
         });
 
-        if (!spec.clips || spec.clips.length === 0) {
-          throw new Error('No clips in spec');
+        const hasRenderableContent =
+          (spec.clips?.length ?? 0) > 0 ||
+          (spec.audioClips?.length ?? 0) > 0 ||
+          (spec.textClips?.length ?? 0) > 0 ||
+          (spec.captions?.length ?? 0) > 0 ||
+          (spec.overlays?.length ?? 0) > 0;
+        if (!hasRenderableContent) {
+          throw new Error('No content to render');
         }
 
         const filterParts: string[] = [];
@@ -847,6 +1616,107 @@ function registerIpcHandlers() {
           (a.timelineStart ?? 0) - (b.timelineStart ?? 0)
         );
 
+        const isTextOrAudioOnly = clipsToRender.length === 0;
+        const totalDuration = getRenderDuration(spec);
+
+        const runFfmpegTextOrAudioOnly = (): Promise<void> => {
+          const textItems = buildTextExportItems(spec);
+          const audioClips = (spec.audioClips ?? []).sort(
+            (a: { start: number }, b: { start: number }) => a.start - b.start
+          );
+          const parts: string[] = [];
+          parts.push(
+            `[0:v]format=yuv420p,fps=${OUTPUT_FPS}[v0]`
+          );
+          if (audioClips.length > 0) {
+            const aParts = audioClips.map(
+              (ac: { start: number; end: number; trimBefore?: number; trimAfter?: number }, i: number) => {
+                const trimB = ac.trimBefore ?? 0;
+                const dur = ac.end - ac.start;
+                const trimA = ac.trimAfter ?? trimB + dur;
+                return `[${i + 1}:a]atrim=start=${trimB}:end=${trimA},asetpts=PTS-STARTPTS,aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a${i}]`;
+              }
+            );
+            parts.push(aParts.join(';'));
+            parts.push(
+              `${audioClips.map((_, i) => `[a${i}]`).join('')}concat=n=${audioClips.length}:v=0:a=1[aout]`
+            );
+          } else {
+            parts.push(
+              `[1:a]atrim=end=${totalDuration},asetpts=PTS-STARTPTS[aout]`
+            );
+          }
+          let lastLabel = 'v0';
+          textItems.forEach((item, i) => {
+            const escaped = (item.text || '')
+              .replace(/'/g, "'\\''")
+              .replace(/\\/g, '\\\\')
+              .replace(/:/g, '\\:');
+            const enable = `between(t\\,${item.start}\\,${item.end})`;
+            const { x, y, fontsize } = getDrawtextXY(item);
+            const nextLabel = i < textItems.length - 1 ? `vt${i}` : 'vfinal';
+            const styleOpts = getDrawtextStyleOpts(item.captionStyle);
+            parts.push(
+              `[${lastLabel}]drawtext=text='${escaped}':fontsize=${fontsize}:${styleOpts}:x=${x}:y=${y}:enable='${enable}'[${nextLabel}]`
+            );
+            lastLabel = nextLabel;
+          });
+          const videoMapLabel = textItems.length > 0 ? '[vfinal]' : '[v0]';
+          const filterComplex = parts.join(';');
+          return new Promise((resolve, reject) => {
+            let cmd = ffmpeg();
+            cmd = cmd
+              .input(`color=black:s=${OUTPUT_WIDTH}x${OUTPUT_HEIGHT}:d=${totalDuration}`)
+              .inputOptions(['-f', 'lavfi']);
+            if (audioClips.length > 0) {
+              audioClips.forEach((ac: { audioPath: string }) => {
+                cmd = cmd.input(ac.audioPath);
+              });
+            } else {
+              cmd = cmd
+                .input(`anullsrc=r=48000:cl=stereo:d=${totalDuration}`)
+                .inputOptions(['-f', 'lavfi']);
+            }
+            cmd = cmd
+              .outputOptions([
+                '-filter_complex',
+                filterComplex,
+                '-map',
+                videoMapLabel,
+                '-map',
+                '[aout]',
+                '-c:v',
+                'libx264',
+                '-preset',
+                'medium',
+                '-crf',
+                '23',
+                '-r',
+                String(OUTPUT_FPS),
+                '-c:a',
+                'aac',
+                '-b:a',
+                '192k',
+                '-movflags',
+                '+faststart',
+              ])
+              .output(outputPath)
+              .on('start', () => sendProgress({ status: 'ffmpeg_processing', progress: 5, message: 'Encoding...' }))
+              .on('progress', (p) => sendProgress({ status: 'ffmpeg_processing', progress: Math.min(95, p.percent ?? 50), message: p.currentFrames ? `Frame ${p.currentFrames}` : 'Encoding...' }))
+              .on('end', () => {
+                sendProgress({ status: 'completed', progress: 100, outputPath, message: 'Done' });
+                currentFfmpegProcess = null;
+                resolve();
+              })
+              .on('error', (err) => {
+                currentFfmpegProcess = null;
+                reject(err);
+              });
+            currentFfmpegProcess = cmd;
+            cmd.run();
+          });
+        };
+
         type RenderClip = {
           videoPath: string;
           start: number;
@@ -856,22 +1726,41 @@ function registerIpcHandlers() {
         const isClipImage = (clip: RenderClip): boolean =>
           clip.mediaType === 'image' || isImageMediaPath(clip.videoPath);
 
+        // Probe each video clip for audio (clips without audio cause "Filter not found" when [i:a] is used)
+        const clipHasAudio: boolean[] = await Promise.all(
+          clipsToRender.map(async (clip: RenderClip) => {
+            if (isClipImage(clip)) return false;
+            return probeVideoHasAudio(clip.videoPath);
+          })
+        );
+
         // Trim each clip (or loop stills), normalize to same resolution/fps for concat compatibility
         const videoOutputs: string[] = [];
         const audioOutputs: string[] = [];
+
         clipsToRender.forEach((clip: RenderClip, i: number) => {
           const vLabel = `v${i}`;
           const aLabel = `a${i}`;
           const image = isClipImage(clip);
           const dur = Math.max(clip.end - clip.start, 1 / OUTPUT_FPS);
-          if (image) {
+          if (image || !clipHasAudio[i]) {
+            if (image) {
+              filterParts.push(
+                `[${i}:v]scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
+                  `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
+                  `format=yuv420p,fps=${OUTPUT_FPS}[${vLabel}]`
+              );
+            } else {
+              filterParts.push(
+                `[${i}:v]trim=start=${clip.start}:end=${clip.end},setpts=PTS-STARTPTS,` +
+                  `scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
+                  `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
+                  `format=yuv420p,fps=${OUTPUT_FPS}[${vLabel}]`
+              );
+            }
             filterParts.push(
-              `[${i}:v]scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
-                `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
-                `format=yuv420p,fps=${OUTPUT_FPS}[${vLabel}]`
-            );
-            filterParts.push(
-              `anullsrc=r=48000:cl=stereo,atrim=end=${dur},asetpts=PTS-STARTPTS[${aLabel}]`
+              `anullsrc=r=48000:cl=stereo,atrim=end=${dur},asetpts=PTS-STARTPTS,` +
+                `aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[${aLabel}]`
             );
           } else {
             filterParts.push(
@@ -897,7 +1786,7 @@ function registerIpcHandlers() {
           `${concatInputs}concat=n=${clipsToRender.length}:v=1:a=1[vout][aout]`
         );
 
-        const textItems = [...(spec.captions || []), ...(spec.overlays || [])];
+        const textItems = buildTextExportItems(spec);
         let lastLabel = 'vout';
         textItems.forEach((item, i) => {
           const escaped = (item.text || '')
@@ -905,9 +1794,11 @@ function registerIpcHandlers() {
             .replace(/\\/g, '\\\\')
             .replace(/:/g, '\\:');
           const enable = `between(t\\,${item.start}\\,${item.end})`;
+            const { x, y, fontsize } = getDrawtextXY(item);
           const nextLabel = i < textItems.length - 1 ? `vt${i}` : 'vfinal';
+          const styleOpts = getDrawtextStyleOpts(item.captionStyle);
           filterParts.push(
-            `[${lastLabel}]drawtext=text='${escaped}':fontsize=24:fontcolor=white:x=(w-text_w)/2:y=h-80:enable='${enable}'[${nextLabel}]`
+            `[${lastLabel}]drawtext=text='${escaped}':fontsize=${fontsize}:${styleOpts}:x=${x}:y=${y}:enable='${enable}'[${nextLabel}]`
           );
           lastLabel = nextLabel;
         });
@@ -1027,9 +1918,11 @@ function registerIpcHandlers() {
               .replace(/\\/g, '\\\\')
               .replace(/:/g, '\\:');
             const enable = `between(t\\,${item.start}\\,${item.end})`;
+            const { x, y, fontsize } = getDrawtextXY(item);
             const nextLabel = i < textItems.length - 1 ? `vt${i}` : 'vfinal';
+            const styleOpts = getDrawtextStyleOpts(item.captionStyle);
             videoOnlyFilterParts.push(
-              `[${lastLabel}]drawtext=text='${escaped}':fontsize=24:fontcolor=white:x=(w-text_w)/2:y=h-80:enable='${enable}'[${nextLabel}]`
+              `[${lastLabel}]drawtext=text='${escaped}':fontsize=${fontsize}:${styleOpts}:x=${x}:y=${y}:enable='${enable}'[${nextLabel}]`
             );
             lastLabel = nextLabel;
           });
@@ -1117,7 +2010,11 @@ function registerIpcHandlers() {
         };
 
         try {
-          await runFfmpegWithAudio();
+          if (isTextOrAudioOnly) {
+            await runFfmpegTextOrAudioOnly();
+          } else {
+            await runFfmpegWithAudio();
+          }
         } catch (audioErr) {
           const errMsg = audioErr instanceof Error ? audioErr.message : String(audioErr);
           if (
@@ -1458,13 +2355,14 @@ function createMenu() {
 const createWindow = async () => {
   try {
     const iconPath = getAppIconPath();
-    setDockIconIfNeeded(iconPath);
+    const iconImage = getAppIconNativeImage();
+    setDockIconIfNeeded();
 
     // Create the browser window.
     mainWindow = new BrowserWindow({
       width: 1200,
       height: 800,
-      icon: iconPath,
+      icon: iconImage ?? iconPath,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         contextIsolation: true,
