@@ -23,6 +23,7 @@
   "license": "MIT",
   "pnpm": {
     "onlyBuiltDependencies": [
+      "better-sqlite3",
       "electron",
       "electron-winstaller",
       "sharp"
@@ -74,6 +75,8 @@
     "pexels": "^1.4.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
+    "react-markdown": "^10.1.0",
+    "remark-gfm": "^4.0.1",
     "remotion": "^4.0.436",
     "sharp": "^0.34.5",
     "zod": "^3.25.76"
