@@ -93,4 +93,3 @@ typings/
 
 # Electron-Forge
 out/
-src/services/gemini-service.ts
