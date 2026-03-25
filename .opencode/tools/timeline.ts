@@ -250,3 +250,88 @@ export const delete_text_clip = tool({
     });
   },
 });
+
+export const trim_clip = tool({
+  description:
+    'Trim a video clip’s source in/out points (seconds in the source file). Requires approval.',
+  args: {
+    clipId: tool.schema.string().describe('Clip ID'),
+    start: tool.schema.number().describe('Source trim start (seconds)'),
+    end: tool.schema.number().describe('Source trim end (seconds)'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/trim-clip', {
+      method: 'POST',
+      body: JSON.stringify(args),
+    });
+  },
+});
+
+export const move_clip = tool({
+  description:
+    'Move a clip on the timeline. Optionally change track. Requires approval.',
+  args: {
+    clipId: tool.schema.string().describe('Clip ID'),
+    timelineStart: tool.schema.number().describe('New timeline start (seconds)'),
+    trackId: tool.schema.string().optional().describe('Optional video track id'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/move-clip', {
+      method: 'POST',
+      body: JSON.stringify(args),
+    });
+  },
+});
+
+export const replace_clip = tool({
+  description:
+    'Replace a clip’s video file with another path (same clip id). Requires approval.',
+  args: {
+    clipId: tool.schema.string().describe('Clip ID'),
+    videoPath: tool.schema.string().describe('Absolute path to replacement video or image'),
+    start: tool.schema.number().optional().describe('Optional source trim start'),
+    end: tool.schema.number().optional().describe('Optional source trim end'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/replace-clip', {
+      method: 'POST',
+      body: JSON.stringify(args),
+    });
+  },
+});
+
+export const reorder_track = tool({
+  description:
+    'Change the vertical stacking order of a track (swap order with adjacent track). Requires approval.',
+  args: {
+    trackId: tool.schema.string().describe('Track ID'),
+    direction: tool.schema.enum(['up', 'down']).describe('Move track up or down in the stack'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/reorder-track', {
+      method: 'POST',
+      body: JSON.stringify(args),
+    });
+  },
+});
+
+export const batch_edit = tool({
+  description:
+    'Run multiple bridge edit operations in one request (sequential). Each op has path (e.g. /api/seek-to) and optional JSON body string.',
+  args: {
+    operations: tool.schema
+      .array(
+        tool.schema.object({
+          path: tool.schema.string().describe('Bridge path, e.g. /api/add-clip'),
+          body: tool.schema.string().optional().describe('JSON string body for POST'),
+        })
+      )
+      .describe('Ordered list of operations'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/batch-edit', {
+      method: 'POST',
+      body: JSON.stringify({ operations: args.operations }),
+    });
+  },
+});

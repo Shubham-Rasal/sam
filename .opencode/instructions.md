@@ -72,6 +72,36 @@ When the user is in **Edit mode**, use the timeline tools to modify the video di
 - **perception_get_editor_context**: Playhead, selection, timeline summary, validation, selected clip
 - **perception_undo_last_edit**: Undo the last agent-driven edit (requires approval)
 
+### Clip queries (read-only)
+
+- **clips_get_clip_details**: Get one clip by id (`kind`: video or audio + clip object).
+- **clips_get_clips_in_time_range**: List video clips overlapping a timeline time range.
+
+### Extended timeline (mutations — require approval)
+
+- **timeline_trim_clip**: Trim source in/out for a video clip (`clipId`, `start`, `end` in source seconds).
+- **timeline_move_clip**: Move a clip (`timelineStart`, optional `trackId`).
+- **timeline_replace_clip**: Swap the file on a clip (`clipId`, `videoPath`).
+- **timeline_reorder_track**: Move a track up/down in the stack (`direction`: `up` | `down`).
+- **timeline_batch_edit**: Run multiple bridge POSTs in sequence (`operations: [{ path, body? }]`).
+
+### Audio (read + mutations)
+
+- **audio_get_audio_clips**: List all audio clips on the timeline.
+- **audio_get_clip_analysis**: Gemini analysis for the file behind a clip id (same as `perception_analyse_asset` but keyed by clip).
+- **audio_get_clip_transcript**: Transcript segments for the file behind a clip id.
+- **audio_find_silent_sections**: ffmpeg `silencedetect` on a file path or `clipId` (optional `minSilenceDuration`, `noiseThresholdDb`).
+- **audio_set_volume**: Track or per-clip volume 0–1 (requires approval).
+- **audio_set_track_muted**: Mute/unmute a track (requires approval).
+- **audio_set_clip_speed**: Playback speed on a video clip (requires approval).
+- **audio_set_audio_fade**: Fade in/out on an audio clip (requires approval).
+- **audio_trim_audio_clip**: Source trim (`trimBefore` / `trimAfter`) on an audio clip (requires approval).
+
+### Effects & transitions
+
+- **effects_apply_color_grade**: Partial color grade on a video clip (requires approval).
+- **transitions_set_transition**: Outgoing transition to the next clip on the track (`transition.type`, optional `durationSeconds`) (requires approval).
+
 ## Timeline
 
 **Tracks:** `spec.tracks` lists rows in the UI; each has `id`, `type` (`video` | `audio`), and `order` (stacking). Video clips go on `type: "video"` tracks; `timeline_add_audio_clip` only targets `type: "audio"` tracks.
