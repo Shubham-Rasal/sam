@@ -28,7 +28,7 @@ const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|avif)$/i;
 
 const VIDEO_EXT = /\.(mp4|webm|ogg|mov|avi|mkv|m4v|wmv)$/i;
 
-const AUDIO_EXT = /\.(mp3|wav|aac|m4a|flac|opus|wma|aiff|aif)$/i;
+const AUDIO_EXT = /\.(mp3|wav|aac|m4a|m4b|flac|opus|wma|aiff|aif)$/i;
 
 /** Detect image paths by extension (works in main + renderer). */
 export function isImageMediaPath(filePath: string): boolean {
@@ -53,4 +53,16 @@ export function isTimelineMediaPath(filePath: string): boolean {
 
 export function isImageClip(clip: Clip): boolean {
   return clip.mediaType === 'image' || (clip.mediaType !== 'video' && isImageMediaPath(clip.videoPath));
+}
+
+/** Timeline duration in seconds (source trim length / playback speed). */
+export function getClipTimelineDurationSec(clip: Clip): number {
+  const srcDur = Math.max(0, clip.end - clip.start);
+  const speed = clip.speed != null && clip.speed > 0 ? clip.speed : 1;
+  return srcDur / speed;
+}
+
+/** End time on the timeline (seconds). */
+export function getClipTimelineEndSec(clip: Clip): number {
+  return clip.timelineStart + getClipTimelineDurationSec(clip);
 }

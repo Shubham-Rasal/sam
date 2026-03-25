@@ -18,6 +18,17 @@ export const BRIDGE_EDIT_ROUTES: Record<string, string> = {
   '/api/set-in-point': 'set_in_point',
   '/api/set-out-point': 'set_out_point',
   '/api/undo': 'undo',
+  '/api/trim-clip': 'trim_clip',
+  '/api/move-clip': 'move_clip',
+  '/api/set-volume': 'set_volume',
+  '/api/replace-clip': 'replace_clip',
+  '/api/set-transition': 'set_transition',
+  '/api/apply-color-grade': 'apply_color_grade',
+  '/api/reorder-track': 'reorder_track',
+  '/api/set-track-muted': 'set_track_muted',
+  '/api/set-clip-speed': 'set_clip_speed',
+  '/api/set-audio-fade': 'set_audio_fade',
+  '/api/trim-audio-clip': 'trim_audio_clip',
 };
 
 export const BRIDGE_EDIT_TYPES = new Set(Object.values(BRIDGE_EDIT_ROUTES));
@@ -105,6 +116,94 @@ export function validateBridgeEditBody(
   }
   if (editType === 'set_out_point' && typeof params.time !== 'number') {
     return { ok: false, error: 'set_out_point requires time: number' };
+  }
+  if (editType === 'trim_clip') {
+    if (
+      typeof params.clipId !== 'string' ||
+      typeof params.start !== 'number' ||
+      typeof params.end !== 'number'
+    ) {
+      return { ok: false, error: 'trim_clip requires clipId, start, end' };
+    }
+  }
+  if (editType === 'move_clip') {
+    if (typeof params.clipId !== 'string' || typeof params.timelineStart !== 'number') {
+      return { ok: false, error: 'move_clip requires clipId and timelineStart' };
+    }
+  }
+  if (editType === 'set_volume') {
+    if (typeof params.volume !== 'number') {
+      return { ok: false, error: 'set_volume requires volume: number' };
+    }
+    if (typeof params.audioClipId === 'string') {
+      // ok — per–audio-clip volume
+    } else if (typeof params.trackId === 'string') {
+      // ok — track volume
+    } else {
+      return { ok: false, error: 'set_volume requires trackId or audioClipId' };
+    }
+  }
+  if (editType === 'replace_clip') {
+    if (typeof params.clipId !== 'string' || typeof params.videoPath !== 'string') {
+      return { ok: false, error: 'replace_clip requires clipId and videoPath' };
+    }
+  }
+  if (editType === 'set_transition') {
+    if (typeof params.clipId !== 'string' || typeof params.transition !== 'object' || !params.transition) {
+      return { ok: false, error: 'set_transition requires clipId and transition object' };
+    }
+    const tr = params.transition as Record<string, unknown>;
+    if (typeof tr.type !== 'string') {
+      return { ok: false, error: 'set_transition.transition.type is required' };
+    }
+  }
+  if (editType === 'apply_color_grade') {
+    if (typeof params.clipId !== 'string' || typeof params.colorGrade !== 'object' || !params.colorGrade) {
+      return { ok: false, error: 'apply_color_grade requires clipId and colorGrade' };
+    }
+  }
+  if (editType === 'reorder_track') {
+    if (
+      typeof params.trackId !== 'string' ||
+      (params.direction !== 'up' && params.direction !== 'down')
+    ) {
+      return { ok: false, error: 'reorder_track requires trackId and direction up|down' };
+    }
+  }
+  if (editType === 'set_track_muted') {
+    if (typeof params.trackId !== 'string' || typeof params.muted !== 'boolean') {
+      return { ok: false, error: 'set_track_muted requires trackId and muted: boolean' };
+    }
+  }
+  if (editType === 'set_clip_speed') {
+    if (typeof params.clipId !== 'string' || typeof params.speed !== 'number') {
+      return { ok: false, error: 'set_clip_speed requires clipId and speed: number' };
+    }
+    if (params.speed <= 0) {
+      return { ok: false, error: 'set_clip_speed: speed must be > 0' };
+    }
+  }
+  if (editType === 'set_audio_fade') {
+    if (typeof params.audioClipId !== 'string') {
+      return { ok: false, error: 'set_audio_fade requires audioClipId' };
+    }
+    if (params.fadeInDuration !== undefined && typeof params.fadeInDuration !== 'number') {
+      return { ok: false, error: 'set_audio_fade: fadeInDuration must be a number' };
+    }
+    if (params.fadeOutDuration !== undefined && typeof params.fadeOutDuration !== 'number') {
+      return { ok: false, error: 'set_audio_fade: fadeOutDuration must be a number' };
+    }
+  }
+  if (editType === 'trim_audio_clip') {
+    if (typeof params.audioClipId !== 'string') {
+      return { ok: false, error: 'trim_audio_clip requires audioClipId' };
+    }
+    if (params.trimBefore !== undefined && typeof params.trimBefore !== 'number') {
+      return { ok: false, error: 'trim_audio_clip: trimBefore must be a number' };
+    }
+    if (params.trimAfter !== undefined && typeof params.trimAfter !== 'number') {
+      return { ok: false, error: 'trim_audio_clip: trimAfter must be a number' };
+    }
   }
   return { ok: true, type: editType, params };
 }

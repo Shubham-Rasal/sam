@@ -63,8 +63,13 @@ export function createEditStore(initialSpec: EditSpec) {
   const getCanUndo = () => historyIndex > 0;
   const getCanRedo = () => historyIndex < history.length - 1;
 
+  const cloneSpec = (s: EditSpec): EditSpec =>
+    typeof structuredClone === 'function'
+      ? structuredClone(s)
+      : (JSON.parse(JSON.stringify(s)) as EditSpec);
+
   const pushAgentSnapshot = () => {
-    agentUndoStack.push(JSON.parse(JSON.stringify(spec)) as EditSpec);
+    agentUndoStack.push(cloneSpec(spec));
     if (agentUndoStack.length > AGENT_UNDO_STACK_MAX) {
       agentUndoStack.shift();
     }
@@ -74,8 +79,10 @@ export function createEditStore(initialSpec: EditSpec) {
     const prev = agentUndoStack.pop();
     if (prev) {
       spec = normalizeSpec(prev);
-      history = [spec];
-      historyIndex = 0;
+      // Preserve user undo/redo history: append restore as a normal history entry (do not wipe).
+      const newHist = [...history.slice(0, historyIndex + 1), spec].slice(-MAX_HISTORY);
+      history = newHist;
+      historyIndex = newHist.length - 1;
       notify();
     }
   };

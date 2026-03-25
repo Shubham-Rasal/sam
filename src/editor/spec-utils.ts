@@ -203,6 +203,22 @@ export function getTextClipsForTrack(spec: EditSpec, trackId: string): TextClip[
   return (spec.textClips ?? []).filter((c) => c.trackId === trackId).sort((a, b) => a.start - b.start);
 }
 
+export function getTrack(spec: EditSpec, trackId: string): Track | undefined {
+  return spec.tracks?.find((t) => t.id === trackId);
+}
+
+export function isTrackLocked(spec: EditSpec, trackId: string): boolean {
+  return getTrack(spec, trackId)?.locked === true;
+}
+
+export function isTrackHidden(spec: EditSpec, trackId: string): boolean {
+  return getTrack(spec, trackId)?.hidden === true;
+}
+
+export function isTrackMuted(spec: EditSpec, trackId: string): boolean {
+  return getTrack(spec, trackId)?.muted === true;
+}
+
 /**
  * When video clips are removed, keep their linked audio as standalone timeline audio
  * (clear `linkedClipId`) instead of deleting the audio or leaving a dangling link.

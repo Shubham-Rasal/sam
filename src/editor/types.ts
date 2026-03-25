@@ -43,18 +43,19 @@ export interface Track {
   order: number;
   /** Volume for audio tracks (0–1). Default 1. */
   volume?: number;
+  /** Video/text: hide layer in preview and export when true. */
+  hidden?: boolean;
+  /** Audio: silence this track in the mix when true (independent of volume slider). */
+  muted?: boolean;
+  /** Prevent timeline edits to clips on this track when true. */
+  locked?: boolean;
 }
 
-export interface Clip {
-  id: string;
-  trackId: string;
-  /** Absolute path to a video file or image file */
-  videoPath: string;
-  /** When `image`, `start`/`end` are duration windows only (usually start=0, end=duration on the timeline). */
-  mediaType?: 'video' | 'image';
-  start: number; // trim start in source (seconds), or 0 for images
-  end: number; // trim end in source (seconds), or timeline duration for images
-  timelineStart: number; // position on timeline (seconds)
+/** Basic color grade for preview/export (Remotion / FFmpeg). */
+export interface ColorGrade {
+  brightness?: number; // -1..1, default 0
+  contrast?: number; // 0..2, default 1
+  saturation?: number; // 0..2, default 1
 }
 
 export type TextPosition = 'top' | 'center' | 'bottom';
@@ -142,6 +143,8 @@ export interface TextClip {
   textColor?: string;
   /** Hex or CSS color; overrides background / highlight when set */
   highlightColor?: string;
+  /** Preview/export: uniform scale around anchor (1 = default). Same idea as video clip previewScale. */
+  previewScale?: number;
 }
 
 export interface AudioClip {
@@ -151,17 +154,74 @@ export interface AudioClip {
   start: number; // timeline start (seconds)
   end: number; // timeline end (seconds)
   volume?: number;
+  /** Fade-in duration in seconds from clip start. */
+  fadeInDuration?: number;
+  /** Fade-out duration in seconds before clip end. */
+  fadeOutDuration?: number;
   trimBefore?: number;
   trimAfter?: number;
   /** When set, this AudioClip is the audio track for the video clip with this id. Video is muted and audio plays from here. */
   linkedClipId?: string;
 }
 
-export type TransitionType = 'none' | 'crossfade' | 'fade';
+export type TransitionType =
+  | 'none'
+  | 'crossfade'
+  | 'fade'
+  | 'dissolve'
+  | 'slide_left'
+  | 'slide_right'
+  | 'slide_up'
+  | 'slide_down'
+  | 'wipe_left'
+  | 'wipe_right'
+  | 'wipe_up'
+  | 'wipe_down'
+  | 'zoom'
+  | 'rotate'
+  | 'flip';
+
+/** Visual transition from this clip to the next clip on the same track (when adjacent). */
+export interface ClipTransition {
+  type: TransitionType;
+  durationSeconds?: number;
+}
 
 export interface DefaultTransition {
   type: TransitionType;
   durationSeconds?: number;
+}
+
+export interface ClipCrop {
+  left?: number;
+  right?: number;
+  top?: number;
+  bottom?: number;
+}
+
+export interface Clip {
+  id: string;
+  trackId: string;
+  /** Absolute path to a video file or image file */
+  videoPath: string;
+  /** When `image`, `start`/`end` are duration windows only (usually start=0, end=duration on the timeline). */
+  mediaType?: 'video' | 'image';
+  start: number; // trim start in source (seconds), or 0 for images
+  end: number; // trim end in source (seconds), or timeline duration for images
+  timelineStart: number; // position on timeline (seconds)
+  /** Transition into the next clip on this track (boundary at this clip’s end). */
+  outTransition?: ClipTransition;
+  /** Playback speed multiplier (1 = normal). Preview + export. */
+  speed?: number;
+  colorGrade?: ColorGrade;
+  /** Preview/export: horizontal center of the clip in the frame (0–100). Default 50. */
+  previewX?: number;
+  /** Preview/export: vertical center of the clip in the frame (0–100). Default 50. */
+  previewY?: number;
+  /** Uniform scale of the clip in the frame (1 = full layout box). */
+  previewScale?: number;
+  /** Crop insets as percentages of the clip frame. */
+  crop?: ClipCrop;
 }
 
 export interface EditSpec {
