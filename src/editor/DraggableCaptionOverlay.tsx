@@ -1,6 +1,11 @@
 import React, { useCallback, useRef, useState } from 'react';
-import type { TextClip, TextPosition, TextAlign } from './types';
-import { getCaptionStyleProps } from './caption-styles';
+import type { EditSpec, TextClip } from './types';
+import { isTrackHidden, isTrackLocked } from './spec-utils';
+import {
+  getTextClipAnchorPercent,
+  getTextClipAnchorWrapperStyle,
+  getTextClipTypographyStyle,
+} from './text-clip-layout';
 
 /** Local drag state: commit to spec only on mouseup to avoid re-renders per mousemove */
 interface DragState {
@@ -9,55 +14,7 @@ interface DragState {
   y: number;
 }
 
-/** Preset position to percentage (x, y) - center of the text */
-function presetToPercent(
-  position: TextPosition,
-  align: TextAlign
-): { x: number; y: number } {
-  const yMap: Record<TextPosition, number> = {
-    top: 8,
-    center: 50,
-    bottom: 92,
-  };
-  const xMap: Record<TextAlign, number> = {
-    left: 15,
-    center: 50,
-    right: 85,
-  };
-  return { x: xMap[align], y: yMap[position] };
-}
-
-function getTextClipStyle(item: TextClip, width: number): React.CSSProperties {
-  const position = item.position ?? 'bottom';
-  const align = item.align ?? 'center';
-  const { x, y } =
-    item.x != null && item.y != null
-      ? { x: item.x, y: item.y }
-      : presetToPercent(position, align);
-
-  const fontSize = item.fontSize ?? 24;
-  const basePadding = '8px 16px';
-  const styleProps = getCaptionStyleProps(item.captionStyle, basePadding, {
-    textColor: item.textColor,
-    highlightColor: item.highlightColor,
-  });
-
-  return {
-    position: 'absolute',
-    left: `${x}%`,
-    top: `${y}%`,
-    transform: 'translate(-50%, -50%)',
-    ...styleProps,
-    fontSize,
-    textAlign: align as React.CSSProperties['textAlign'],
-    maxWidth: Math.min(width - 80, 400),
-    cursor: 'move',
-    userSelect: 'none',
-    whiteSpace: 'pre-wrap',
-  };
-}
-
-/** Same layout as visible captions but no paint — Player already renders text in MainComposition. */
+/** Same layout as MainComposition text; invisible paint — Player already renders text. */
 function getInteractiveHitLayerStyle(
   base: React.CSSProperties,
   selected: boolean
@@ -72,14 +29,15 @@ function getInteractiveHitLayerStyle(
       ? '2px solid var(--editor-accent, #6366f1)'
       : '2px solid transparent',
     outline: 'none',
+    userSelect: 'none',
+    cursor: 'move',
   };
 }
 
 interface DraggableCaptionOverlayProps {
-  spec: { textClips?: TextClip[] };
+  spec: EditSpec;
   currentTime: number;
   width: number;
-  height: number;
   onTextClipChange: (id: string, updates: Partial<TextClip>) => void;
   onSelectTextClip?: (id: string | null) => void;
   selectedTextClipId?: string | null;
@@ -89,7 +47,6 @@ export const DraggableCaptionOverlay: React.FC<DraggableCaptionOverlayProps> = (
   spec,
   currentTime,
   width,
-  height,
   onTextClipChange,
   onSelectTextClip,
   selectedTextClipId,
@@ -100,7 +57,10 @@ export const DraggableCaptionOverlay: React.FC<DraggableCaptionOverlayProps> = (
   dragStateRef.current = dragState;
 
   const visible = (spec.textClips ?? []).filter(
-    (tc) => currentTime >= tc.start && currentTime < tc.end
+    (tc) =>
+      currentTime >= tc.start &&
+      currentTime < tc.end &&
+      !isTrackHidden(spec, tc.trackId)
   );
 
   const handleMouseDown = useCallback(
@@ -108,14 +68,13 @@ export const DraggableCaptionOverlay: React.FC<DraggableCaptionOverlayProps> = (
       e.preventDefault();
       e.stopPropagation();
       const item = visible.find((v) => v.id === id);
-      if (!item) return;
-      const x = item.x ?? 50;
-      const y = item.y ?? 50;
-      const state = { id, x, y };
+      if (!item || isTrackLocked(spec, item.trackId)) return;
+      const anchor = getTextClipAnchorPercent(item);
+      const state = { id, x: anchor.x, y: anchor.y };
       setDragState(state);
       onSelectTextClip?.(id);
     },
-    [visible, onSelectTextClip]
+    [visible, onSelectTextClip, spec]
   );
 
   const handleMouseMove = useCallback(
@@ -134,10 +93,13 @@ export const DraggableCaptionOverlay: React.FC<DraggableCaptionOverlayProps> = (
   const handleMouseUp = useCallback(() => {
     const state = dragStateRef.current;
     if (state) {
-      onTextClipChange(state.id, { x: state.x, y: state.y });
+      const tc = (spec.textClips ?? []).find((t) => t.id === state.id);
+      if (tc && !isTrackLocked(spec, tc.trackId)) {
+        onTextClipChange(state.id, { x: state.x, y: state.y });
+      }
       setDragState(null);
     }
-  }, [onTextClipChange]);
+  }, [onTextClipChange, spec]);
 
   React.useEffect(() => {
     if (!dragState) return;
@@ -163,25 +125,31 @@ export const DraggableCaptionOverlay: React.FC<DraggableCaptionOverlayProps> = (
     >
       {visible.map((item) => {
         const isDragging = dragState?.id === item.id;
-        const baseStyle = isDragging
-          ? getTextClipStyle({ ...item, x: dragState!.x, y: dragState!.y }, width)
-          : getTextClipStyle(item, width);
+        const merged: TextClip = isDragging
+          ? { ...item, x: dragState!.x, y: dragState!.y }
+          : item;
+        const wrapperStyle = getTextClipAnchorWrapperStyle(merged, width);
         const selected = item.id === selectedTextClipId;
-        const style = getInteractiveHitLayerStyle(baseStyle, selected);
-        return (
-        <div
-          key={item.id}
-          style={{
-            ...style,
-            pointerEvents: 'auto',
-          }}
-          onMouseDown={(e) => handleMouseDown(e, item.id)}
-          title="Drag to reposition"
-        >
-          {item.mode === 'word_timed' && item.words?.length
+        const hitStyle = getInteractiveHitLayerStyle(
+          getTextClipTypographyStyle(merged),
+          selected
+        );
+        const label =
+          item.mode === 'word_timed' && item.words?.length
             ? item.words.map((w) => w.text).join(' ')
-            : item.text}
-        </div>
+            : item.text;
+        return (
+          <div
+            key={item.id}
+            style={{
+              ...wrapperStyle,
+              pointerEvents: 'auto',
+            }}
+            onMouseDown={(e) => handleMouseDown(e, item.id)}
+            title="Drag to reposition"
+          >
+            <div style={hitStyle}>{label}</div>
+          </div>
         );
       })}
     </div>

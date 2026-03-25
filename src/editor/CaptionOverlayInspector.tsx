@@ -1,22 +1,98 @@
-import React, { useState } from 'react';
-import type { EditSpec, TextClip, TextPosition, TextAlign, CaptionStyle } from './types';
-import { CAPTION_STYLE_LABELS } from './types';
+import React, { useLayoutEffect, useRef, useState } from 'react';
+import type { EditSpec, TextClip, TextPosition, TextAlign, CaptionStyle, AspectRatioId } from './types';
+import { ASPECT_RATIO_PRESETS, CAPTION_STYLE_LABELS } from './types';
 import { getCaptionStyleProps } from './caption-styles';
 import { getTextTracks } from './spec-utils';
+import { getTextClipContainerStyle, getTextClipTypographyStyle } from './text-clip-layout';
 
 interface CaptionOverlayInspectorProps {
   item: TextClip;
   type: 'textClip';
   onChange: (updates: Partial<TextClip>) => void;
   spec?: EditSpec;
+  /** Must match PlayerPanel composition so preview matches video output. */
+  aspectRatio?: AspectRatioId;
+}
+
+/** Scaled-down frame using the same layout as MainComposition (no sidebar width wrapping). */
+function CaptionCompositionPreview({
+  item,
+  compositionWidth,
+  compositionHeight,
+}: {
+  item: TextClip;
+  compositionWidth: number;
+  compositionHeight: number;
+}) {
+  const stageRef = useRef<HTMLDivElement>(null);
+  const [scale, setScale] = useState(0.2);
+
+  useLayoutEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+    const update = () => {
+      const w = el.clientWidth;
+      if (w > 0) setScale(w / compositionWidth);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [compositionWidth]);
+
+  const label =
+    item.mode === 'word_timed' && item.words?.length
+      ? item.words.map((w) => w.text).join(' ')
+      : item.text;
+
+  return (
+    <div ref={stageRef} className="editor-caption-preview" style={{ width: '100%' }}>
+      <div
+        className="editor-caption-preview-inner"
+        style={{
+          position: 'relative',
+          width: '100%',
+          height: compositionHeight * scale,
+          overflow: 'hidden',
+          borderRadius: 6,
+          backgroundColor: '#000',
+        }}
+      >
+        <div
+          style={{
+            position: 'absolute',
+            left: 0,
+            top: 0,
+            width: compositionWidth,
+            height: compositionHeight,
+            transform: `scale(${scale})`,
+            transformOrigin: 'top left',
+          }}
+        >
+          <div
+            style={{
+              position: 'absolute',
+              inset: 0,
+              display: 'flex',
+              ...getTextClipContainerStyle(item, compositionWidth),
+            }}
+          >
+            <div style={getTextClipTypographyStyle(item)}>{label || 'Preview text'}</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 export const CaptionOverlayInspector: React.FC<CaptionOverlayInspectorProps> = ({
   item,
-  type,
   onChange,
   spec,
+  aspectRatio = '16:9',
 }) => {
+  const { width: compositionWidth, height: compositionHeight } =
+    ASPECT_RATIO_PRESETS[aspectRatio];
   const position = item.position ?? 'center';
   const align = item.align ?? 'center';
   const fontSize = item.fontSize ?? 48;
@@ -26,10 +102,6 @@ export const CaptionOverlayInspector: React.FC<CaptionOverlayInspectorProps> = (
   const textTracks = spec ? getTextTracks(spec) : [];
   const basePadding = '8px 16px';
   const presetOnly = getCaptionStyleProps(captionStyle, basePadding);
-  const styleProps = getCaptionStyleProps(captionStyle, basePadding, {
-    textColor: item.textColor,
-    highlightColor: item.highlightColor,
-  });
 
   const hex6 = (c: string, fallback: string) =>
     /^#[0-9a-fA-F]{6}$/i.test(c) ? c : fallback;
@@ -110,32 +182,11 @@ export const CaptionOverlayInspector: React.FC<CaptionOverlayInspectorProps> = (
       </div>
 
       {showPreview && (
-        <div className="editor-caption-preview">
-          <div
-            className="editor-caption-preview-inner"
-            style={{
-              backgroundColor: '#1a1a1a',
-              padding: 12,
-              borderRadius: 6,
-              minHeight: 48,
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <span
-              style={{
-                ...styleProps,
-                fontSize,
-                textAlign: align as React.CSSProperties['textAlign'],
-                display: 'inline-block',
-                maxWidth: '100%',
-              }}
-            >
-              {item.text || 'Preview text'}
-            </span>
-          </div>
-        </div>
+        <CaptionCompositionPreview
+          item={item}
+          compositionWidth={compositionWidth}
+          compositionHeight={compositionHeight}
+        />
       )}
 
       <div className="editor-inspector-field">

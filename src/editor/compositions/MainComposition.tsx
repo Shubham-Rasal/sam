@@ -11,7 +11,7 @@ import {
 import type { EditSpec, TextClip } from '../types';
 import { getVideoTracksCompositionOrder, getClipsForTrack, getTextTracks, getTextClipsForTrack, getAudioTracks } from '../spec-utils';
 import { isImageClip } from '../media-utils';
-import { getCaptionStyleProps } from '../caption-styles';
+import { getTextClipContainerStyle, getTextClipTypographyStyle } from '../text-clip-layout';
 
 const FPS = 30;
 
@@ -20,62 +20,6 @@ function getFileUrl(path: string): string {
     return window.electronAPI.getFileUrl(path);
   }
   return path;
-}
-
-function getTextStyle(tc: TextClip): React.CSSProperties {
-  const fontSize = tc.fontSize ?? 48;
-  const basePadding = '8px 16px';
-  const styleProps = getCaptionStyleProps(tc.captionStyle, basePadding, {
-    textColor: tc.textColor,
-    highlightColor: tc.highlightColor,
-  });
-
-  const base: React.CSSProperties = {
-    ...styleProps,
-    fontSize,
-    maxWidth: '100%',
-    textAlign: (tc.align ?? 'center') as React.CSSProperties['textAlign'],
-  };
-  if (tc.captionStyle == null) {
-    base.backgroundColor = 'transparent';
-  }
-  return base;
-}
-
-function getTextClipContainerStyle(tc: TextClip, width: number): React.CSSProperties {
-  const position = tc.position ?? 'center';
-  const align = tc.align ?? 'center';
-  const justifyContent =
-    position === 'top' ? 'flex-start' : position === 'center' ? 'center' : 'flex-end';
-  const alignItems =
-    align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
-
-  const style: React.CSSProperties = {
-    justifyContent,
-    alignItems,
-    paddingTop: position === 'top' ? 80 : 0,
-    paddingBottom: position === 'bottom' ? 80 : 0,
-    paddingLeft: 40,
-    paddingRight: 40,
-    maxWidth: width - 80,
-  };
-
-  if (tc.x != null && tc.y != null) {
-    return {
-      ...style,
-      justifyContent: 'center',
-      alignItems: 'center',
-      paddingTop: 0,
-      paddingBottom: 0,
-      paddingLeft: 0,
-      paddingRight: 0,
-      position: 'absolute',
-      left: `${tc.x}%`,
-      top: `${tc.y}%`,
-      transform: 'translate(-50%, -50%)',
-    };
-  }
-  return style;
 }
 
 /** Binary search for word at currentTime; words assumed sorted by start */
@@ -219,7 +163,7 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec }) => {
                 durationInFrames={durationInFrames}
                 name={`TextClip ${tc.id}`}
               >
-                <WordTimedText clip={tc} containerStyle={containerStyle} textStyle={getTextStyle(tc)} />
+                <WordTimedText clip={tc} containerStyle={containerStyle} textStyle={getTextClipTypographyStyle(tc)} />
               </Sequence>
             );
           }
@@ -231,7 +175,7 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec }) => {
               name={`TextClip ${tc.id}`}
             >
               <AbsoluteFill style={containerStyle}>
-                <div style={getTextStyle(tc)}>{tc.text}</div>
+                <div style={getTextClipTypographyStyle(tc)}>{tc.text}</div>
               </AbsoluteFill>
             </Sequence>
           );

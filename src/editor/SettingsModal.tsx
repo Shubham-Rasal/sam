@@ -14,6 +14,7 @@ import {
 } from '../settings/types';
 import { readGlobalSettings, writeGlobalSettings } from '../settings/global-settings';
 import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
+import { IconClose, IconLayers, IconLock, IconSettings } from './EditorIcons';
 
 export type SettingsScope = 'global' | 'workspace';
 
@@ -36,6 +37,44 @@ export function dispatchOpenSettings(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new CustomEvent(SETTINGS_OPEN_EVENT));
 }
+
+type LayoutFieldKey = keyof EditorLayoutPrefs;
+
+const layoutFieldMeta: Record<LayoutFieldKey, { label: string; min: number; max: number }> = {
+  timelineHeight: {
+    label: 'Timeline height',
+    min: TIMELINE_HEIGHT_MIN,
+    max: TIMELINE_HEIGHT_MAX,
+  },
+  chatWidth: {
+    label: 'Chat width',
+    min: CHAT_WIDTH_MIN,
+    max: CHAT_WIDTH_MAX,
+  },
+  leftPanelWidth: {
+    label: 'Left panel width',
+    min: LEFT_PANEL_WIDTH_MIN,
+    max: LEFT_PANEL_WIDTH_MAX,
+  },
+};
+
+interface SettingsSectionProps {
+  kicker: string;
+  title: string;
+  description: string;
+  children: React.ReactNode;
+}
+
+const SettingsSection: React.FC<SettingsSectionProps> = ({ kicker, title, description, children }) => (
+  <section className="settings-section">
+    <div className="settings-section-header">
+      <span className="settings-section-kicker">{kicker}</span>
+      <h3 className="settings-section-title">{title}</h3>
+      <p className="settings-section-description">{description}</p>
+    </div>
+    <div className="settings-section-body">{children}</div>
+  </section>
+);
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   open,
@@ -133,6 +172,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       ? mergeLayoutWithGlobal(globalDraft.editorLayout, workspaceDraft.layoutOverride)
       : null;
 
+  const scopeLabel = scope === 'global' ? 'Global defaults' : 'Workspace overrides';
+
   return (
     <div
       className="preferences-modal active"
@@ -143,335 +184,391 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="preferences-content" style={{ maxWidth: 640 }}>
+      <div className="preferences-content sam-settings-modal" style={{ maxWidth: 720 }}>
         <div className="preferences-header">
-          <h2 id="sam-settings-title">Settings</h2>
+          <div className="settings-header-copy">
+            <div className="settings-title-row">
+              <div className="settings-title-icon" aria-hidden="true">
+                <IconSettings />
+              </div>
+              <div>
+                <span className="settings-header-eyebrow">{scopeLabel}</span>
+                <h2 id="sam-settings-title">Settings</h2>
+              </div>
+            </div>
+            <p className="settings-header-subtitle">
+              Tune editor defaults, assistant behavior, and workspace-specific preferences.
+            </p>
+          </div>
           <button type="button" className="preferences-close" onClick={onClose} aria-label="Close">
-            &times;
+            <IconClose />
           </button>
         </div>
 
-        <div className="preferences-body" style={{ paddingTop: 0 }}>
-          <div
-            style={{
-              display: 'flex',
-              gap: 8,
-              marginBottom: 16,
-              borderBottom: '1px solid #2a2a2a',
-              paddingBottom: 12,
-            }}
-          >
-            <button
-              type="button"
-              className={`view-btn ${scope === 'global' ? 'active' : ''}`}
-              onClick={() => setScope('global')}
-            >
-              Global
-            </button>
-            <button
-              type="button"
-              className={`view-btn ${!hasWorkspace ? '' : scope === 'workspace' ? 'active' : ''}`}
-              disabled={!hasWorkspace}
-              title={!hasWorkspace ? 'Open a workspace to edit workspace settings' : undefined}
-              onClick={() => hasWorkspace && setScope('workspace')}
-            >
-              This workspace
-            </button>
+        <div className="preferences-body sam-settings-body">
+          <div className="settings-scope-bar">
+            <div className="settings-scope-tabs" role="tablist" aria-label="Settings scope">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={scope === 'global'}
+                className={`settings-scope-btn ${scope === 'global' ? 'active' : ''}`}
+                onClick={() => setScope('global')}
+              >
+                Global
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={scope === 'workspace'}
+                className={`settings-scope-btn ${!hasWorkspace ? 'disabled' : scope === 'workspace' ? 'active' : ''}`}
+                disabled={!hasWorkspace}
+                title={!hasWorkspace ? 'Open a workspace to edit workspace settings' : undefined}
+                onClick={() => hasWorkspace && setScope('workspace')}
+              >
+                This workspace
+              </button>
+            </div>
+            {hasWorkspace && (
+              <div className="settings-scope-meta">
+                <span className="workspace-name-badge">
+                  {workspaceName?.trim() || workspaceFolder?.split('/').filter(Boolean).pop() || 'Workspace'}
+                </span>
+              </div>
+            )}
           </div>
 
           {loadError && (
-            <p style={{ color: '#f87171', fontSize: 13, marginBottom: 12 }}>{loadError}</p>
+            <div className="settings-error-banner" role="alert">
+              {loadError}
+            </div>
           )}
 
           {scope === 'global' && (
-            <>
-              <div className="preference-item">
-                <label htmlFor="sam-s-debounce">
-                  <strong>Search debounce</strong>
-                  <span className="preference-description">Delay (ms) after typing before search runs in Asset Manager.</span>
-                </label>
-                <div className="preference-input-group">
-                  <input
-                    id="sam-s-debounce"
-                    type="number"
-                    min={0}
-                    max={5000}
-                    className="preference-input"
-                    value={globalDraft.searchDebounceMs}
-                    onChange={(e) =>
-                      setGlobalDraft((d) => ({
-                        ...d,
-                        searchDebounceMs: Math.max(0, Math.min(5000, parseInt(e.target.value, 10) || 0)),
-                      }))
-                    }
-                  />
-                  <span className="preference-unit">ms</span>
+            <div className="settings-panel-stack">
+              <SettingsSection
+                kicker="Performance"
+                title="Editor responsiveness"
+                description="Keep browsing and playback responsive without digging through raw values."
+              >
+                <div className="settings-field">
+                  <div className="settings-field-copy">
+                    <label className="settings-field-title" htmlFor="sam-s-debounce">
+                      Search debounce
+                    </label>
+                    <p className="settings-field-description">
+                      Delay after typing before search runs in Asset Manager.
+                    </p>
+                  </div>
+                  <div className="settings-field-control">
+                    <div className="preference-input-group settings-inline-input">
+                      <input
+                        id="sam-s-debounce"
+                        type="number"
+                        min={0}
+                        max={5000}
+                        className="preference-input settings-number-input"
+                        value={globalDraft.searchDebounceMs}
+                        onChange={(e) =>
+                          setGlobalDraft((d) => ({
+                            ...d,
+                            searchDebounceMs: Math.max(0, Math.min(5000, parseInt(e.target.value, 10) || 0)),
+                          }))
+                        }
+                      />
+                      <span className="settings-unit-badge">ms</span>
+                    </div>
+                  </div>
                 </div>
-              </div>
 
-              <div className="preference-item">
-                <label htmlFor="sam-s-items">
-                  <strong>Assets per page</strong>
-                  <span className="preference-description">Grid and table pagination in Asset Manager.</span>
-                </label>
-                <div className="preference-input-group">
-                  <input
-                    id="sam-s-items"
-                    type="number"
-                    min={10}
-                    max={500}
-                    className="preference-input"
-                    value={globalDraft.itemsPerPage}
-                    onChange={(e) =>
-                      setGlobalDraft((d) => ({
-                        ...d,
-                        itemsPerPage: Math.max(10, Math.min(500, parseInt(e.target.value, 10) || DEFAULT_ITEMS_PER_PAGE)),
-                      }))
-                    }
-                  />
-                </div>
-              </div>
-
-              <div className="preference-item">
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={globalDraft.performanceOverlayEnabled}
-                    onChange={(e) =>
-                      setGlobalDraft((d) => ({ ...d, performanceOverlayEnabled: e.target.checked }))
-                    }
-                  />
-                  <strong>Show performance overlay</strong>
-                </label>
-                <span className="preference-description">FPS and frame time in the editor (debug).</span>
-              </div>
-
-              <div className="preference-item">
-                <strong>Default panel layout</strong>
-                <span className="preference-description">Default sizes for timeline height and side panels (pixels).</span>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 8 }}>
-                  <label>
-                    Timeline height
+                <div className="settings-field">
+                  <div className="settings-field-copy">
+                    <label className="settings-field-title" htmlFor="sam-s-items">
+                      Assets per page
+                    </label>
+                    <p className="settings-field-description">Pagination for the asset grid in Asset Manager.</p>
+                  </div>
+                  <div className="settings-field-control">
                     <input
+                      id="sam-s-items"
                       type="number"
-                      className="preference-input"
-                      style={{ width: '100%' }}
-                      min={TIMELINE_HEIGHT_MIN}
-                      max={TIMELINE_HEIGHT_MAX}
-                      value={globalDraft.editorLayout.timelineHeight}
+                      min={10}
+                      max={500}
+                      className="preference-input settings-number-input"
+                      value={globalDraft.itemsPerPage}
                       onChange={(e) =>
                         setGlobalDraft((d) => ({
                           ...d,
-                          editorLayout: {
-                            ...d.editorLayout,
-                            timelineHeight: Math.max(
-                              TIMELINE_HEIGHT_MIN,
-                              Math.min(TIMELINE_HEIGHT_MAX, parseInt(e.target.value, 10) || d.editorLayout.timelineHeight)
-                            ),
-                          },
+                          itemsPerPage: Math.max(10, Math.min(500, parseInt(e.target.value, 10) || DEFAULT_ITEMS_PER_PAGE)),
                         }))
                       }
                     />
-                  </label>
-                  <label>
-                    Chat width
-                    <input
-                      type="number"
-                      className="preference-input"
-                      style={{ width: '100%' }}
-                      min={CHAT_WIDTH_MIN}
-                      max={CHAT_WIDTH_MAX}
-                      value={globalDraft.editorLayout.chatWidth}
-                      onChange={(e) =>
-                        setGlobalDraft((d) => ({
-                          ...d,
-                          editorLayout: {
-                            ...d.editorLayout,
-                            chatWidth: Math.max(
-                              CHAT_WIDTH_MIN,
-                              Math.min(CHAT_WIDTH_MAX, parseInt(e.target.value, 10) || d.editorLayout.chatWidth)
-                            ),
-                          },
-                        }))
-                      }
-                    />
-                  </label>
-                  <label style={{ gridColumn: '1 / -1' }}>
-                    Left panel width
-                    <input
-                      type="number"
-                      className="preference-input"
-                      style={{ width: '100%' }}
-                      min={LEFT_PANEL_WIDTH_MIN}
-                      max={LEFT_PANEL_WIDTH_MAX}
-                      value={globalDraft.editorLayout.leftPanelWidth}
-                      onChange={(e) =>
-                        setGlobalDraft((d) => ({
-                          ...d,
-                          editorLayout: {
-                            ...d.editorLayout,
-                            leftPanelWidth: Math.max(
-                              LEFT_PANEL_WIDTH_MIN,
-                              Math.min(LEFT_PANEL_WIDTH_MAX, parseInt(e.target.value, 10) || d.editorLayout.leftPanelWidth)
-                            ),
-                          },
-                        }))
-                      }
-                    />
-                  </label>
+                  </div>
                 </div>
-                <button
-                  type="button"
-                  className="btn btn-secondary"
-                  style={{ marginTop: 8 }}
-                  onClick={() =>
-                    setGlobalDraft((d) => ({
-                      ...d,
-                      editorLayout: { ...DEFAULT_GLOBAL_SETTINGS.editorLayout },
-                    }))
-                  }
-                >
-                  Reset layout to defaults
-                </button>
-              </div>
 
-              <div className="preference-item">
-                <label htmlFor="sam-s-model">
-                  <strong>Default AI model</strong>
-                  <span className="preference-description">OpenCode default model (saved to app config).</span>
-                </label>
-                {models.length > 0 ? (
-                  <select
-                    id="sam-s-model"
-                    className="preference-input"
-                    style={{ width: '100%', maxWidth: '100%' }}
-                    value={
-                      globalDraft.defaultModelId && models.includes(globalDraft.defaultModelId)
-                        ? globalDraft.defaultModelId
-                        : ''
-                    }
-                    onChange={(e) =>
-                      setGlobalDraft((d) => ({ ...d, defaultModelId: e.target.value }))
-                    }
-                  >
-                    <option value="">(unchanged)</option>
-                    {models.map((m) => (
-                      <option key={m} value={m}>
-                        {m.includes('/') ? m.split('/').pop() : m}
-                      </option>
-                    ))}
-                  </select>
-                ) : (
-                  <input
-                    id="sam-s-model"
-                    type="text"
-                    className="preference-input"
-                    placeholder="model id"
-                    value={globalDraft.defaultModelId}
-                    onChange={(e) => setGlobalDraft((d) => ({ ...d, defaultModelId: e.target.value }))}
-                  />
-                )}
-              </div>
-
-              <div className="preference-item">
-                <strong>API keys</strong>
-                <span className="preference-description">
-                  Keys such as GEMINI_API_KEY and PEXELS_API_KEY are read from your environment or a{' '}
-                  <code style={{ fontSize: 12 }}>.env</code> file in the project — not stored in Settings.
-                </span>
-              </div>
-            </>
-          )}
-
-          {scope === 'workspace' && hasWorkspace && (
-            <>
-              <p style={{ color: '#999', fontSize: 13, marginBottom: 12 }}>
-                Workspace: <strong style={{ color: '#e0e0e0' }}>{workspaceName ?? workspaceFolder}</strong>
-              </p>
-
-              <div className="preference-item">
-                <label htmlFor="sam-w-context">
-                  <strong>Context prompt</strong>
-                  <span className="preference-description">Extra instructions for the agent for this workspace.</span>
-                </label>
-                <textarea
-                  id="sam-w-context"
-                  className="preference-input"
-                  rows={5}
-                  style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
-                  value={contextDraft}
-                  onChange={(e) => setContextDraft(e.target.value)}
-                />
-              </div>
-
-              <div className="preference-item">
-                <label htmlFor="sam-w-agent">
-                  <strong>Default agent mode</strong>
-                </label>
-                <select
-                  id="sam-w-agent"
-                  className="preference-input"
-                  style={{ width: '100%' }}
-                  value={workspaceDraft.defaultAgentMode ?? ''}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setWorkspaceDraft((d) => ({
-                      ...d,
-                      defaultAgentMode: v === 'explore' || v === 'edit' ? v : undefined,
-                    }));
-                  }}
-                >
-                  <option value="">(use app default)</option>
-                  <option value="explore">Explore</option>
-                  <option value="edit">Edit</option>
-                </select>
-              </div>
-
-              <div className="preference-item">
-                <label htmlFor="sam-w-tab">
-                  <strong>Default editor tab</strong>
-                  <span className="preference-description">When no saved project tab exists.</span>
-                </label>
-                <select
-                  id="sam-w-tab"
-                  className="preference-input"
-                  style={{ width: '100%' }}
-                  value={workspaceDraft.defaultActiveTab ?? ''}
-                  onChange={(e) => {
-                    const v = e.target.value;
-                    setWorkspaceDraft((d) => ({
-                      ...d,
-                      defaultActiveTab: v === 'timeline' || v === 'storyboard' ? v : undefined,
-                    }));
-                  }}
-                >
-                  <option value="">(timeline)</option>
-                  <option value="timeline">Timeline</option>
-                  <option value="storyboard">Storyboard</option>
-                </select>
-              </div>
-
-              <div className="preference-item">
-                <strong>Layout override</strong>
-                <span className="preference-description">
-                  Optional sizes for this workspace only (leave empty to use global defaults).
-                  {mergedLayoutPreview && (
-                    <span>
-                      {' '}
-                      Effective: timeline {mergedLayoutPreview.timelineHeight}, chat {mergedLayoutPreview.chatWidth},
-                      left {mergedLayoutPreview.leftPanelWidth}
+                <div className="settings-field settings-field-toggle">
+                  <div className="settings-field-copy">
+                    <span className="settings-field-title">Performance overlay</span>
+                    <p className="settings-field-description">Show FPS and frame-time diagnostics in the editor.</p>
+                  </div>
+                  <label className="settings-toggle">
+                    <input
+                      type="checkbox"
+                      className="settings-toggle-input"
+                      checked={globalDraft.performanceOverlayEnabled}
+                      onChange={(e) =>
+                        setGlobalDraft((d) => ({ ...d, performanceOverlayEnabled: e.target.checked }))
+                      }
+                    />
+                    <span className="settings-toggle-indicator" aria-hidden="true" />
+                    <span className="settings-toggle-label">
+                      {globalDraft.performanceOverlayEnabled ? 'On' : 'Off'}
                     </span>
-                  )}
-                </span>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginTop: 8 }}>
-                  {(['timelineHeight', 'chatWidth', 'leftPanelWidth'] as const).map((key) => (
-                    <label key={key}>
-                      {key === 'timelineHeight' ? 'Timeline height' : key === 'chatWidth' ? 'Chat width' : 'Left panel'}
+                  </label>
+                </div>
+              </SettingsSection>
+
+              <SettingsSection
+                kicker="Layout"
+                title="Default panel sizes"
+                description="Set the starting layout for the timeline and editor sidebars."
+              >
+                <div className="settings-grid settings-grid-3">
+                  {(Object.keys(layoutFieldMeta) as LayoutFieldKey[]).map((key) => (
+                    <label
+                      key={key}
+                      className={`settings-mini-field ${key === 'leftPanelWidth' ? 'settings-mini-field-wide' : ''}`}
+                    >
+                      <span className="settings-mini-field-label">{layoutFieldMeta[key].label}</span>
                       <input
                         type="number"
                         className="preference-input"
-                        style={{ width: '100%' }}
-                        placeholder="(default)"
+                        min={layoutFieldMeta[key].min}
+                        max={layoutFieldMeta[key].max}
+                        value={globalDraft.editorLayout[key]}
+                        onChange={(e) =>
+                          setGlobalDraft((d) => ({
+                            ...d,
+                            editorLayout: {
+                              ...d.editorLayout,
+                              [key]: Math.max(
+                                layoutFieldMeta[key].min,
+                                Math.min(
+                                  layoutFieldMeta[key].max,
+                                  parseInt(e.target.value, 10) || d.editorLayout[key]
+                                )
+                              ),
+                            },
+                          }))
+                        }
+                      />
+                    </label>
+                  ))}
+                </div>
+                <div className="settings-action-row">
+                  <button
+                    type="button"
+                    className="btn btn-secondary settings-reset-button"
+                    onClick={() =>
+                      setGlobalDraft((d) => ({
+                        ...d,
+                        editorLayout: { ...DEFAULT_GLOBAL_SETTINGS.editorLayout },
+                      }))
+                    }
+                  >
+                    Reset layout to defaults
+                  </button>
+                </div>
+              </SettingsSection>
+
+              <SettingsSection
+                kicker="Assistant"
+                title="Model defaults"
+                description="Choose which model new assistant sessions should prefer by default."
+              >
+                <div className="settings-field settings-field-stacked">
+                  <div className="settings-field-copy">
+                    <label className="settings-field-title" htmlFor="sam-s-model">
+                      Default AI model
+                    </label>
+                    <p className="settings-field-description">Saved to app config and reused for future sessions.</p>
+                  </div>
+                  <div className="settings-field-control settings-field-control-full">
+                    {models.length > 0 ? (
+                      <select
+                        id="sam-s-model"
+                        className="preference-input"
+                        value={
+                          globalDraft.defaultModelId && models.includes(globalDraft.defaultModelId)
+                            ? globalDraft.defaultModelId
+                            : ''
+                        }
+                        onChange={(e) => setGlobalDraft((d) => ({ ...d, defaultModelId: e.target.value }))}
+                      >
+                        <option value="">(unchanged)</option>
+                        {models.map((m) => (
+                          <option key={m} value={m}>
+                            {m.includes('/') ? m.split('/').pop() : m}
+                          </option>
+                        ))}
+                      </select>
+                    ) : (
+                      <input
+                        id="sam-s-model"
+                        type="text"
+                        className="preference-input"
+                        placeholder="model id"
+                        value={globalDraft.defaultModelId}
+                        onChange={(e) => setGlobalDraft((d) => ({ ...d, defaultModelId: e.target.value }))}
+                      />
+                    )}
+                  </div>
+                </div>
+              </SettingsSection>
+
+              <SettingsSection
+                kicker="Secrets"
+                title="API keys stay outside Settings"
+                description="Runtime credentials are sourced from the environment rather than written into the app UI."
+              >
+                <div className="settings-info-card">
+                  <IconLock className="settings-info-icon" />
+                  <p className="settings-info-copy">
+                    Keys such as <code>GEMINI_API_KEY</code> and <code>PEXELS_API_KEY</code> are read from your
+                    environment or a <code>.env</code> file in the project.
+                  </p>
+                </div>
+              </SettingsSection>
+            </div>
+          )}
+
+          {scope === 'workspace' && hasWorkspace && (
+            <div className="settings-panel-stack">
+              <SettingsSection
+                kicker="Workspace"
+                title="Project-specific guidance"
+                description="These settings only affect the currently open workspace."
+              >
+                <div className="settings-field settings-field-stacked">
+                  <div className="settings-field-copy">
+                    <span className="settings-field-title">Workspace source</span>
+                    <p className="settings-field-description">The folder below receives the saved workspace overrides.</p>
+                  </div>
+                  <div className="settings-info-card settings-info-card-inline">
+                    <IconLayers className="settings-info-icon" />
+                    <div className="settings-workspace-meta">
+                      <span className="settings-workspace-name">{workspaceName ?? workspaceFolder}</span>
+                      <span className="settings-workspace-path">{workspaceFolder}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="settings-field settings-field-stacked">
+                  <div className="settings-field-copy">
+                    <label className="settings-field-title" htmlFor="sam-w-context">
+                      Context prompt
+                    </label>
+                    <p className="settings-field-description">
+                      Extra instructions for the agent when working inside this workspace.
+                    </p>
+                  </div>
+                  <div className="settings-field-control settings-field-control-full">
+                    <textarea
+                      id="sam-w-context"
+                      className="preference-input settings-textarea"
+                      rows={5}
+                      value={contextDraft}
+                      onChange={(e) => setContextDraft(e.target.value)}
+                    />
+                  </div>
+                </div>
+              </SettingsSection>
+
+              <SettingsSection
+                kicker="Workflow"
+                title="Workspace defaults"
+                description="Pick how this workspace should open when a new editing session starts."
+              >
+                <div className="settings-grid settings-grid-2">
+                  <div className="settings-field settings-field-stacked">
+                    <div className="settings-field-copy">
+                      <label className="settings-field-title" htmlFor="sam-w-agent">
+                        Default agent mode
+                      </label>
+                    </div>
+                    <div className="settings-field-control settings-field-control-full">
+                      <select
+                        id="sam-w-agent"
+                        className="preference-input"
+                        value={workspaceDraft.defaultAgentMode ?? ''}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setWorkspaceDraft((d) => ({
+                            ...d,
+                            defaultAgentMode: v === 'explore' || v === 'edit' ? v : undefined,
+                          }));
+                        }}
+                      >
+                        <option value="">(use app default)</option>
+                        <option value="explore">Explore</option>
+                        <option value="edit">Edit</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="settings-field settings-field-stacked">
+                    <div className="settings-field-copy">
+                      <label className="settings-field-title" htmlFor="sam-w-tab">
+                        Default editor tab
+                      </label>
+                      <p className="settings-field-description">Used when there is no saved project tab yet.</p>
+                    </div>
+                    <div className="settings-field-control settings-field-control-full">
+                      <select
+                        id="sam-w-tab"
+                        className="preference-input"
+                        value={workspaceDraft.defaultActiveTab ?? ''}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setWorkspaceDraft((d) => ({
+                            ...d,
+                            defaultActiveTab: v === 'timeline' || v === 'storyboard' ? v : undefined,
+                          }));
+                        }}
+                      >
+                        <option value="">(timeline)</option>
+                        <option value="timeline">Timeline</option>
+                        <option value="storyboard">Storyboard</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              </SettingsSection>
+
+              <SettingsSection
+                kicker="Overrides"
+                title="Layout overrides"
+                description="Leave a field empty to inherit the global default for this workspace."
+              >
+                {mergedLayoutPreview && (
+                  <div className="settings-effective-preview">
+                    Effective layout: timeline {mergedLayoutPreview.timelineHeight}, chat {mergedLayoutPreview.chatWidth},
+                    left panel {mergedLayoutPreview.leftPanelWidth}
+                  </div>
+                )}
+                <div className="settings-grid settings-grid-3">
+                  {(Object.keys(layoutFieldMeta) as LayoutFieldKey[]).map((key) => (
+                    <label
+                      key={key}
+                      className={`settings-mini-field ${key === 'leftPanelWidth' ? 'settings-mini-field-wide' : ''}`}
+                    >
+                      <span className="settings-mini-field-label">{layoutFieldMeta[key].label}</span>
+                      <input
+                        type="number"
+                        className="preference-input"
+                        placeholder="Use global"
+                        min={layoutFieldMeta[key].min}
+                        max={layoutFieldMeta[key].max}
                         value={workspaceDraft.layoutOverride?.[key] ?? ''}
                         onChange={(e) => {
                           const raw = e.target.value.trim();
@@ -481,7 +578,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               delete nextOverride[key];
                             } else {
                               const n = parseInt(raw, 10);
-                              if (Number.isFinite(n)) nextOverride[key] = n;
+                              if (Number.isFinite(n)) {
+                                nextOverride[key] = Math.max(
+                                  layoutFieldMeta[key].min,
+                                  Math.min(layoutFieldMeta[key].max, n)
+                                );
+                              }
                             }
                             return {
                               ...d,
@@ -493,20 +595,26 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </label>
                   ))}
                 </div>
-              </div>
+              </SettingsSection>
 
               {onOpenSpec && (
-                <div className="preference-item">
-                  <button type="button" className="btn btn-secondary" onClick={onOpenSpec}>
-                    Open spec &amp; render
-                  </button>
-                </div>
+                <SettingsSection
+                  kicker="Rendering"
+                  title="Spec tooling"
+                  description="Open the spec and render workspace for deeper inspection and export work."
+                >
+                  <div className="settings-action-row">
+                    <button type="button" className="btn btn-secondary settings-reset-button" onClick={onOpenSpec}>
+                      Open spec &amp; render
+                    </button>
+                  </div>
+                </SettingsSection>
               )}
-            </>
+            </div>
           )}
         </div>
 
-        <div className="preferences-footer">
+        <div className="preferences-footer sam-settings-footer">
           <button type="button" className="btn btn-secondary" onClick={onClose}>
             Cancel
           </button>

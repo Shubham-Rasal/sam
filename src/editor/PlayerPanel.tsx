@@ -1,19 +1,20 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useMemo } from 'react';
 import { Player } from '@remotion/player';
 import type { PlayerRef } from '@remotion/player';
 import { MainComposition, getMainCompositionDuration } from './compositions/MainComposition';
 import { DraggableCaptionOverlay } from './DraggableCaptionOverlay';
-import { IconPlayCircle, IconArrowLeft } from './EditorIcons';
-import type { EditSpec, Clip, AspectRatioId } from './types';
+import { DraggableVideoOverlay } from './DraggableVideoOverlay';
+import { IconPlayCircle } from './EditorIcons';
+import type { EditSpec, AspectRatioId, Clip } from './types';
 import { ASPECT_RATIO_PRESETS } from './types';
-import { isImageClip } from './media-utils';
 
 const FPS = 30;
 
 interface PlayerPanelProps {
   spec: EditSpec;
-  selectedClip?: Clip;
-  onClearSelection?: () => void;
+  selectedClipId?: string | null;
+  onSelectClip?: (clipId: string | null) => void;
+  onClipChange?: (clipId: string, updates: Partial<Clip>) => void;
   playerRef?: React.RefObject<PlayerRef | null>;
   aspectRatio?: AspectRatioId;
   currentTime?: number;
@@ -24,8 +25,9 @@ interface PlayerPanelProps {
 
 const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
   spec,
-  selectedClip,
-  onClearSelection,
+  selectedClipId,
+  onSelectClip,
+  onClipChange,
   playerRef,
   aspectRatio = '16:9',
   currentTime = 0,
@@ -42,13 +44,6 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
     [spec]
   );
   const inputProps = useMemo(() => ({ spec }), [spec]);
-  const videoRef = useRef<HTMLVideoElement>(null);
-
-  useEffect(() => {
-    const v = videoRef.current;
-    if (!v || !selectedClip || isImageClip(selectedClip)) return;
-    v.currentTime = selectedClip.start;
-  }, [selectedClip?.id, selectedClip?.start]);
 
   const hasRenderableContent =
     spec.clips.length > 0 ||
@@ -66,58 +61,9 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
     );
   }
 
-  if (selectedClip) {
-    const url =
-      typeof window !== 'undefined' && window.electronAPI?.getFileUrl
-        ? window.electronAPI.getFileUrl(selectedClip.videoPath)
-        : selectedClip.videoPath;
-    return (
-      <div className="editor-player-panel">
-        <div className="editor-player-clip-preview">
-          {isImageClip(selectedClip) ? (
-            <img
-              src={url}
-              alt=""
-              style={{
-                width: '100%',
-                maxHeight: '100%',
-                aspectRatio: `${compositionWidth} / ${compositionHeight}`,
-                objectFit: 'contain',
-              }}
-            />
-          ) : (
-            <video
-              ref={videoRef}
-              src={url}
-              style={{
-                width: '100%',
-                maxHeight: '100%',
-                aspectRatio: `${compositionWidth} / ${compositionHeight}`,
-                objectFit: 'contain',
-              }}
-              onLoadedMetadata={() => {
-                if (videoRef.current) {
-                  videoRef.current.currentTime = selectedClip.start;
-                }
-              }}
-            />
-          )}
-          <button
-            type="button"
-            className="editor-player-back-btn"
-            onClick={onClearSelection}
-            title="Back to composition"
-          >
-            <IconArrowLeft className="editor-player-back-btn-icon" />
-            Back to composition
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   const hasTextClips = (spec.textClips?.length ?? 0) > 0;
-  const showDraggableOverlay = hasTextClips && onTextClipChange != null;
+  const showCaptionOverlay = hasTextClips && onTextClipChange != null;
+  const showVideoOverlay = spec.clips.length > 0 && onClipChange != null && onSelectClip != null;
 
   return (
     <div className="editor-player-panel editor-player-panel-with-overlay">
@@ -144,12 +90,22 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
             display: 'block',
           }}
         />
-        {showDraggableOverlay && (
-          <DraggableCaptionOverlay
+        {showVideoOverlay && (
+          <DraggableVideoOverlay
             spec={spec}
             currentTime={currentTime}
             width={compositionWidth}
             height={compositionHeight}
+            selectedClipId={selectedClipId ?? null}
+            onSelectClip={onSelectClip}
+            onClipChange={onClipChange}
+          />
+        )}
+        {showCaptionOverlay && (
+          <DraggableCaptionOverlay
+            spec={spec}
+            currentTime={currentTime}
+            width={compositionWidth}
             onTextClipChange={onTextClipChange ?? (() => {})}
             onSelectTextClip={onSelectTextClip}
             selectedTextClipId={selectedTextClipId}

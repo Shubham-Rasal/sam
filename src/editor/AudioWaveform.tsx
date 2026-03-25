@@ -1,8 +1,106 @@
-import React, { useEffect, useId, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 const waveformCache = new Map<string, number[]>();
-const CACHE_VERSION = 5;
+const CACHE_VERSION = 10;
 const MAX_CONCURRENT_DECODES = 2;
+const WAVEFORM_SAMPLES_PER_SECOND = 30;
+const TARGET_BAR_WIDTH_PX = 2;
+const BAR_GAP_PX = 1;
+
+/** Renderer must not load entire media files into RAM for peak extraction. */
+const MAX_RENDERER_AUDIO_BYTES = 45 * 1024 * 1024;
+const MAX_WAVEFORM_CACHE_ENTRIES = 120;
+const MAX_WAVEFORM_CACHE_BYTES = 100 * 1024 * 1024;
+
+function estimateWaveformCacheBytes(): number {
+  let n = 0;
+  for (const v of waveformCache.values()) {
+    n += v.length * 8;
+  }
+  return n;
+}
+
+function evictWaveformCacheIfNeeded() {
+  while (
+    waveformCache.size > 0 &&
+    (waveformCache.size > MAX_WAVEFORM_CACHE_ENTRIES ||
+      estimateWaveformCacheBytes() > MAX_WAVEFORM_CACHE_BYTES)
+  ) {
+    const first = waveformCache.keys().next().value;
+    if (first === undefined) break;
+    waveformCache.delete(first);
+  }
+}
+
+function cacheWaveformGet(key: string): number[] | undefined {
+  const v = waveformCache.get(key);
+  if (v === undefined) return undefined;
+  waveformCache.delete(key);
+  waveformCache.set(key, v);
+  return v;
+}
+
+function cacheWaveformSet(key: string, val: number[]) {
+  if (waveformCache.has(key)) waveformCache.delete(key);
+  waveformCache.set(key, val);
+  evictWaveformCacheIfNeeded();
+}
+
+function normalizePeaks(input: number[], barCount: number): number[] {
+  const cleaned = Array.from({ length: barCount }, (_, i) => {
+    const v = input[i];
+    if (!Number.isFinite(v)) return 0;
+    return Math.max(0, v);
+  });
+  const sorted = [...cleaned].sort((a, b) => a - b);
+  const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? 0;
+  const p99 = sorted[Math.floor(sorted.length * 0.99)] ?? 0;
+  // Prefer a high-percentile scale, but avoid near-zero denominators that flatten to full bars.
+  const scale = Math.max(Math.max(p95, p99 * 0.75), 0.02);
+  return cleaned.map((v) => Math.min(1, v / scale));
+}
+
+function sanitizeNormalizedPeaks(input: number[], count: number): number[] {
+  return Array.from({ length: count }, (_, i) => {
+    const v = input[i];
+    if (!Number.isFinite(v)) return 0;
+    return Math.max(0, Math.min(1, v));
+  });
+}
+
+function resampleWaveform(data: number[], targetBars: number): number[] {
+  if (data.length === 0 || targetBars <= 0) return [];
+  if (data.length <= targetBars) {
+    const result: number[] = [];
+    const step = data.length / targetBars;
+    for (let i = 0; i < targetBars; i++) {
+      const index = Math.min(Math.floor(i * step), data.length - 1);
+      result.push(data[index] ?? 0);
+    }
+    return result;
+  }
+
+  const result: number[] = [];
+  const samplesPerBar = data.length / targetBars;
+  for (let i = 0; i < targetBars; i++) {
+    const start = Math.floor(i * samplesPerBar);
+    const end = Math.min(Math.floor((i + 1) * samplesPerBar), data.length);
+    let sumSq = 0;
+    let count = 0;
+    for (let j = start; j < end; j++) {
+      const v = data[j] ?? 0;
+      sumSq += v * v;
+      count += 1;
+    }
+    result.push(count > 0 ? Math.sqrt(sumSq / count) : 0);
+  }
+  return result;
+}
+
+/** Drop cached peaks (e.g. when switching workspace) so old projects do not retain RAM. */
+export function clearWaveformRendererCache(): void {
+  waveformCache.clear();
+}
 
 let activeDecodes = 0;
 const decodeQueue: Array<() => void> = [];
@@ -20,10 +118,11 @@ async function decodeWaveform(
   trimEndSecExclusive: number,
   /** Clip length on the timeline (seconds) — bars map linearly to this so peaks line up with the playhead. */
   timelineDurationSec: number,
-  barCount: number
+  barCount: number,
+  absoluteFilePath?: string | null
 ): Promise<number[]> {
-  const cacheKey = `v${CACHE_VERSION}:${url}:${trimStartSec.toFixed(5)}:${trimEndSecExclusive.toFixed(5)}:${timelineDurationSec.toFixed(5)}:${barCount}`;
-  const cached = waveformCache.get(cacheKey);
+  const cacheKey = `v${CACHE_VERSION}:${absoluteFilePath ?? url}:${trimStartSec.toFixed(5)}:${trimEndSecExclusive.toFixed(5)}:${timelineDurationSec.toFixed(5)}:${barCount}`;
+  const cached = cacheWaveformGet(cacheKey);
   if (cached) return cached;
 
   await new Promise<void>((resolve) => {
@@ -39,9 +138,51 @@ async function decodeWaveform(
   });
 
   try {
+    if (absoluteFilePath && typeof window !== 'undefined') {
+      const api = (
+        window as unknown as {
+          electronAPI?: {
+            getWaveformPeaks?: (p: {
+              filePath: string;
+              trimStartSec: number;
+              trimEndSecExclusive: number;
+              timelineDurationSec: number;
+              barCount: number;
+            }) => Promise<number[]>;
+          };
+        }
+      ).electronAPI;
+      if (api?.getWaveformPeaks) {
+        try {
+          const peaks = await api.getWaveformPeaks({
+            filePath: absoluteFilePath,
+            trimStartSec,
+            trimEndSecExclusive,
+            timelineDurationSec,
+            barCount,
+          });
+          const cleaned = sanitizeNormalizedPeaks(peaks, barCount);
+          cacheWaveformSet(cacheKey, cleaned);
+          return cleaned;
+        } catch {
+          const flat = Array(barCount).fill(0);
+          cacheWaveformSet(cacheKey, flat);
+          return flat;
+        }
+      }
+      const flat = Array(barCount).fill(0);
+      cacheWaveformSet(cacheKey, flat);
+      return flat;
+    }
+
     const res = await fetch(url);
     if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);
     const arrayBuffer = await res.arrayBuffer();
+    if (arrayBuffer.byteLength > MAX_RENDERER_AUDIO_BYTES) {
+      const flat = Array(barCount).fill(0);
+      cacheWaveformSet(cacheKey, flat);
+      return flat;
+    }
 
     const Ctx =
       window.AudioContext ||
@@ -57,7 +198,7 @@ async function decodeWaveform(
 
     if (D_source <= 0) {
       const flat = Array(barCount).fill(0);
-      waveformCache.set(cacheKey, flat);
+      cacheWaveformSet(cacheKey, flat);
       return flat;
     }
 
@@ -67,24 +208,26 @@ async function decodeWaveform(
       const u1 = ((i + 1) / barCount) * D_timeline;
       const s0 = trimStartSec + (u0 / D_timeline) * D_source;
       const s1 = trimStartSec + (u1 / D_timeline) * D_source;
-      let barStart = Math.floor(s0 * sampleRate);
+      const barStart = Math.floor(s0 * sampleRate);
       let barEnd = Math.min(Math.floor(s1 * sampleRate), channel.length);
       if (barEnd <= barStart && barStart < channel.length) {
         barEnd = Math.min(barStart + 1, channel.length);
       }
-      let max = 0;
+      let sumSq = 0;
+      let count = 0;
       for (let j = barStart; j < barEnd; j++) {
         const v = Math.abs(channel[j] ?? 0);
-        if (v > max) max = v;
+        sumSq += v * v;
+        count += 1;
       }
-      bars.push(max);
+      bars.push(count > 0 ? Math.sqrt(sumSq / count) : 0);
     }
 
     const sorted = [...bars].sort((a, b) => a - b);
     const p95Idx = Math.floor(sorted.length * 0.95);
     const p95 = Math.max(sorted[p95Idx] ?? sorted[0] ?? 0.001, 0.001);
-    const normalized = bars.map((b) => Math.min(1, b / p95));
-    waveformCache.set(cacheKey, normalized);
+    const normalized = normalizePeaks(bars.map((b) => Math.min(1, b / p95)), barCount);
+    cacheWaveformSet(cacheKey, normalized);
     return normalized;
   } finally {
     activeDecodes = Math.max(0, activeDecodes - 1);
@@ -92,55 +235,30 @@ async function decodeWaveform(
   }
 }
 
-function buildWaveformPath(heights: number[]): string {
-  if (heights.length === 0) return '';
-  const n = heights.length;
-  const mid = 50;
-  const amp = 42;
-  const topPts: [number, number][] = [];
-  const botPts: [number, number][] = [];
-  for (let i = 0; i < n; i++) {
-    const x = n === 1 ? 0 : (i / (n - 1)) * 100;
-    const h = Math.pow(Math.max(0, heights[i] ?? 0), 0.55);
-    topPts.push([x, mid - h * amp]);
-    botPts.unshift([x, mid + h * amp]);
-  }
-  const fmt = (p: [number, number]) => `${p[0]},${p[1]}`;
-  return `M ${fmt(topPts[0])} ${topPts
-    .slice(1)
-    .map((p) => `L ${fmt(p)}`)
-    .join(' ')} ${botPts.map((p) => `L ${fmt(p)}`).join(' ')} Z`;
-}
-
 export interface AudioWaveformProps {
   src: string;
+  /** Absolute path for main-process FFmpeg peaks (Electron); optional. */
+  filePath?: string;
   trimStartSec: number;
   /** Exclusive end in source file (seconds), same as Remotion Audio trim. */
   trimEndSecExclusive: number;
-  /** Same as clip end − start on the timeline (seconds). */
-  timelineDurationSec: number;
-  barCount: number;
   className?: string;
   scrollRoot?: React.RefObject<HTMLElement | null>;
-  /** Timeline zoom (px per second) — used for stroke/detail hints only; barCount should already scale with zoom. */
-  pixelsPerSecond?: number;
 }
 
 export function AudioWaveform({
   src,
+  filePath,
   trimStartSec,
   trimEndSecExclusive,
-  timelineDurationSec,
-  barCount,
   className,
   scrollRoot,
-  pixelsPerSecond = 80,
 }: AudioWaveformProps) {
   const [heights, setHeights] = useState<number[] | null>(null);
   const [error, setError] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
-  const containerRef = React.useRef<HTMLDivElement>(null);
-  const gradId = useId().replace(/:/g, '');
+  const containerRef = useRef<HTMLDivElement>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -159,7 +277,17 @@ export function AudioWaveform({
     setError(false);
     setHeights(null);
 
-    decodeWaveform(src, trimStartSec, trimEndSecExclusive, timelineDurationSec, barCount)
+    const sourceDurationSec = Math.max(0.001, trimEndSecExclusive - trimStartSec);
+    const extractionBarCount = Math.max(96, Math.ceil(sourceDurationSec * WAVEFORM_SAMPLES_PER_SECOND));
+
+    decodeWaveform(
+      src,
+      trimStartSec,
+      trimEndSecExclusive,
+      sourceDurationSec,
+      extractionBarCount,
+      filePath ?? null
+    )
       .then((h) => {
         if (!cancelled) setHeights(h);
       })
@@ -170,9 +298,61 @@ export function AudioWaveform({
     return () => {
       cancelled = true;
     };
-  }, [isVisible, src, trimStartSec, trimEndSecExclusive, timelineDurationSec, barCount]);
+  }, [isVisible, src, filePath, trimStartSec, trimEndSecExclusive]);
 
-  const strokeW = Math.max(0.35, Math.min(1.4, pixelsPerSecond / 120));
+  useLayoutEffect(() => {
+    if (!heights?.length) return;
+    const container = containerRef.current;
+    const canvas = canvasRef.current;
+    if (!container || !canvas) return;
+
+    const paint = () => {
+      const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+      const wCss = Math.max(1, Math.floor(container.clientWidth));
+      const hCss = Math.max(1, Math.floor(container.clientHeight));
+      const targetBars = Math.max(1, Math.floor(wCss / (TARGET_BAR_WIDTH_PX + BAR_GAP_PX)));
+      const peaks = resampleWaveform(heights, targetBars);
+      const n = peaks.length;
+      if (n === 0) return;
+      canvas.width = Math.floor(wCss * dpr);
+      canvas.height = Math.floor(hCss * dpr);
+      canvas.style.width = `${wCss}px`;
+      canvas.style.height = `${hCss}px`;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.scale(dpr, dpr);
+      ctx.clearRect(0, 0, wCss, hCss);
+      const mid = hCss / 2;
+      ctx.strokeStyle = 'rgba(255,255,255,0.28)';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, mid);
+      ctx.lineTo(wCss, mid);
+      ctx.stroke();
+
+      const slotW = wCss / n;
+      const maxHalf = Math.max(2, mid - 3);
+      const minHalf = 1;
+      ctx.fillStyle = 'rgba(255,255,255,0.82)';
+      for (let i = 0; i < n; i++) {
+        const amp = Math.max(0, Math.min(1, peaks[i] ?? 0));
+        const half = minHalf + amp * (maxHalf - minHalf);
+        const cx = (i + 0.5) * slotW;
+        const lw = Math.max(0.8, Math.min(TARGET_BAR_WIDTH_PX, slotW * 0.8));
+        ctx.fillRect(cx - lw / 2, mid - half, lw, half * 2);
+      }
+    };
+
+    const ro = new ResizeObserver(() => paint());
+    ro.observe(container);
+    paint();
+    const t = window.setTimeout(paint, 0);
+    return () => {
+      clearTimeout(t);
+      ro.disconnect();
+    };
+  }, [heights]);
 
   if (error) return null;
 
@@ -190,37 +370,17 @@ export function AudioWaveform({
     );
   }
 
-  const d = buildWaveformPath(heights);
+  if (heights.length === 0) return null;
 
   return (
     <div ref={containerRef} className={className} aria-hidden title="Audio level (peaks)">
-      <svg className="editor-timeline-audio-waveform-svg" viewBox="0 0 100 100" preserveAspectRatio="none">
-        <defs>
-          <linearGradient id={`${gradId}-fill`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="rgba(255,255,255,0.55)" />
-            <stop offset="45%" stopColor="rgba(255,255,255,0.22)" />
-            <stop offset="100%" stopColor="rgba(255,255,255,0.08)" />
-          </linearGradient>
-          <linearGradient id={`${gradId}-stroke`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="rgba(255,255,255,0.95)" />
-            <stop offset="100%" stopColor="rgba(255,255,255,0.35)" />
-          </linearGradient>
-        </defs>
-        <path
-          d={d}
-          fill={`url(#${gradId}-fill)`}
-          stroke={`url(#${gradId}-stroke)`}
-          strokeWidth={strokeW}
-        />
-      </svg>
+      {/*
+        Canvas (not SVG strokes): pixel-accurate bar width vs clip width. Same idea as WaveSurfer /
+        BBC Peaks canvas layers — SVG non-uniform scaling + a low bar cap made long wide clips look
+        like solid blocks.
+      */}
+      <canvas ref={canvasRef} className="editor-timeline-audio-waveform-canvas" />
     </div>
   );
 }
 
-/**
- * One bar per ~2px of clip width — scales with timeline zoom because widthPx = duration × pixelsPerSecond.
- */
-export function computeTimelineWaveformBarCount(widthPx: number): number {
-  if (widthPx < 12) return 8;
-  return Math.min(640, Math.max(16, Math.floor((widthPx - 4) / 2)));
-}

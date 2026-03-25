@@ -91,12 +91,16 @@ interface ChatMessage {
   toolName?: string;
   toolStatus?: string;
   toolInput?: Record<string, unknown>;
+  /** OpenCode `ToolStateCompleted.output` (SDK: string). */
+  toolOutput?: string;
+  toolError?: string;
   todoItems?: AgentTodoItem[];
 }
 
 function toolCallTitleFromMessage(msg: ChatMessage): string {
   const t = msg.text.trim();
   if (t.startsWith('✓')) return t.replace(/^✓\s*/, '').trim();
+  if (t.startsWith('✗')) return t.replace(/^✗\s*/, '').trim();
   return t || msg.toolName || 'Tool';
 }
 
@@ -114,55 +118,124 @@ function summarizeToolInput(input: Record<string, unknown>): string {
   return `${keys.length} fields`;
 }
 
+function ToolCallRowMain({
+  toolName,
+  title,
+  preview,
+  completed,
+  running,
+  failed,
+}: {
+  toolName: string;
+  title: string;
+  preview: string;
+  completed?: boolean;
+  running?: boolean;
+  failed?: boolean;
+}) {
+  const hasPreview = Boolean(preview);
+  return (
+    <div className="editor-cursor-tool-call__main">
+      <span className="editor-cursor-tool-call__prompt" aria-hidden>
+        &gt;
+      </span>
+      <div className="editor-cursor-tool-call__body">
+        <div className="editor-cursor-tool-call__title-line">
+          <span className="editor-cursor-tool-call__title">{title}</span>
+          {completed && !failed && (
+            <span className="editor-cursor-tool-call__meta" title="Completed">
+              Done
+            </span>
+          )}
+          {failed && (
+            <span className="editor-cursor-tool-call__meta editor-cursor-tool-call__meta--failed" title="Failed">
+              Failed
+            </span>
+          )}
+          {running && <span className="editor-cursor-tool-call__meta editor-cursor-tool-call__meta--pulse">…</span>}
+        </div>
+        <div className="editor-cursor-tool-call__tool-id">{toolName}</div>
+        {hasPreview && <div className="editor-cursor-tool-call__preview">{preview}</div>}
+      </div>
+    </div>
+  );
+}
+
 function ToolCallRow({
   toolName,
   title,
   toolInput,
+  toolOutput,
+  toolError,
   completed,
   running,
+  failed,
 }: {
   toolName: string;
   title: string;
   toolInput?: Record<string, unknown>;
+  toolOutput?: string;
+  toolError?: string;
   completed?: boolean;
   running?: boolean;
+  failed?: boolean;
 }) {
   const hasInput = toolInput && Object.keys(toolInput).length > 0;
-  const preview = hasInput ? summarizeToolInput(toolInput!) : '';
+  const hasOutput = typeof toolOutput === 'string' && toolOutput.length > 0;
+  const preview = hasInput
+    ? summarizeToolInput(toolInput!)
+    : hasOutput
+      ? toolOutput!.length > 120
+        ? `${toolOutput!.slice(0, 117)}…`
+        : toolOutput!
+      : '';
+
+  const shellClass = `editor-cursor-tool-call${completed ? ' editor-cursor-tool-call--done' : ''}${
+    running ? ' editor-cursor-tool-call--running' : ''
+  }${failed ? ' editor-cursor-tool-call--failed' : ''}`;
+
+  if (running) {
+    return (
+      <div className={shellClass}>
+        <ToolCallRowMain toolName={toolName} title={title} preview={preview} running />
+      </div>
+    );
+  }
 
   return (
-    <div
-      className={`editor-cursor-tool-call${completed ? ' editor-cursor-tool-call--done' : ''}${
-        running ? ' editor-cursor-tool-call--running' : ''
-      }`}
-    >
-      <div className="editor-cursor-tool-call__main">
-        <span className="editor-cursor-tool-call__prompt" aria-hidden>
-          &gt;
-        </span>
-        <div className="editor-cursor-tool-call__body">
-          <div className="editor-cursor-tool-call__title-line">
-            <span className="editor-cursor-tool-call__title">{title}</span>
-            {completed && (
-              <span className="editor-cursor-tool-call__meta" title="Completed">
-                Done
-              </span>
-            )}
-            {running && <span className="editor-cursor-tool-call__meta editor-cursor-tool-call__meta--pulse">…</span>}
+    <details className={shellClass}>
+      <summary className="editor-cursor-tool-call__summary">
+        <ToolCallRowMain
+          toolName={toolName}
+          title={title}
+          preview={preview}
+          completed={completed}
+          failed={failed}
+        />
+      </summary>
+      <div className="editor-cursor-tool-call__expand">
+        <div className="editor-cursor-tool-call__expand-label">Arguments</div>
+        {hasInput ? (
+          <pre className="editor-cursor-tool-call__expand-pre">{JSON.stringify(toolInput, null, 2)}</pre>
+        ) : (
+          <div className="editor-cursor-tool-call__expand-empty">No arguments were recorded for this tool.</div>
+        )}
+        {toolError ? (
+          <>
+            <div className="editor-cursor-tool-call__expand-label editor-cursor-tool-call__expand-label--error">Error</div>
+            <pre className="editor-cursor-tool-call__expand-pre editor-cursor-tool-call__expand-pre--error">{toolError}</pre>
+          </>
+        ) : null}
+        <div className="editor-cursor-tool-call__expand-label editor-cursor-tool-call__expand-label--output">Output</div>
+        {hasOutput ? (
+          <pre className="editor-cursor-tool-call__expand-pre editor-cursor-tool-call__expand-pre--output">{toolOutput}</pre>
+        ) : (
+          <div className="editor-cursor-tool-call__expand-empty">
+            {toolError ? '—' : 'No output for this tool.'}
           </div>
-          <div className="editor-cursor-tool-call__tool-id">{toolName}</div>
-          {hasInput && preview && (
-            <div className="editor-cursor-tool-call__preview">{preview}</div>
-          )}
-        </div>
+        )}
       </div>
-      {hasInput && (
-        <details className="editor-cursor-tool-call__details">
-          <summary className="editor-cursor-tool-call__details-summary">Arguments</summary>
-          <pre className="editor-cursor-tool-call__details-pre">{JSON.stringify(toolInput, null, 2)}</pre>
-        </details>
-      )}
-    </div>
+    </details>
   );
 }
 
@@ -213,13 +286,17 @@ function MessageBlock({ msg }: { msg: ChatMessage }) {
     );
   }
   if (kind === 'tool') {
+    const failed = msg.toolStatus === 'error';
     return (
       <div className="editor-prompt-message editor-prompt-message-tool">
         <ToolCallRow
           toolName={msg.toolName ?? 'tool'}
           title={toolCallTitleFromMessage(msg)}
           toolInput={msg.toolInput}
-          completed
+          toolOutput={msg.toolOutput}
+          toolError={msg.toolError}
+          completed={!failed}
+          failed={failed}
         />
       </div>
     );
@@ -403,6 +480,10 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
             kind: m.role === 'tool' ? 'tool' : undefined,
             text: m.text,
             toolName: m.toolName,
+            toolStatus: m.toolStatus,
+            toolInput: m.toolInput,
+            toolOutput: m.toolOutput,
+            toolError: m.toolError,
           }))
         );
       })
@@ -452,7 +533,15 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
               workspaceFolder: string | null;
             }) => Promise<{
               sessionId: string;
-              messages: Array<{ role: 'user' | 'assistant' | 'tool'; text: string; toolName?: string }>;
+              messages: Array<{
+                role: 'user' | 'assistant' | 'tool';
+                text: string;
+                toolName?: string;
+                toolStatus?: 'completed' | 'error';
+                toolInput?: Record<string, unknown>;
+                toolOutput?: string;
+                toolError?: string;
+              }>;
             }>;
           }
         | undefined;
@@ -471,6 +560,10 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
             kind: m.role === 'tool' ? 'tool' : undefined,
             text: m.text,
             toolName: m.toolName,
+            toolStatus: m.toolStatus,
+            toolInput: m.toolInput,
+            toolOutput: m.toolOutput,
+            toolError: m.toolError,
           }))
         );
         setSessionsMenuOpen(false);
@@ -609,6 +702,17 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
             toolName: data.tool,
             toolStatus: 'completed',
             toolInput: data.input,
+            toolOutput: data.output,
+          });
+        } else if (data.status === 'error') {
+          completedToolsThisTurnRef.current.push({
+            role: 'tool',
+            kind: 'tool',
+            text: `✗ ${data.title}`,
+            toolName: data.tool,
+            toolStatus: 'error',
+            toolInput: data.input,
+            toolError: data.error,
           });
         }
       }
@@ -1182,7 +1286,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
                 <input
                   ref={mediaInputRef}
                   type="file"
-                  accept="image/*,video/*,.mp4,.mov,.webm,.mkv,.avi,.m4v"
+                  accept="image/*,video/*,audio/*,.mp4,.mov,.webm,.mkv,.avi,.m4v,.mp3,.wav,.m4a,.m4b,.aac,.flac,.ogg,.opus"
                   multiple
                   className="editor-cursor-chat-file-input"
                   tabIndex={-1}
