@@ -35,6 +35,13 @@ declare global {
       } | null>;
       getFileUrl: (filePath: string) => string;
       getVideoDuration: (filePath: string) => Promise<number | null>;
+      getWaveformPeaks?: (payload: {
+        filePath: string;
+        trimStartSec: number;
+        trimEndSecExclusive: number;
+        timelineDurationSec: number;
+        barCount: number;
+      }) => Promise<number[]>;
       extractSubtitles: (videoPath: string) => Promise<Array<{ text: string; start: number; end: number }>>;
       getAssetsWithTags: (paths: string[]) => Promise<Array<{ path: string; tags: string[] }>>;
       getUnderstandingStatuses: (paths: string[]) => Promise<Record<string, { hasUnderstanding: boolean; segmentCount: number; processingStatus: string }>>;
@@ -62,6 +69,7 @@ declare global {
       isImage: (fileName: string) => boolean;
       isVideo: (fileName: string) => boolean;
       isAudio: (fileName: string) => boolean;
+      isDocument: (fileName: string) => boolean;
       isMedia: (fileName: string) => boolean;
       getPathForFile: (file: File) => string;
       workspace: {
@@ -83,9 +91,47 @@ declare global {
         ) => Promise<{
           success: boolean;
           error?: string;
-          imported: Array<{ path: string; name: string; size: number; type: 'image' | 'video' }>;
+          imported: Array<{
+            path: string;
+            name: string;
+            size: number;
+            type: 'image' | 'video' | 'audio' | 'document';
+          }>;
         }>;
       };
+      project?: {
+        create: (
+          name: string,
+          parentDir?: string | null
+        ) => Promise<
+          | { success: true; folderPath: string; workspace: Workspace }
+          | { success: false; error: string }
+        >;
+        addAssets: (
+          workspaceId: number,
+          workspaceFolder: string,
+          sourcePaths: string[]
+        ) => Promise<{
+          success: boolean;
+          error?: string;
+          imported: Array<{
+            path: string;
+            name: string;
+            size: number;
+            type: 'image' | 'video' | 'audio' | 'document';
+          }>;
+          errors: string[];
+        }>;
+        indexAll: (
+          workspaceId: number,
+          workspaceFolder: string
+        ) => Promise<{ success: boolean; error?: string; enqueued: number }>;
+        getAssets: (workspaceId: number) => Promise<ProjectAssetRow[]>;
+      };
+      updateAssetDisplayName?: (payload: {
+        assetId: number;
+        displayName: string | null;
+      }) => Promise<{ success: boolean; error?: string }>;
       editor?: {
         parsePrompt: (prompt: string) => Promise<{ searchQuery: string; action: string; explanation?: string }>;
         syncSpec?: (payload: {
@@ -112,6 +158,24 @@ declare global {
         getStoryPlan?: () => Promise<unknown>;
         updateStoryPlan?: (plan: unknown) => Promise<{ ok: boolean }>;
       };
+      studio?: {
+        generateStory: (story: string) => Promise<{
+          characterNotes: string;
+          segments: Array<{ title: string; description: string; imagePrompt: string }>;
+        }>;
+        generateImage: (prompt: string, styleRef?: string) => Promise<{ base64: string; mimeType: string }>;
+        writeStudioImage: (payload: {
+          workspaceFolder: string;
+          base64: string;
+          mimeType: string;
+          fileName: string;
+        }) => Promise<{ path: string }>;
+        assembleVideo: (
+          imagePaths: string[],
+          outputPath: string,
+          opts?: { secondsPerImage?: number }
+        ) => Promise<{ success: boolean; path: string }>;
+      };
       agent?: {
         getModels?: () => Promise<string[]>;
         getCurrentModel?: () => Promise<string>;
@@ -124,14 +188,33 @@ declare global {
           workspaceFolder: string | null;
           agentMode?: 'explore' | 'edit';
         }) => Promise<void>;
-        fetchHistory?: (workspaceFolder: string | null) => Promise<{ sessionId: string; messages: Array<{ role: 'user' | 'assistant' | 'tool'; text: string; toolName?: string }> }>;
+        fetchHistory?: (workspaceFolder: string | null) => Promise<{
+          sessionId: string;
+          messages: Array<{
+            role: 'user' | 'assistant' | 'tool';
+            text: string;
+            toolName?: string;
+            toolStatus?: 'completed' | 'error';
+            toolInput?: Record<string, unknown>;
+            toolOutput?: string;
+            toolError?: string;
+          }>;
+        }>;
         listSessions?: (workspaceFolder: string | null) => Promise<Array<{ id: string; title: string; updatedAt: number }>>;
         loadSession?: (payload: {
           sessionId: string;
           workspaceFolder: string | null;
         }) => Promise<{
           sessionId: string;
-          messages: Array<{ role: 'user' | 'assistant' | 'tool'; text: string; toolName?: string }>;
+          messages: Array<{
+            role: 'user' | 'assistant' | 'tool';
+            text: string;
+            toolName?: string;
+            toolStatus?: 'completed' | 'error';
+            toolInput?: Record<string, unknown>;
+            toolOutput?: string;
+            toolError?: string;
+          }>;
         }>;
         cancel: () => Promise<void>;
         newSession: (sessionId: string) => Promise<void>;
@@ -146,7 +229,16 @@ declare global {
         onTodo?: (callback: (data: { items: Array<{ id?: string; content?: string; status?: string }> }) => void) => () => void;
         onDone?: (callback: () => void) => () => void;
         onError?: (callback: (data: { error: string }) => void) => () => void;
-        onTool?: (callback: (data: { tool: string; status: string; title: string; input: Record<string, unknown> }) => void) => () => void;
+        onTool?: (
+          callback: (data: {
+            tool: string;
+            status: string;
+            title: string;
+            input: Record<string, unknown>;
+            output?: string;
+            error?: string;
+          }) => void
+        ) => () => void;
         onPermissionPending?: (callback: (data: {
           permissionId: string;
           sessionId: string;
@@ -155,7 +247,17 @@ declare global {
           metadata: Record<string, unknown>;
           promptBody?: string;
         }) => void) => () => void;
-        onApplyEdit?: (callback: (data: { type: string; params: unknown }) => void) => () => void;
+        onApplyEdit?: (
+          callback: (data: { requestId?: string; type: string; params: unknown }) => void
+        ) => () => void;
+        reportApplyEditResult?: (payload: {
+          requestId: string;
+          ok: boolean;
+          error?: string;
+          clipCount?: number;
+          approxDurationSec?: number;
+          specHash?: string;
+        }) => Promise<void>;
         onPlanUpdate?: (callback: (data: unknown) => void) => () => void;
       };
       videoUnderstanding?: {
@@ -170,6 +272,24 @@ declare global {
       };
       keyframeSearch?: (query: string) => Promise<Array<{ path: string; matches: Array<{ frameTime: number; caption: string }> }>>;
       on?: (channel: string, callback: (...args: unknown[]) => void) => () => void;
+      /** Local Whisper (editor timeline transcription + model download). */
+      whisper?: {
+        transcribeVideo: (payload: {
+          videoPath: string;
+          clipStart?: number;
+          clipEnd?: number;
+          modelName?: string;
+        }) => Promise<Array<{ text: string; start: number; end: number }>>;
+        transcribeAndSaveToAsset: (payload: {
+          filePath: string;
+          assetId?: number;
+          modelName?: string;
+        }) => Promise<{ ok: true; segmentCount: number } | { ok: false; error: string }>;
+        onAssetTranscribeProgress: (callback: (data: { phase: string; message?: string }) => void) => () => void;
+        onDownloadProgress?: (
+          callback: (data: { modelName: string; downloaded: number; total: number | null }) => void
+        ) => () => void;
+      };
     };
   }
 }
@@ -180,6 +300,10 @@ interface MediaFile {
   isDirectory: boolean;
   size: number;
   modified: Date;
+  assetId?: number;
+  displayName?: string;
+  processingStatus?: ProjectAssetRow['processing_status'];
+  dbType?: ProjectAssetRow['type'];
 }
 
 interface Workspace {
@@ -192,14 +316,31 @@ interface Workspace {
   asset_count: number;
 }
 
+/** Row from `project:getAssets` / DB (subset used in renderer). */
+interface ProjectAssetRow {
+  id: number;
+  workspace_id: number | null;
+  path: string;
+  type: 'image' | 'video' | 'audio' | 'document';
+  file_size: number | null;
+  file_hash: string | null;
+  display_name: string | null;
+  duration: number | null;
+  created_at: string;
+  processed_at: string | null;
+  processing_status: 'pending' | 'processing' | 'completed' | 'failed';
+}
+
 class SamApp {
   private currentFolder: string | null = null;
   private currentWorkspace: Workspace | null = null;
   private mediaFiles: MediaFile[] = [];
   private featuredFile: MediaFile | null = null;
+  private featuredSeekToSeconds: number | null = null;
   private searchQuery = '';
-  private viewMode: 'grid' | 'table' = 'grid';
   private activeTab: 'assets' | 'editor' = 'assets';
+  /** Active tab inside the asset detail dialog */
+  private assetDetailTab: 'original' | 'segments' | 'tags' | 'transcripts' | 'analysis' = 'original';
   private workspaces: Workspace[] = [];
   private itemsPerPage = readGlobalSettings().itemsPerPage;
   private currentPage = 0;
@@ -224,22 +365,19 @@ class SamApp {
   private timestampSearchResults: Array<{ path: string; matches: Array<unknown> }> = [];
   /** Per-segment search results (assetPath -> matches) */
   private segmentMatchResults: Array<{ path: string; matches: Array<{ frameTime: number; caption: string }> }> = [];
+  /** Highlights the last clicked keyframe search result (`path|frameTime`) */
+  private selectedSegmentMatchKey: string | null = null;
 
-  /** Segments for table view (clips with tags + explanation) */
-  private tableSegments: Array<{
-    path: string;
-    segmentIndex: number;
-    startTime: number;
-    endTime: number;
-    description: string | null;
-    tags: string[];
-  }> = [];
+  private transcriptProgressUnsub: (() => void) | null = null;
 
   // Event cleanup functions
   private cleanupFunctions: Array<() => void> = [];
 
   private settingsModalRoot: ReturnType<typeof createRoot> | null = null;
   private settingsModalContainer: HTMLDivElement | null = null;
+
+  /** Tag chips for VideoEditor ClipBin (path -> tags). */
+  private editorAssetTags: Record<string, { tags?: string[] }> = {};
 
   constructor() {
     this.init();
@@ -265,6 +403,7 @@ class SamApp {
       status: string;
       queuePosition?: number;
       totalQueued?: number;
+      totalSegments?: number;
       message?: string;
       error?: string;
     }) => {
@@ -307,13 +446,9 @@ class SamApp {
         this.fetchAssetsData();
       }
       this.refreshQueueStatus().then(() => {
-        if (this.activeTab === 'assets' && this.viewMode === 'table') {
-          this.fetchTableSegments();
-        } else {
-          this.render();
-          this.attachEventListeners();
-          if (this.activeTab === 'assets') this.setupVideoThumbnails();
-        }
+        this.render();
+        this.attachEventListeners();
+        if (this.activeTab === 'assets') this.setupVideoThumbnails();
       });
     });
     if (unsub) {
@@ -323,12 +458,13 @@ class SamApp {
 
   private async fetchAssetsData() {
     const videoPaths = this.mediaFiles
-      .filter((f) => !f.isDirectory && window.electronAPI.isVideo(f.name))
+      .filter((f) => !f.isDirectory && window.electronAPI.isVideo(this.fileBasename(f)))
       .map((f) => f.path);
     if (videoPaths.length === 0) {
       this.assetsWithTags = {};
       this.understandingStatuses = {};
       await this.refreshQueueStatus();
+      await this.refreshEditorAssetTags();
       return;
     }
     try {
@@ -342,6 +478,7 @@ class SamApp {
       }
       this.understandingStatuses = statuses ?? {};
       await this.refreshQueueStatus();
+      await this.refreshEditorAssetTags();
     } catch (err) {
       console.error('[SAM] fetchAssetsData error:', err);
     }
@@ -354,67 +491,6 @@ class SamApp {
     } catch {
       this.queueItems = [];
     }
-  }
-
-  private async fetchTableSegments() {
-    // Always fetch from ALL videos with understanding — search filtering happens at display time
-    const videoPaths = this.mediaFiles
-      .filter((f) => !f.isDirectory && window.electronAPI.isVideo(f.name))
-      .filter((f) => (this.understandingStatuses[f.path]?.hasUnderstanding) === true)
-      .map((f) => f.path);
-    if (videoPaths.length === 0) {
-      this.tableSegments = [];
-      this.render();
-      this.attachEventListeners();
-      if (this.activeTab === 'assets') this.setupVideoThumbnails();
-      return;
-    }
-    try {
-      this.tableSegments = await window.electronAPI.getSegmentsForPaths(videoPaths);
-    } catch {
-      this.tableSegments = [];
-    }
-    const maxPage = Math.max(0, Math.ceil(this.getFilteredTableSegments().length / this.itemsPerPage) - 1);
-    if (this.currentPage > maxPage) this.currentPage = maxPage;
-    this.render();
-    this.attachEventListeners();
-    if (this.activeTab === 'assets') this.setupVideoThumbnails();
-  }
-
-  /** Filter table segments by search: semantic (keyframe) + text match on description/tags */
-  private getFilteredTableSegments(): Array<{
-    path: string;
-    segmentIndex: number;
-    startTime: number;
-    endTime: number;
-    description: string | null;
-    tags: string[];
-  }> {
-    const q = this.searchQuery?.toLowerCase().trim() ?? '';
-    if (q.length < 2) return this.tableSegments;
-
-    // Semantic search: when keyframeSearch returned matches, filter to those segments
-    if (this.segmentMatchResults.length > 0) {
-      const matchFrameTimesByPath = new Map<string, Set<number>>();
-      for (const r of this.segmentMatchResults) {
-        matchFrameTimesByPath.set(r.path, new Set(r.matches.map((m) => m.frameTime)));
-      }
-      const semanticMatches = this.tableSegments.filter((seg) => {
-        const matchTimes = matchFrameTimesByPath.get(seg.path);
-        if (!matchTimes) return false;
-        return [...matchTimes].some((ft) => ft >= seg.startTime && ft < seg.endTime);
-      });
-      if (semanticMatches.length > 0) return semanticMatches;
-    }
-
-    // Text search: filter by description or tags containing the query
-    const textMatches = this.tableSegments.filter((seg) => {
-      const desc = (seg.description ?? '').toLowerCase();
-      const tagMatch = seg.tags.some((t) => t.toLowerCase().includes(q));
-      return desc.includes(q) || tagMatch;
-    });
-    // If no text matches, show all segments so user can see their indexed clips
-    return textMatches.length > 0 ? textMatches : this.tableSegments;
   }
 
   private loadConfiguration() {
@@ -608,6 +684,8 @@ class SamApp {
       this.currentFolder = null;
       this.mediaFiles = [];
       this.featuredFile = null;
+      this.featuredSeekToSeconds = null;
+      this.assetDetailTab = 'original';
       this.render();
       this.attachEventListeners();
     });
@@ -616,11 +694,8 @@ class SamApp {
       this.handleSelectFolder();
     });
 
-    // View menu
-    window.electronAPI.on?.('menu:setViewMode', (mode: 'grid' | 'table') => {
-      this.viewMode = mode;
-      this.render();
-      this.attachEventListeners();
+    // View menu — grid-only asset manager; ignore table mode from older menus
+    window.electronAPI.on?.('menu:setViewMode', () => {
       if (this.activeTab === 'assets') {
         this.setupVideoThumbnails();
       }
@@ -665,8 +740,7 @@ File:
   Ctrl/Cmd+I - Import Folder
 
 View:
-  Ctrl/Cmd+1 - Grid View
-  Ctrl/Cmd+2 - Table View
+  Ctrl/Cmd+1 - Focus asset grid (same as grid view)
   Ctrl/Cmd+F - Focus Search
   F5 - Refresh Assets`);
     });
@@ -688,51 +762,56 @@ View:
     }
 
     // Show workspace content with tabs
-    const allMediaFiles = this.mediaFiles.filter(f => !f.isDirectory && window.electronAPI.isMedia(f.name));
+    const allMediaFiles = this.mediaFiles.filter((f) => {
+      if (f.isDirectory) return false;
+      const base = f.path.split(/[/\\]/).pop() ?? f.name;
+      return window.electronAPI.isMedia(base);
+    });
 
     app.innerHTML = `
       <div class="sam-app">
         <!-- Unified thin navbar -->
         <div class="unified-nav">
-          <div class="nav-brand">
-            <button id="homeBtn" class="nav-icon-btn" title="Home">${navIcons.home}</button>
-            <span class="brand-icon">${navBrandImg}</span>
-            <span class="brand-text">SAM</span>
-          </div>
-
-          <div class="tab-nav-inline">
-            <button class="tab-btn ${this.activeTab === 'assets' ? 'active' : ''}" data-tab="assets">Asset Manager</button>
-            <button class="tab-btn ${this.activeTab === 'editor' ? 'active' : ''}" data-tab="editor">Video Editor</button>
-          </div>
-
-          ${this.activeTab === 'assets' ? `<span class="workspace-name-badge workspace-name-badge--inline">${this.currentWorkspace.name}</span>` : ''}
-
-          ${this.activeTab === 'assets' ? `
-            <div class="search-wrapper">
-              <span class="search-icon">${navIcons.search}</span>
-              <input type="text" id="searchBar" class="search-bar" placeholder="Search assets..." value="${this.searchQuery}"/>
+          <div class="unified-nav-left">
+            <button id="homeBtn" class="nav-icon-btn nav-icon-btn--minimal" title="Home" aria-label="Home">${navIcons.home}</button>
+            <div class="tab-nav-inline tab-nav-inline--minimal" role="tablist" aria-label="Main navigation">
+              <button class="tab-btn ${this.activeTab === 'assets' ? 'active' : ''}" data-tab="assets" role="tab" aria-selected="${this.activeTab === 'assets'}">Asset Manager</button>
+              <button class="tab-btn ${this.activeTab === 'editor' ? 'active' : ''}" data-tab="editor" role="tab" aria-selected="${this.activeTab === 'editor'}">Video Editor</button>
             </div>
-            <span class="asset-count">${allMediaFiles.length} assets</span>
-            <span class="folder-path folder-path--inline">${this.currentFolder}</span>
-          ` : ''}
+          </div>
 
           ${this.activeTab === 'assets' ? `
-            <div class="nav-actions">
-              <div class="view-toggle">
-                <button id="viewGridBtn" class="view-btn ${this.viewMode === 'grid' ? 'active' : ''}" title="Grid view">${navIcons.grid}</button>
-                <button id="viewTableBtn" class="view-btn ${this.viewMode === 'table' ? 'active' : ''}" title="Table view">${navIcons.table}</button>
+            <div class="unified-nav-center">
+              <div class="workspace-inline-meta">
+                <span class="workspace-name-badge workspace-name-badge--inline">${this.currentWorkspace.name}</span>
+                <span class="asset-count asset-count--inline">${allMediaFiles.length} assets</span>
+              </div>
+              <div class="search-wrapper search-wrapper--inline">
+                <span class="search-icon">${navIcons.search}</span>
+                <input type="text" id="searchBar" class="search-bar" placeholder="Search assets" value="${this.searchQuery}"/>
               </div>
             </div>
           ` : '<div id="editor-nav-slot" class="editor-nav-slot"></div>'}
 
-          <button class="nav-icon-btn workspace-context-btn workspace-context-btn--inline" title="Edit workspace context prompt" data-action="edit-context">${navIcons.settings}</button>
+          <div class="nav-actions nav-actions--minimal">
+            ${this.activeTab === 'assets' ? `
+              <button class="nav-icon-btn nav-icon-btn--minimal workspace-context-btn workspace-context-btn--inline" title="Workspace settings" aria-label="Workspace settings" data-action="edit-context">${navIcons.settings}</button>
+            ` : ''}
+          </div>
         </div>
+
+        ${this.activeTab === 'assets' ? `
+        <div class="project-asset-toolbar project-asset-toolbar--bar">
+          <button type="button" id="addAssetsToolbarBtn" class="btn btn-primary">Add assets</button>
+          <button type="button" id="indexProjectToolbarBtn" class="btn btn-secondary">Index project</button>
+        </div>
+        ` : ''}
 
         <!-- Content -->
         <div class="content ${this.activeTab === 'editor' ? 'content--full' : ''}">
           ${this.activeTab === 'assets' 
             ? (this.mediaFiles.length === 0 
-                ? '<div class="empty-state"><p>No assets found in this workspace</p></div>'
+                ? '<div class="empty-state"><p>No assets in this project yet. Use <strong>Add assets</strong> to import files, then <strong>Index project</strong> to analyze them.</p></div>'
                 : this.renderContent())
             : this.renderVideoEditor()
           }
@@ -747,6 +826,7 @@ View:
             <div id="previewInfo" class="preview-info"></div>
           </div>
         </div>
+        ${this.featuredFile ? this.renderAssetDetailModal() : ''}
       </div>
     `;
   }
@@ -763,11 +843,6 @@ View:
           <div class="home-header--cursor">
             <div class="home-logo--cursor">
               <span class="logo-icon--cursor">${navBrandImg}</span>
-              <span class="logo-text--cursor">SAM</span>
-            </div>
-            <div class="home-settings-link--cursor">
-              <span class="home-edition--cursor">SAM</span>
-              <a href="#" id="homeSettingsLink" class="home-settings-anchor--cursor">Settings</a>
             </div>
           </div>
           
@@ -778,7 +853,7 @@ View:
             </button>
             <button id="createWorkspaceBtn" class="home-action-card--cursor">
               <span class="action-icon--cursor">${navIcons.clone}</span>
-              <span class="action-title--cursor">New workspace</span>
+              <span class="action-title--cursor">New project</span>
             </button>
             <button id="importFolderBtn" class="home-action-card--cursor">
               <span class="action-icon--cursor">${navIcons.ssh}</span>
@@ -849,9 +924,10 @@ View:
     this.videoEditorRoot.render(
       React.createElement(VideoEditor, {
         videoAssets: [],
-        assetTags: {},
+        assetTags: this.editorAssetTags,
         workspaceFolder: this.currentFolder,
         workspaceName: this.currentWorkspace?.name ?? '',
+        workspaceId: this.currentWorkspace?.id ?? null,
       })
     );
   }
@@ -866,9 +942,13 @@ View:
 
   private renderContent(): string {
     const filteredFiles = this.getFilteredFiles();
-    
+
     if (filteredFiles.length === 0) {
-      return '<div class="empty-state"><p>No matching assets</p></div>';
+      return `
+        <div class="content-area">
+          <div class="empty-state"><p>No matching assets</p></div>
+        </div>
+      `;
     }
 
     // Reset page if search changed
@@ -876,17 +956,6 @@ View:
       this.currentPage = 0;
     }
 
-    if (this.viewMode === 'table') {
-      // Table view: clips with tags and explanation (semantically searchable)
-      const filteredSegments = this.getFilteredTableSegments();
-      const totalPages = Math.max(1, Math.ceil(filteredSegments.length / this.itemsPerPage));
-      const startIndex = this.currentPage * this.itemsPerPage;
-      const endIndex = Math.min(startIndex + this.itemsPerPage, filteredSegments.length);
-      const paginatedSegments = filteredSegments.slice(startIndex, endIndex);
-      return this.renderSegmentsTableView(paginatedSegments) + (filteredSegments.length > this.itemsPerPage ? this.renderPagination(totalPages, filteredSegments.length) : '');
-    }
-
-    // Grid view with pagination for performance
     const totalPages = Math.ceil(filteredFiles.length / this.itemsPerPage);
     const startIndex = this.currentPage * this.itemsPerPage;
     const endIndex = Math.min(startIndex + this.itemsPerPage, filteredFiles.length);
@@ -905,6 +974,110 @@ View:
     `;
   }
 
+  private renderAssetDetailModal(): string {
+    const file = this.featuredFile;
+    if (!file) return '';
+
+    const tab = this.assetDetailTab;
+    const tabs: Array<{ id: typeof this.assetDetailTab; label: string }> = [
+      { id: 'original', label: 'Original' },
+      { id: 'segments', label: 'Segments' },
+      { id: 'tags', label: 'Tags' },
+      { id: 'transcripts', label: 'Transcripts' },
+      { id: 'analysis', label: 'Analysis' },
+    ];
+
+    const fileUrl = window.electronAPI.getFileUrl(file.path);
+    const isImage = window.electronAPI.isImage(file.name);
+    const isVideo = window.electronAPI.isVideo(file.name);
+    const isAudio = window.electronAPI.isAudio(file.name);
+    const isDocument = window.electronAPI.isDocument(file.name);
+    const sizeStr =
+      file.size < 1024
+        ? `${file.size} B`
+        : file.size < 1024 * 1024
+          ? `${(file.size / 1024).toFixed(1)} KB`
+          : `${(file.size / (1024 * 1024)).toFixed(2)} MB`;
+    const baseForExt = file.name.split(/[/\\]/).pop() ?? file.name;
+    const ext = (baseForExt.includes('.') ? baseForExt.slice(baseForExt.lastIndexOf('.') + 1) : 'mp4').toLowerCase();
+    const previewHtml = isImage
+      ? `<img src="${fileUrl}" alt="${this.escapeHtml(file.name)}" />`
+      : isVideo
+        ? `<video controls playsinline preload="metadata" data-asset-detail-video="true"><source src="${fileUrl}" type="video/${this.escapeHtml(ext)}"></video>`
+        : isAudio
+          ? `<audio controls preload="metadata" class="preview-audio"><source src="${fileUrl}" /></audio>`
+          : isDocument
+            ? `<div class="asset-metadata-preview-empty">Open from workspace for full document preview.</div>`
+            : `<div class="asset-metadata-preview-empty">No inline preview for this file type.</div>`;
+
+    const tabsHtml = tabs
+      .map(
+        (t) =>
+          `<button type="button" class="asset-detail-tab ${tab === t.id ? 'active' : ''}" data-asset-detail-tab="${t.id}" role="tab" aria-selected="${tab === t.id}">${this.escapeHtml(t.label)}</button>`
+      )
+      .join('');
+
+    const panelHidden = (id: typeof tab) => (tab === id ? '' : ' hidden');
+
+    return `
+      <div id="assetDetailModal" class="modal asset-detail-modal active" role="dialog" aria-modal="true" aria-labelledby="assetDetailTitle">
+        <div class="modal-content asset-detail-modal-content">
+          <button type="button" class="close asset-detail-modal-close" data-action="close-asset-detail" aria-label="Close">&times;</button>
+          <div class="asset-detail-modal-head">
+            <h2 id="assetDetailTitle" class="asset-metadata-title">${this.escapeHtml(this.assetLabel(file))}</h2>
+            <div class="asset-metadata-filename">${this.escapeHtml(file.name)}</div>
+          </div>
+          <div class="asset-detail-tabs" role="tablist" aria-label="Asset details">
+            ${tabsHtml}
+          </div>
+          <div class="asset-detail-panels">
+            <div class="asset-detail-panel"${panelHidden('original')} data-asset-detail-panel="original">
+              <div class="asset-metadata-preview asset-detail-original-preview">${previewHtml}</div>
+              <div class="asset-metadata-overview asset-detail-file-facts">
+                <div class="asset-metadata-row">
+                  <span class="asset-metadata-label">Type</span>
+                  <span class="asset-metadata-value">${isVideo ? 'Video' : isImage ? 'Image' : isAudio ? 'Audio' : isDocument ? 'Document' : 'File'}</span>
+                </div>
+                <div class="asset-metadata-row">
+                  <span class="asset-metadata-label">Size</span>
+                  <span class="asset-metadata-value">${sizeStr}</span>
+                </div>
+                <div class="asset-metadata-row asset-metadata-row-duration asset-detail-duration-row" style="display:none">
+                  <span class="asset-metadata-label">Duration</span>
+                  <span class="asset-metadata-value asset-detail-duration-value">—</span>
+                </div>
+                <div class="asset-metadata-row">
+                  <span class="asset-metadata-label">Modified</span>
+                  <span class="asset-metadata-value">${new Date(file.modified).toLocaleString()}</span>
+                </div>
+              </div>
+            </div>
+            <div class="asset-detail-panel"${panelHidden('segments')} data-asset-detail-panel="segments">
+              <div id="assetDetailSegmentsBody" class="asset-detail-panel-body">
+                <div class="preview-meta-loading">Loading segments…</div>
+              </div>
+            </div>
+            <div class="asset-detail-panel"${panelHidden('tags')} data-asset-detail-panel="tags">
+              <div id="assetDetailTagsBody" class="asset-detail-panel-body">
+                <div class="preview-meta-loading">Loading tags…</div>
+              </div>
+            </div>
+            <div class="asset-detail-panel"${panelHidden('transcripts')} data-asset-detail-panel="transcripts">
+              <div id="assetDetailTranscriptsBody" class="asset-detail-panel-body">
+                <div class="preview-meta-loading">Loading transcripts…</div>
+              </div>
+            </div>
+            <div class="asset-detail-panel"${panelHidden('analysis')} data-asset-detail-panel="analysis">
+              <div id="assetDetailAnalysisBody" class="asset-detail-panel-body">
+                <div class="preview-meta-loading">Loading analysis…</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    `;
+  }
+
   private renderSegmentMatchList(): string {
     if (this.segmentMatchResults.length === 0) return '';
 
@@ -918,14 +1091,21 @@ View:
     if (allMatches.length === 0) return '';
 
     const itemsHtml = allMatches
-      .map(
-        (m) =>
-          `<button type="button" class="segment-match-list-item" data-action="seek-segment" data-path="${m.path}" data-frame-time="${m.frameTime}" title="${this.escapeHtml(m.caption)}">
-            <span class="segment-match-list-source">${this.escapeHtml(m.fileName)}</span>
-            <span class="segment-match-list-time">${this.formatTimestamp(m.frameTime)}</span>
-            <span class="segment-match-list-caption">${this.escapeHtml(m.caption.length > 50 ? m.caption.slice(0, 50) + '…' : m.caption)}</span>
-          </button>`
-      )
+      .map((m) => {
+        const selKey = this.segmentMatchSelectionKey(m.path, m.frameTime);
+        const selected = this.selectedSegmentMatchKey === selKey ? ' segment-match-list-item--selected' : '';
+        const timeLabel = this.formatTimestamp(m.frameTime);
+        return `<button type="button" class="segment-match-list-item${selected}" data-action="seek-segment" data-path="${this.escapeHtml(m.path)}" data-frame-time="${m.frameTime}" title="${this.escapeHtml(`${m.fileName} · ${timeLabel}`)}" aria-label="${this.escapeHtml(`Preview ${m.fileName} at ${timeLabel}`)}">
+            <span class="segment-match-list-main">
+              <span class="segment-match-list-row segment-match-list-row--top">
+                <span class="segment-match-list-source">${this.escapeHtml(m.fileName)}</span>
+                <span class="segment-match-list-time-badge" aria-hidden="true">${this.escapeHtml(timeLabel)}</span>
+              </span>
+              <span class="segment-match-list-caption">${this.escapeHtml(m.caption)}</span>
+            </span>
+            <span class="segment-match-list-chevron" aria-hidden="true">▶</span>
+          </button>`;
+      })
       .join('');
 
     return `
@@ -1019,14 +1199,58 @@ View:
       .replace(/"/g, '&quot;');
   }
 
+  /** Compare paths across DB vs filesystem (slashes, casing, symlinks). */
+  private normalizePathKey(p: string): string {
+    return p
+      .replace(/\\/g, '/')
+      .replace(/\/+/g, '/')
+      .replace(/\/$/, '')
+      .toLowerCase();
+  }
+
+  /**
+   * Map a keyframe search `path` from the DB to a loaded `MediaFile`.
+   * Falls back when absolute paths differ in formatting from `mediaFiles`.
+   */
+  private resolveMediaFileForSearchPath(searchPath: string): MediaFile | undefined {
+    if (!searchPath) return undefined;
+    const exact = this.mediaFiles.find((f) => f.path === searchPath);
+    if (exact) return exact;
+    const keySearch = this.normalizePathKey(searchPath);
+    const byNorm = this.mediaFiles.find((f) => this.normalizePathKey(f.path) === keySearch);
+    if (byNorm) return byNorm;
+    if (this.currentFolder) {
+      const relS = relativePathFromWorkspace(this.currentFolder, searchPath).replace(/\\/g, '/');
+      const relKey = this.normalizePathKey(relS);
+      for (const f of this.mediaFiles) {
+        const relF = relativePathFromWorkspace(this.currentFolder, f.path).replace(/\\/g, '/');
+        if (this.normalizePathKey(relF) === relKey) return f;
+      }
+    }
+    const base = searchPath.split(/[/\\]/).pop();
+    if (base) {
+      const matches = this.mediaFiles.filter((f) => {
+        const fp = f.path.split(/[/\\]/).pop() ?? f.name.split(/[/\\]/).pop();
+        return fp === base;
+      });
+      if (matches.length === 1) return matches[0];
+    }
+    return undefined;
+  }
+
+  private segmentMatchSelectionKey(path: string, frameTime: number): string {
+    return `${path}|${frameTime}`;
+  }
+
   private renderMediaGrid(files: MediaFile[]): string {
     return files
       .map((file, index) => {
-        const isImage = window.electronAPI.isImage(file.name);
-        const isVideo = window.electronAPI.isVideo(file.name);
-        const isAudio = window.electronAPI.isAudio(file.name);
-        const isDocument = window.electronAPI.isDocument(file.name);
-        const baseName = file.name.split(/[/\\]/).pop() ?? file.name;
+        const base = this.fileBasename(file);
+        const isImage = window.electronAPI.isImage(base);
+        const isVideo = window.electronAPI.isVideo(base);
+        const isAudio = window.electronAPI.isAudio(base);
+        const isDocument = window.electronAPI.isDocument(base);
+        const baseName = base;
         const dot = baseName.lastIndexOf('.');
         const extLabel = dot >= 0 ? baseName.slice(dot).toUpperCase() : '';
         const fileUrl = window.electronAPI.getFileUrl(file.path);
@@ -1046,11 +1270,15 @@ View:
               ${isProcessing ? '⟳' : isQueued ? '···' : '🔍'} ${btnLabel}
             </button>`
           : '';
+        const indexBadge = file.processingStatus
+          ? `<span class="media-index-badge" title="Library index">${this.escapeHtml(this.indexStatusLabel(file))}</span>`
+          : '';
+        const titleLabel = this.assetLabel(file);
         return `
           <div class="media-item" data-path="${file.path}" data-lazy-load="true">
             <div class="media-preview">
               ${isImage 
-                ? `<img src="${fileUrl}" alt="${file.name}" loading="lazy" />`
+                ? `<img src="${fileUrl}" alt="${this.escapeHtml(titleLabel)}" loading="lazy" />`
                 : isVideo
                 ? `<video data-src="${fileUrl}" muted preload="none" data-timestamp="${index * 10}" loading="lazy"></video>
                    <div class="play-overlay">▷</div>
@@ -1069,10 +1297,11 @@ View:
               }
             </div>
             <div class="media-info">
-              <div class="media-name" title="${file.name}">${this.getDisplayName(file.name)}</div>
+              <div class="media-name" title="${this.escapeHtml(file.path)}">${this.escapeHtml(titleLabel)}</div>
               ${tagsHtml}
               <div class="media-meta">
                 <span>${sizeMB} MB</span>
+                ${indexBadge}
               </div>
             </div>
           </div>
@@ -1081,74 +1310,12 @@ View:
       .join('');
   }
 
-  private renderSegmentsTableView(segments: Array<{
-    path: string;
-    segmentIndex: number;
-    startTime: number;
-    endTime: number;
-    description: string | null;
-    tags: string[];
-  }>): string {
-    if (segments.length === 0) {
-      return `
-        <div class="table-view-container">
-          <div class="empty-state" style="padding: 3rem;">
-            <p>No analyzed clips yet</p>
-            <p style="font-size: 0.85rem; color: var(--nav-text-muted); margin-top: 0.5rem;">Click Analyze on videos in grid view to generate clips with tags and descriptions</p>
-          </div>
-        </div>
-      `;
-    }
-    return `
-      <div class="table-view-container">
-        <table class="assets-table assets-table--segments">
-          <thead>
-            <tr>
-              <th class="col-clip">Clip</th>
-              <th class="col-tags">Tags</th>
-              <th class="col-explanation">Explanation</th>
-              <th class="col-actions">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${segments.map((seg) => {
-              const fileName = seg.path.split(/[/\\]/).pop() ?? seg.path;
-              const timeRange = `${this.formatTimestamp(seg.startTime)} – ${this.formatTimestamp(seg.endTime)}`;
-              const tagsStr = seg.tags.length > 0
-                ? seg.tags.slice(0, 6).join(', ') + (seg.tags.length > 6 ? ` +${seg.tags.length - 6}` : '')
-                : '—';
-              const explanation = seg.description ?? '—';
-              const isFeatured = this.featuredFile?.path === seg.path;
-              return `
-                <tr class="table-row table-row--segment ${isFeatured ? 'selected' : ''}" data-path="${seg.path}" data-seek="${seg.startTime}">
-                  <td class="col-clip">
-                    <div class="clip-cell">
-                      <div class="clip-source">${this.escapeHtml(fileName)}</div>
-                      <div class="clip-time">${timeRange}</div>
-                    </div>
-                  </td>
-                  <td class="col-tags">
-                    <div class="tags-cell">${this.escapeHtml(tagsStr)}</div>
-                  </td>
-                  <td class="col-explanation">
-                    <div class="explanation-cell" title="${this.escapeHtml(explanation)}">${this.escapeHtml(explanation.slice(0, 120))}${explanation.length > 120 ? '…' : ''}</div>
-                  </td>
-                  <td class="col-actions">
-                    <button class="table-action-btn" data-action="preview-segment" data-path="${seg.path}" data-seek="${seg.startTime}" title="Preview at ${timeRange}">👁</button>
-                  </td>
-                </tr>
-              `;
-            }).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
-  }
-
   private getFilteredFiles(): MediaFile[] {
-    let files = this.mediaFiles.filter((file) => 
-      !file.isDirectory && window.electronAPI.isMedia(file.name)
-    );
+    let files = this.mediaFiles.filter((file) => {
+      if (file.isDirectory) return false;
+      const base = file.path.split(/[/\\]/).pop() ?? file.name;
+      return window.electronAPI.isMedia(base);
+    });
 
     if (this.searchQuery && this.searchQuery.length >= 2) {
       const resultPaths = new Set(this.searchResults.map((r) => r.path));
@@ -1194,7 +1361,7 @@ View:
       const openFolder = () => this.handleSelectFolder();
 
       document.getElementById('openWorkspaceBtn')?.addEventListener('click', openFolder);
-      document.getElementById('createWorkspaceBtn')?.addEventListener('click', openFolder);
+      document.getElementById('createWorkspaceBtn')?.addEventListener('click', () => this.showNewProjectModal());
       document.getElementById('importFolderBtn')?.addEventListener('click', openFolder);
 
       document.getElementById('homeSettingsLink')?.addEventListener('click', (e) => {
@@ -1227,7 +1394,9 @@ View:
           this.activeTab = tab;
           if (tab === 'assets') {
             await this.refreshQueueStatus();
-            if (this.viewMode === 'table') this.fetchTableSegments();
+          }
+          if (tab === 'editor') {
+            await this.refreshEditorAssetTags();
           }
           this.render();
           this.attachEventListeners();
@@ -1247,6 +1416,8 @@ View:
       this.currentFolder = null;
       this.mediaFiles = [];
       this.featuredFile = null;
+      this.featuredSeekToSeconds = null;
+      this.assetDetailTab = 'original';
       this.render();
       this.attachEventListeners();
     });
@@ -1257,6 +1428,13 @@ View:
       if (this.currentWorkspace) {
         this.showWorkspaceContextDialog();
       }
+    });
+
+    document.getElementById('addAssetsToolbarBtn')?.addEventListener('click', () => {
+      void this.handleAddAssets();
+    });
+    document.getElementById('indexProjectToolbarBtn')?.addEventListener('click', () => {
+      void this.handleIndexProject();
     });
 
     // Select folder button (for adding assets to current workspace)
@@ -1351,28 +1529,6 @@ View:
       searchBar.addEventListener('keydown', this.searchKeyDownHandler);
     }
 
-
-    // View toggle buttons
-    const viewGridBtn = document.getElementById('viewGridBtn');
-    viewGridBtn?.addEventListener('click', () => {
-      this.viewMode = 'grid';
-      this.currentPage = 0;
-      this.render();
-      this.attachEventListeners();
-      this.setupVideoThumbnails();
-    });
-
-    const viewTableBtn = document.getElementById('viewTableBtn');
-    viewTableBtn?.addEventListener('click', () => {
-      this.viewMode = 'table';
-      this.currentPage = 0;
-      this.render();
-      this.attachEventListeners();
-      this.setupVideoThumbnails();
-      this.fetchTableSegments();
-    });
-
-    // Process all button
 
     // Pagination buttons
     const prevPageBtn = document.getElementById('prevPage');
@@ -1486,6 +1642,32 @@ View:
       });
     }
 
+    const assetDetailModalEl = document.getElementById('assetDetailModal');
+    assetDetailModalEl?.addEventListener('click', (e) => {
+      if (e.target === assetDetailModalEl) {
+        this.closeAssetDetailModal();
+      }
+    });
+    document.querySelector('[data-action="close-asset-detail"]')?.addEventListener('click', (e) => {
+      e.preventDefault();
+      this.closeAssetDetailModal();
+    });
+    document.querySelectorAll('[data-asset-detail-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-asset-detail-tab');
+        if (
+          id === 'original' ||
+          id === 'segments' ||
+          id === 'tags' ||
+          id === 'transcripts' ||
+          id === 'analysis'
+        ) {
+          this.assetDetailTab = id;
+          this.syncAssetDetailTabUi();
+        }
+      });
+    });
+
     // Media item clicks
     document.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('.expand-timeline-btn')) return;
@@ -1500,6 +1682,25 @@ View:
         return;
       }
 
+      const assetDetailSeekBtn = (e.target as HTMLElement).closest('[data-action="asset-detail-seek"]');
+      if (assetDetailSeekBtn) {
+        e.preventDefault();
+        e.stopPropagation();
+        const seekTo = parseFloat(assetDetailSeekBtn.getAttribute('data-seek') ?? '0');
+        this.assetDetailTab = 'original';
+        this.syncAssetDetailTabUi();
+        this.seekAssetDetailVideo(seekTo);
+        return;
+      }
+
+      const genTranscriptBtn = (e.target as HTMLElement).closest('[data-action="generate-transcript"]');
+      if (genTranscriptBtn && genTranscriptBtn instanceof HTMLButtonElement) {
+        e.preventDefault();
+        e.stopPropagation();
+        void this.handleGenerateTranscript(genTranscriptBtn);
+        return;
+      }
+
       // Handle action buttons (Analyze, Preview) first — before media-item so Analyze works
       const actionBtn = (e.target as HTMLElement).closest('.table-action-btn, .analyze-btn');
       if (actionBtn) {
@@ -1509,8 +1710,7 @@ View:
         if (filePath) {
           const file = this.mediaFiles.find((f) => f.path === filePath);
           if (file && action === 'preview') {
-            this.featuredFile = file;
-            this.showPreview(file);
+            this.openAssetMetadata(file);
           }
           if (file && action === 'analyze' && window.electronAPI.videoUnderstanding) {
             window.electronAPI.videoUnderstanding.enqueue(filePath, {
@@ -1539,10 +1739,18 @@ View:
         const filePath = seekSegmentBtn.getAttribute('data-path');
         const frameTime = parseFloat(seekSegmentBtn.getAttribute('data-frame-time') ?? '0');
         if (filePath) {
-          const file = this.mediaFiles.find((f) => f.path === filePath);
+          const file = this.resolveMediaFileForSearchPath(filePath);
           if (file) {
-            this.featuredFile = file;
-            this.showPreview(file, frameTime);
+            this.selectedSegmentMatchKey = this.segmentMatchSelectionKey(filePath, frameTime);
+            this.openAssetMetadata(file, frameTime);
+            document
+              .querySelectorAll('.segment-match-list-item.segment-match-list-item--selected')
+              .forEach((el) => el.classList.remove('segment-match-list-item--selected'));
+            seekSegmentBtn.classList.add('segment-match-list-item--selected');
+          } else {
+            this.showNotification(
+              'Could not open that clip — the file path does not match the current folder. Reselect the workspace or refresh.'
+            );
           }
         }
         return;
@@ -1555,10 +1763,13 @@ View:
         const filePath = previewSegmentBtn.getAttribute('data-path');
         const seekTo = parseFloat(previewSegmentBtn.getAttribute('data-seek') ?? '0');
         if (filePath) {
-          const file = this.mediaFiles.find((f) => f.path === filePath);
+          const file = this.resolveMediaFileForSearchPath(filePath);
           if (file) {
-            this.featuredFile = file;
-            this.showPreview(file, seekTo);
+            this.openAssetMetadata(file, seekTo);
+          } else {
+            this.showNotification(
+              'Could not open that clip — the file path does not match the current folder.'
+            );
           }
         }
         return;
@@ -1570,22 +1781,7 @@ View:
         if (filePath) {
           const file = this.mediaFiles.find((f) => f.path === filePath);
           if (file) {
-            this.featuredFile = file;
-            this.showPreview(file);
-          }
-        }
-      }
-
-      // Table row clicks (segment rows seek to timestamp)
-      const tableRow = (e.target as HTMLElement).closest('.table-row');
-      if (tableRow && !(e.target as HTMLElement).closest('.table-action-btn')) {
-        const filePath = tableRow.getAttribute('data-path');
-        const seekTo = tableRow.getAttribute('data-seek');
-        if (filePath) {
-          const file = this.mediaFiles.find((f) => f.path === filePath);
-          if (file) {
-            this.featuredFile = file;
-            this.showPreview(file, seekTo ? parseFloat(seekTo) : undefined);
+            this.openAssetMetadata(file);
           }
         }
       }
@@ -1615,20 +1811,389 @@ View:
     
     // Close modal on Escape key
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && modal?.classList.contains('active')) {
+      if (e.key !== 'Escape') return;
+      if (this.featuredFile) {
+        this.closeAssetDetailModal();
+        return;
+      }
+      if (modal?.classList.contains('active')) {
         closeModal();
       }
     };
     document.addEventListener('keydown', handleEscape);
 
+    if (this.featuredFile) {
+      this.hydrateAssetDetailModal();
+    }
+
     // Setup video thumbnails after render
     setTimeout(() => this.setupVideoThumbnails(), 100);
+  }
+
+  private openAssetMetadata(file: MediaFile, seekToSeconds?: number) {
+    this.featuredFile = file;
+    this.featuredSeekToSeconds = typeof seekToSeconds === 'number' ? seekToSeconds : null;
+    this.assetDetailTab = 'original';
+    this.render();
+    this.attachEventListeners();
+  }
+
+  private closeAssetDetailModal() {
+    this.transcriptProgressUnsub?.();
+    this.transcriptProgressUnsub = null;
+    const video = document.querySelector(
+      '#assetDetailModal video[data-asset-detail-video]'
+    ) as HTMLVideoElement | null;
+    video?.pause();
+    this.featuredFile = null;
+    this.featuredSeekToSeconds = null;
+    this.assetDetailTab = 'original';
+    this.render();
+    this.attachEventListeners();
+    if (this.activeTab === 'assets') this.setupVideoThumbnails();
+  }
+
+  private syncAssetDetailTabUi() {
+    const tab = this.assetDetailTab;
+    document.querySelectorAll('[data-asset-detail-tab]').forEach((btn) => {
+      const id = btn.getAttribute('data-asset-detail-tab');
+      const active = id === tab;
+      btn.classList.toggle('active', active);
+      btn.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-asset-detail-panel]').forEach((panel) => {
+      const id = panel.getAttribute('data-asset-detail-panel');
+      if (id === tab) panel.removeAttribute('hidden');
+      else panel.setAttribute('hidden', '');
+    });
+  }
+
+  private seekAssetDetailVideo(seconds: number) {
+    const video = document.querySelector(
+      '#assetDetailModal video[data-asset-detail-video]'
+    ) as HTMLVideoElement | null;
+    if (!video) return;
+    const t = Math.max(0, seconds);
+    const apply = () => {
+      try {
+        video.currentTime = t;
+      } catch {
+        /* ignore */
+      }
+    };
+    if (video.readyState >= 1) apply();
+    else video.addEventListener('loadedmetadata', apply, { once: true });
+  }
+
+  private async handleGenerateTranscript(btn: HTMLButtonElement) {
+    const filePath = btn.getAttribute('data-path');
+    if (!filePath) return;
+    const api = window.electronAPI.whisper;
+    if (!api?.transcribeAndSaveToAsset) {
+      this.showNotification('Transcription is not available in this build.');
+      return;
+    }
+
+    const assetIdStr = btn.getAttribute('data-asset-id')?.trim();
+    const assetIdParsed = assetIdStr ? parseInt(assetIdStr, 10) : NaN;
+    const assetId = Number.isFinite(assetIdParsed) ? assetIdParsed : undefined;
+
+    const statusEl = document.getElementById('assetDetailTranscriptStatus');
+    btn.disabled = true;
+    if (statusEl) statusEl.textContent = 'Starting…';
+
+    this.transcriptProgressUnsub?.();
+    this.transcriptProgressUnsub = null;
+    if (api.onAssetTranscribeProgress) {
+      this.transcriptProgressUnsub = api.onAssetTranscribeProgress((data) => {
+        if (!statusEl) return;
+        const msg = data.message;
+        switch (data.phase) {
+          case 'preparing':
+            statusEl.textContent = msg ?? 'Preparing audio…';
+            break;
+          case 'model':
+            statusEl.textContent = msg ?? 'Checking Whisper model…';
+            break;
+          case 'transcribing':
+            statusEl.textContent = msg ?? 'Transcribing (this may take a while)…';
+            break;
+          case 'saving':
+            statusEl.textContent = msg ?? 'Saving…';
+            break;
+          case 'done':
+            statusEl.textContent = '';
+            break;
+          case 'error':
+            statusEl.textContent = msg ? msg.slice(0, 160) : 'Error';
+            break;
+          default:
+            if (msg) statusEl.textContent = msg.slice(0, 160);
+        }
+      });
+    }
+
+    let dlUnsub: (() => void) | undefined;
+    if (api.onDownloadProgress) {
+      dlUnsub = api.onDownloadProgress((d) => {
+        if (!statusEl) return;
+        if (d.total != null && d.total > 0) {
+          const pct = Math.min(99, Math.round((d.downloaded / d.total) * 100));
+          statusEl.textContent = `Downloading Whisper model ${pct}%`;
+        } else {
+          statusEl.textContent = 'Downloading Whisper model…';
+        }
+      });
+    }
+
+    try {
+      const res = await api.transcribeAndSaveToAsset({
+        filePath,
+        ...(assetId != null ? { assetId } : {}),
+      });
+      if (res.ok) {
+        const note =
+          res.segmentCount > 0
+            ? `Transcript saved (${res.segmentCount} segment${res.segmentCount === 1 ? '' : 's'})`
+            : 'Transcription finished — no speech detected';
+        if (statusEl) statusEl.textContent = note;
+        this.showNotification(note);
+        this.hydrateAssetDetailModal();
+      } else {
+        if (statusEl) statusEl.textContent = res.error.slice(0, 160);
+        this.showNotification(res.error);
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (statusEl) statusEl.textContent = msg.slice(0, 160);
+      this.showNotification(msg);
+    } finally {
+      dlUnsub?.();
+      this.transcriptProgressUnsub?.();
+      this.transcriptProgressUnsub = null;
+      btn.disabled = false;
+    }
+  }
+
+  private hydrateAssetDetailModal() {
+    const file = this.featuredFile;
+    const modal = document.getElementById('assetDetailModal');
+    if (!file || !modal) return;
+
+    const isVideo = window.electronAPI.isVideo(file.name);
+    const isImage = window.electronAPI.isImage(file.name);
+    const isAudio = window.electronAPI.isAudio(file.name);
+
+    const previewRoot = modal.querySelector('.asset-detail-original-preview');
+    if (isVideo) {
+      const video = previewRoot?.querySelector('video[data-asset-detail-video]') as HTMLVideoElement | undefined;
+      if (video && this.featuredSeekToSeconds != null && this.featuredSeekToSeconds > 0) {
+        const seek = () => {
+          video.currentTime = this.featuredSeekToSeconds as number;
+          video.removeEventListener('loadedmetadata', seek);
+        };
+        video.addEventListener('loadedmetadata', seek);
+        if (video.readyState >= 1) seek();
+      }
+    }
+
+    if (isVideo || isAudio) {
+      void window.electronAPI
+        .getVideoDuration(file.path)
+        .then((dur) => {
+          const row = modal.querySelector('.asset-detail-duration-row') as HTMLElement | null;
+          const val = modal.querySelector('.asset-detail-duration-value');
+          if (dur != null && dur > 0 && row && val) {
+            val.textContent = this.formatTimestamp(dur);
+            row.style.display = '';
+          }
+        })
+        .catch(() => {
+          /* ignore */
+        });
+    }
+
+    const segmentsBody = document.getElementById('assetDetailSegmentsBody');
+    const tagsBody = document.getElementById('assetDetailTagsBody');
+    const transcriptsBody = document.getElementById('assetDetailTranscriptsBody');
+    const analysisBody = document.getElementById('assetDetailAnalysisBody');
+    if (!segmentsBody || !tagsBody || !transcriptsBody || !analysisBody) return;
+
+    const fillNonVideo = () => {
+      segmentsBody.innerHTML = `
+        <section class="asset-metadata-section asset-metadata-section-muted">
+          <p>Segments are generated for analyzed video files. This asset has no scene segments.</p>
+        </section>
+      `;
+      tagsBody.innerHTML = `
+        <section class="asset-metadata-section asset-metadata-section-muted">
+          <p>Tag indexing applies to video and image assets.</p>
+        </section>
+      `;
+      transcriptsBody.innerHTML = `
+        <section class="asset-metadata-section asset-metadata-section-muted">
+          <p>No AI transcript for this file type.</p>
+        </section>
+      `;
+      analysisBody.innerHTML = `
+        <section class="asset-metadata-section asset-metadata-section-muted">
+          <p>Scene analysis is available for video and image assets. This file remains searchable in the workspace.</p>
+        </section>
+      `;
+    };
+
+    if (!(isVideo || isImage || isAudio)) {
+      fillNonVideo();
+      return;
+    }
+
+    void window.electronAPI
+      .getAssetPreviewDetails(file.path)
+      .then((meta) => {
+        const u = meta.understanding;
+
+        // Tags tab
+        if (meta.inDatabase && meta.tags.length) {
+          tagsBody.innerHTML = `<div class="preview-tags">${meta.tags.map((t) => `<span class="media-tag">${this.escapeHtml(t)}</span>`).join('')}</div>`;
+        } else if (!meta.inDatabase) {
+          tagsBody.innerHTML = `<section class="asset-metadata-section asset-metadata-section-muted"><p>Not in the asset database yet. Run <strong>Analyze</strong> to index tags.</p></section>`;
+        } else {
+          tagsBody.innerHTML = `<section class="asset-metadata-section asset-metadata-section-muted"><p>No tags stored for this asset yet.</p></section>`;
+        }
+
+        // Transcripts tab — local Whisper STT + existing DB / analyze transcripts
+        const sttSupported = isVideo || isAudio;
+        const canRunWhisper = meta.inDatabase && sttSupported && Boolean(window.electronAPI.whisper?.transcribeAndSaveToAsset);
+        const assetIdAttr =
+          file.assetId != null && Number.isFinite(file.assetId) ? String(file.assetId) : '';
+        const sttActions = canRunWhisper
+          ? `<div class="asset-detail-stt-actions">
+            <button type="button" class="btn btn-primary" data-action="generate-transcript" data-path="${this.escapeHtml(file.path)}" data-asset-id="${this.escapeHtml(assetIdAttr)}" title="Run local Whisper on the full file">Generate transcript (local Whisper)</button>
+            <span id="assetDetailTranscriptStatus" class="asset-detail-stt-status" aria-live="polite"></span>
+          </div>
+          <p class="asset-detail-stt-hint">Saves timed segments to the project library. First run may download the Whisper model (~140&nbsp;MB for the default).</p>`
+          : meta.inDatabase || !sttSupported
+            ? ''
+            : `<section class="asset-metadata-section asset-metadata-section-muted"><p>Add this file to the project library to generate and save a transcript.</p></section>`;
+
+        const transcriptPre = meta.transcriptPreview
+          ? `<pre class="preview-text-block">${this.escapeHtml(meta.transcriptPreview)}</pre>`
+          : `<section class="asset-metadata-section asset-metadata-section-muted"><p>No transcript in the library yet. ${sttSupported ? 'Use the button above for local speech-to-text, or run <strong>Analyze</strong> for AI metadata.' : ''}</p></section>`;
+        transcriptsBody.innerHTML = `${sttActions}${transcriptPre}`;
+
+        // Analysis tab — status + captions / overview (not duplicate of Transcripts)
+        const analysisParts: string[] = [];
+        analysisParts.push(`
+          <section class="asset-metadata-section">
+            <h3 class="asset-metadata-section-title">Understanding</h3>
+            <div class="asset-metadata-row">
+              <span class="asset-metadata-label">Index status</span>
+              <span class="asset-metadata-value">${this.escapeHtml(u.processingStatus)}</span>
+            </div>
+            <div class="asset-metadata-row">
+              <span class="asset-metadata-label">Segments</span>
+              <span class="asset-metadata-value">${u.segmentCount}${u.hasUnderstanding ? '' : ' — run <strong>Analyze</strong> to generate scene metadata'}</span>
+            </div>
+          </section>
+        `);
+        if (!meta.inDatabase) {
+          analysisParts.push(`
+            <section class="asset-metadata-section asset-metadata-section-muted">
+              <p>Not in the asset database yet. Run <strong>Analyze</strong> to index descriptions and transcripts.</p>
+            </section>
+          `);
+        } else if (meta.captions.length) {
+          analysisParts.push(`
+            <section class="asset-metadata-section">
+              <h3 class="asset-metadata-section-title">Scene descriptions</h3>
+              <pre class="preview-text-block">${this.escapeHtml(meta.captions.join('\n\n'))}</pre>
+            </section>
+          `);
+        } else {
+          analysisParts.push(`
+            <section class="asset-metadata-section asset-metadata-section-muted">
+              <p>No scene descriptions stored yet.</p>
+            </section>
+          `);
+        }
+        analysisBody.innerHTML = analysisParts.join('');
+      })
+      .catch(() => {
+        tagsBody.innerHTML = '<div class="preview-meta-loading preview-meta-error">Could not load tags.</div>';
+        transcriptsBody.innerHTML = '<div class="preview-meta-loading preview-meta-error">Could not load transcripts.</div>';
+        analysisBody.innerHTML = '<div class="preview-meta-loading preview-meta-error">Could not load analysis.</div>';
+      });
+
+    // Segments tab (video only — images get empty segments from API)
+    if (isVideo) {
+      void window.electronAPI
+        .getSegmentsForPaths([file.path])
+        .then((rows) => {
+          const segs = rows.filter((r) => r.path === file.path);
+          if (segs.length === 0) {
+            segmentsBody.innerHTML = `
+              <section class="asset-metadata-section asset-metadata-section-muted">
+                <p>No segments yet. Use <strong>Analyze</strong> on this video to generate clips with descriptions and tags.</p>
+              </section>
+            `;
+            return;
+          }
+          const rowsHtml = segs
+            .map((seg) => {
+              const timeRange = this.formatTimeRange(seg.startTime, seg.endTime);
+              const explanation = seg.description ?? '—';
+              const tagsStr =
+                seg.tags.length > 0
+                  ? seg.tags.map((t) => this.escapeHtml(t)).join(', ')
+                  : '—';
+              return `
+                <tr class="asset-detail-seg-row">
+                  <td class="asset-detail-seg-time">
+                    <div class="clip-time">${this.escapeHtml(timeRange)}</div>
+                    <button type="button" class="table-action-btn" data-action="asset-detail-seek" data-seek="${seg.startTime}" title="Jump to this time in Original">▶ Original</button>
+                  </td>
+                  <td class="asset-detail-seg-tags">${tagsStr}</td>
+                  <td class="asset-detail-seg-desc" title="${this.escapeHtml(explanation)}">${this.escapeHtml(explanation.slice(0, 200))}${explanation.length > 200 ? '…' : ''}</td>
+                </tr>
+              `;
+            })
+            .join('');
+          segmentsBody.innerHTML = `
+            <div class="table-view-container asset-detail-segments-wrap">
+              <table class="assets-table assets-table--segments">
+                <thead>
+                  <tr>
+                    <th class="col-clip">Time</th>
+                    <th class="col-tags">Tags</th>
+                    <th class="col-explanation">Description</th>
+                  </tr>
+                </thead>
+                <tbody>${rowsHtml}</tbody>
+              </table>
+            </div>
+          `;
+        })
+        .catch(() => {
+          segmentsBody.innerHTML = '<div class="preview-meta-loading preview-meta-error">Could not load segments.</div>';
+        });
+    } else {
+      segmentsBody.innerHTML = `
+        <section class="asset-metadata-section asset-metadata-section-muted">
+          <p>${
+            isAudio
+              ? 'Scene segments are generated when you analyze <strong>video</strong> files. Use the Transcripts tab for speech-to-text on this audio file.'
+              : 'Segments are created for video analysis. Still images do not have a segment timeline.'
+          }</p>
+        </section>
+      `;
+    }
   }
 
   private async performSearch() {
     if (!this.searchQuery || this.searchQuery.length < 2) {
       this.searchResults = [];
       this.segmentMatchResults = [];
+      this.selectedSegmentMatchKey = null;
       this.debouncedRender();
       return;
     }
@@ -1636,6 +2201,7 @@ View:
     this.searchResults = this.mediaFiles.filter(
       (f) => !f.isDirectory && (f.name.toLowerCase().includes(q) || f.path.toLowerCase().includes(q))
     );
+    this.selectedSegmentMatchKey = null;
     try {
       this.segmentMatchResults = (await window.electronAPI.keyframeSearch?.(this.searchQuery)) ?? [];
     } catch {
@@ -1659,9 +2225,6 @@ View:
       requestAnimationFrame(() => {
         this.render();
         this.attachEventListeners();
-        if (this.activeTab === 'assets' && this.viewMode === 'table') {
-          this.fetchTableSegments();
-        }
         
         // Restore focus to search input if it had focus before
         if (hadSearchFocus) {
@@ -1765,67 +2328,6 @@ View:
         }, { once: true });
       }
     });
-
-    // Handle table view videos with lazy loading (data-src) using a single observer
-    const tableVideos = document.querySelectorAll('.table-thumbnail video[data-src]');
-    if (tableVideos.length > 0) {
-      // Create a single observer for all table rows
-      const tableObserver = new IntersectionObserver((entries) => {
-        entries.forEach(entry => {
-          if (entry.isIntersecting) {
-            const row = entry.target as HTMLElement;
-            const vid = row.querySelector('video[data-src]') as HTMLVideoElement;
-            
-            if (vid && vid.dataset.src) {
-              // Load video source when row is visible
-              vid.src = vid.dataset.src;
-              vid.preload = 'metadata';
-              vid.removeAttribute('data-src');
-              
-              const timestamp = parseInt(vid.getAttribute('data-timestamp') || '0');
-              vid.addEventListener('loadedmetadata', () => {
-                if (vid.duration > timestamp) {
-                  vid.currentTime = Math.min(timestamp, vid.duration * 0.1);
-                }
-              }, { once: true });
-              
-              // Try to seek immediately if metadata is already loaded
-              if (vid.readyState >= 1 && vid.duration > timestamp) {
-                vid.currentTime = Math.min(timestamp, vid.duration * 0.1);
-              }
-              
-              tableObserver.unobserve(row);
-            }
-          }
-        });
-      }, {
-        rootMargin: '100px'
-      });
-      
-      // Observe all table rows containing lazy videos
-      tableVideos.forEach(video => {
-        const tableRow = (video as HTMLElement).closest('.table-row');
-        if (tableRow) {
-          tableObserver.observe(tableRow);
-        }
-      });
-    }
-
-    // Set video thumbnails for table view videos already loaded (no data-src)
-    document.querySelectorAll('.table-thumbnail video:not([data-src])').forEach((video) => {
-      const videoElement = video as HTMLVideoElement;
-      const timestamp = parseInt(videoElement.getAttribute('data-timestamp') || '0');
-      
-      if (videoElement.readyState >= 1 && videoElement.duration > timestamp) {
-        videoElement.currentTime = Math.min(timestamp, videoElement.duration * 0.1);
-      } else {
-        videoElement.addEventListener('loadedmetadata', () => {
-          if (videoElement.duration > timestamp) {
-            videoElement.currentTime = Math.min(timestamp, videoElement.duration * 0.1);
-          }
-        }, { once: true });
-      }
-    });
   }
 
   private async loadWorkspaces() {
@@ -1843,6 +2345,8 @@ View:
       this.currentWorkspace = workspace;
       this.activeTab = 'assets'; // Default to assets tab
       this.featuredFile = null;
+      this.featuredSeekToSeconds = null;
+      this.assetDetailTab = 'original';
       
       await this.loadMediaFiles(workspace.folder_path);
       this.render();
@@ -1865,6 +2369,8 @@ View:
         this.currentWorkspace = workspace;
         this.activeTab = 'assets'; // Default to assets tab
         this.featuredFile = null;
+        this.featuredSeekToSeconds = null;
+        this.assetDetailTab = 'original';
         
         await this.loadMediaFiles(folderPath);
         await this.loadWorkspaces(); // Refresh workspace list
@@ -1880,31 +2386,197 @@ View:
 
   private async loadMediaFiles(folderPath: string) {
     try {
-      const read =
-        typeof window.electronAPI.readDirectoryRecursive === 'function'
-          ? window.electronAPI.readDirectoryRecursive.bind(window.electronAPI)
-          : window.electronAPI.readDirectory.bind(window.electronAPI);
-      const files = await read(folderPath);
-      const flat = Array.isArray(files) ? files : [];
-      const recursive = typeof window.electronAPI.readDirectoryRecursive === 'function';
-      this.mediaFiles = flat
-        .filter(
-          (file) =>
-            !file.isDirectory &&
-            !file.name.startsWith('.') &&
-            window.electronAPI.isMedia(file.name)
-        )
-        .map((f) => ({
-          ...f,
-          name: recursive ? relativePathFromWorkspace(folderPath, f.path) : f.name,
-        }));
+      const ws = this.currentWorkspace;
+      const api = window.electronAPI;
+      if (ws?.id != null && api.project?.getAssets) {
+        const rows = await api.project.getAssets(ws.id);
+        const list: MediaFile[] = [];
+        for (const a of rows) {
+          const st = await api.getFileStats(a.path);
+          list.push({
+            path: a.path,
+            name: relativePathFromWorkspace(folderPath, a.path),
+            isDirectory: false,
+            size: st?.size ?? a.file_size ?? 0,
+            modified: st?.modified ?? new Date(a.created_at),
+            assetId: a.id,
+            displayName: a.display_name ?? undefined,
+            processingStatus: a.processing_status,
+            dbType: a.type,
+          });
+        }
+        this.mediaFiles = list;
+      } else {
+        const read =
+          typeof window.electronAPI.readDirectoryRecursive === 'function'
+            ? window.electronAPI.readDirectoryRecursive.bind(window.electronAPI)
+            : window.electronAPI.readDirectory.bind(window.electronAPI);
+        const files = await read(folderPath);
+        const flat = Array.isArray(files) ? files : [];
+        const recursive = typeof window.electronAPI.readDirectoryRecursive === 'function';
+        this.mediaFiles = flat
+          .filter(
+            (file) =>
+              !file.isDirectory &&
+              !file.name.startsWith('.') &&
+              window.electronAPI.isMedia(file.name)
+          )
+          .map((f) => ({
+            ...f,
+            name: recursive ? relativePathFromWorkspace(folderPath, f.path) : f.name,
+          }));
+      }
       await this.fetchAssetsData();
+      await this.refreshEditorAssetTags();
       await this.refreshQueueStatus();
-      if (this.viewMode === 'table') this.fetchTableSegments();
     } catch (error) {
       console.error('Error loading media files:', error);
       this.mediaFiles = [];
     }
+  }
+
+  private async refreshEditorAssetTags() {
+    const paths = this.mediaFiles.map((f) => f.path);
+    if (paths.length === 0) {
+      this.editorAssetTags = {};
+      return;
+    }
+    try {
+      const list = await window.electronAPI.getAssetsWithTags(paths);
+      const map: Record<string, { tags?: string[] }> = {};
+      for (const a of list) {
+        map[a.path] = { tags: a.tags };
+      }
+      this.editorAssetTags = map;
+    } catch {
+      this.editorAssetTags = {};
+    }
+  }
+
+  private fileBasename(file: MediaFile): string {
+    return file.path.split(/[/\\]/).pop() ?? file.name;
+  }
+
+  private assetLabel(file: MediaFile): string {
+    if (file.displayName?.trim()) return file.displayName.trim();
+    return this.getDisplayName(file.name);
+  }
+
+  private indexStatusLabel(file: MediaFile): string {
+    const st = this.understandingStatuses[file.path];
+    const q = this.queuePositions[file.path];
+    if (file.processingStatus === 'processing' || st?.processingStatus === 'processing') return 'Indexing…';
+    if (q != null || st?.processingStatus === 'queued') return 'Queued';
+    if (file.processingStatus === 'failed' || st?.processingStatus === 'failed') return 'Failed';
+    if (file.processingStatus === 'completed') return 'Indexed';
+    if (file.processingStatus === 'pending') return 'Not indexed';
+    return st?.hasUnderstanding ? 'Indexed' : '—';
+  }
+
+  private async handleAddAssets() {
+    if (!this.currentWorkspace || !this.currentFolder) return;
+    const paths = await window.electronAPI.workspace.pickMediaFiles();
+    if (!paths?.length) return;
+    const res = await window.electronAPI.project?.addAssets(
+      this.currentWorkspace.id,
+      this.currentFolder,
+      paths
+    );
+    if (!res?.success) {
+      this.showNotification(res?.error ?? 'Could not add assets');
+      return;
+    }
+    if (res.errors?.length) {
+      console.warn('[SAM] addAssets warnings:', res.errors);
+    }
+    await this.loadMediaFiles(this.currentFolder);
+    this.render();
+    this.attachEventListeners();
+    this.setupVideoThumbnails();
+    this.showNotification(`Added ${res.imported.length} asset(s)`);
+  }
+
+  private async handleIndexProject() {
+    if (!this.currentWorkspace || !this.currentFolder) return;
+    const res = await window.electronAPI.project?.indexAll(this.currentWorkspace.id, this.currentFolder);
+    if (!res?.success) {
+      this.showNotification(res?.error ?? 'Index failed');
+      return;
+    }
+    this.showNotification(
+      res.enqueued === 0 ? 'Nothing to index (all assets already processed or queued)' : `Queued ${res.enqueued} item(s) for indexing`
+    );
+    await this.refreshQueueStatus();
+    this.render();
+    this.attachEventListeners();
+  }
+
+  private showNewProjectModal() {
+    const modal = document.createElement('div');
+    modal.className = 'preferences-modal active';
+    modal.innerHTML = `
+      <div class="preferences-content" style="max-width: 480px;">
+        <div class="preferences-header">
+          <h2>New project</h2>
+          <button class="preferences-close" type="button">&times;</button>
+        </div>
+        <div class="preferences-body">
+          <label class="preference-item" for="newProjectName">
+            <strong>Project name</strong>
+            <input id="newProjectName" class="preference-input" type="text" placeholder="My video project" />
+          </label>
+          <p class="preference-description" style="margin-top: 8px;">Creates a new folder and empty project. You&apos;ll pick where to save it next.</p>
+        </div>
+        <div class="preferences-footer">
+          <button class="btn btn-secondary preferences-cancel" type="button">Cancel</button>
+          <button class="btn btn-primary preferences-save" type="button">Create</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const close = () => modal.remove();
+    modal.querySelector('.preferences-close')?.addEventListener('click', close);
+    modal.querySelector('.preferences-cancel')?.addEventListener('click', close);
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) close();
+    });
+
+    const saveBtn = modal.querySelector('.preferences-save');
+    saveBtn?.addEventListener('click', async () => {
+      const input = modal.querySelector('#newProjectName') as HTMLInputElement;
+      const name = input?.value?.trim();
+      if (!name) {
+        this.showNotification('Enter a project name');
+        return;
+      }
+      try {
+        const res = await window.electronAPI.project?.create(name, null);
+        if (!res || !('success' in res) || !res.success) {
+          this.showNotification((res as { error?: string })?.error ?? 'Could not create project');
+          return;
+        }
+        close();
+        this.currentFolder = res.folderPath;
+        this.currentWorkspace = res.workspace;
+        this.activeTab = 'assets';
+        this.featuredFile = null;
+        this.featuredSeekToSeconds = null;
+        this.assetDetailTab = 'original';
+        await this.loadWorkspaces();
+        await this.loadMediaFiles(res.folderPath);
+        this.render();
+        this.attachEventListeners();
+        this.setupVideoThumbnails();
+        this.showNotification('Project created — add assets, then index the project.');
+      } catch (e) {
+        this.showNotification(String(e));
+      }
+    });
+
+    setTimeout(() => {
+      (modal.querySelector('#newProjectName') as HTMLInputElement | null)?.focus();
+    }, 100);
   }
 
   /**

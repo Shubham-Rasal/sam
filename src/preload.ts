@@ -26,7 +26,7 @@ const isVideo = (fileName: string): boolean => {
 
 const isAudio = (fileName: string): boolean => {
   const ext = getFileExtension(fileName);
-  return ['.mp3', '.wav', '.aac', '.m4a', '.flac', '.opus', '.wma', '.aiff', '.aif'].includes(ext);
+  return ['.mp3', '.wav', '.aac', '.m4a', '.m4b', '.flac', '.opus', '.wma', '.aiff', '.aif'].includes(ext);
 };
 
 /** Markdown, notes, and common text/config assets (not necessarily timeline-eligible). */
@@ -86,6 +86,15 @@ try {
     // Get video duration via ffprobe (main process)
     getVideoDuration: (filePath: string) =>
       ipcRenderer.invoke('video:getDuration', filePath),
+
+    /** Downsampled waveform peaks (main process FFmpeg + disk cache). */
+    getWaveformPeaks: (payload: {
+      filePath: string;
+      trimStartSec: number;
+      trimEndSecExclusive: number;
+      timelineDurationSec: number;
+      barCount: number;
+    }) => ipcRenderer.invoke('audio:getWaveformPeaks', payload) as Promise<number[]>,
 
     // Extract embedded subtitles from video to SRT entries
     extractSubtitles: (videoPath: string) =>
@@ -194,7 +203,12 @@ try {
         ipcRenderer.invoke('workspace:importMediaFiles', { workspaceFolder, sourcePaths }) as Promise<{
           success: boolean;
           error?: string;
-          imported: Array<{ path: string; name: string; size: number; type: 'image' | 'video' }>;
+          imported: Array<{
+            path: string;
+            name: string;
+            size: number;
+            type: 'image' | 'video' | 'audio' | 'document';
+          }>;
         }>,
 
       /** Newest `*storyboard*.md` or `plans/*.md` in the workspace — single canonical story file for the session */
@@ -205,6 +219,40 @@ try {
           mtimeMs: number;
         } | null>,
     },
+
+    /** Project creation, DB-backed assets, bulk index */
+    project: {
+      create: (name: string, parentDir?: string | null) =>
+        ipcRenderer.invoke('project:create', { name, parentDir }) as Promise<
+          | { success: true; folderPath: string; workspace: import('./database/schema').Workspace }
+          | { success: false; error: string }
+        >,
+      addAssets: (workspaceId: number, workspaceFolder: string, sourcePaths: string[]) =>
+        ipcRenderer.invoke('project:addAssets', { workspaceId, workspaceFolder, sourcePaths }) as Promise<{
+          success: boolean;
+          error?: string;
+          imported: Array<{
+            path: string;
+            name: string;
+            size: number;
+            type: 'image' | 'video' | 'audio' | 'document';
+          }>;
+          errors: string[];
+        }>,
+      indexAll: (workspaceId: number, workspaceFolder: string) =>
+        ipcRenderer.invoke('project:indexAll', { workspaceId, workspaceFolder }) as Promise<{
+          success: boolean;
+          error?: string;
+          enqueued: number;
+        }>,
+      getAssets: (workspaceId: number) =>
+        ipcRenderer.invoke('project:getAssets', workspaceId) as Promise<
+          import('./database/schema').Asset[]
+        >,
+    },
+
+    updateAssetDisplayName: (payload: { assetId: number; displayName: string | null }) =>
+      ipcRenderer.invoke('assets:updateDisplayName', payload) as Promise<{ success: boolean; error?: string }>,
 
     // ============ OpenCode Agent API (SDK-based) ============
 
@@ -230,7 +278,15 @@ try {
       loadSession: (payload: { sessionId: string; workspaceFolder: string | null }) =>
         ipcRenderer.invoke('agent:load_session', payload) as Promise<{
           sessionId: string;
-          messages: Array<{ role: 'user' | 'assistant' | 'tool'; text: string; toolName?: string }>;
+          messages: Array<{
+            role: 'user' | 'assistant' | 'tool';
+            text: string;
+            toolName?: string;
+            toolStatus?: 'completed' | 'error';
+            toolInput?: Record<string, unknown>;
+            toolOutput?: string;
+            toolError?: string;
+          }>;
         }>,
       cancel: () => ipcRenderer.invoke('agent:cancel'),
       newSession: (sessionId: string) => ipcRenderer.invoke('agent:new_session', sessionId),
@@ -270,9 +326,27 @@ try {
         ipcRenderer.on('agent:stream:error', handler);
         return () => ipcRenderer.removeListener('agent:stream:error', handler);
       },
-      onTool: (callback: (data: { tool: string; status: string; title: string; input: Record<string, unknown> }) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: { tool: string; status: string; title: string; input: Record<string, unknown> }) =>
-          callback(data);
+      onTool: (
+        callback: (data: {
+          tool: string;
+          status: string;
+          title: string;
+          input: Record<string, unknown>;
+          output?: string;
+          error?: string;
+        }) => void
+      ) => {
+        const handler = (
+          _event: Electron.IpcRendererEvent,
+          data: {
+            tool: string;
+            status: string;
+            title: string;
+            input: Record<string, unknown>;
+            output?: string;
+            error?: string;
+          }
+        ) => callback(data);
         ipcRenderer.on('agent:tool', handler);
         return () => ipcRenderer.removeListener('agent:tool', handler);
       },
@@ -300,14 +374,24 @@ try {
         ipcRenderer.on('agent:permission_pending', handler);
         return () => ipcRenderer.removeListener('agent:permission_pending', handler);
       },
-      onApplyEdit: (callback: (data: { type: string; params: unknown }) => void) => {
+      onApplyEdit: (
+        callback: (data: { requestId?: string; type: string; params: unknown }) => void
+      ) => {
         const handler = (
           _event: Electron.IpcRendererEvent,
-          data: { type: string; params: unknown }
+          data: { requestId?: string; type: string; params: unknown }
         ) => callback(data);
         ipcRenderer.on('agent:apply_edit', handler);
         return () => ipcRenderer.removeListener('agent:apply_edit', handler);
       },
+      reportApplyEditResult: (payload: {
+        requestId: string;
+        ok: boolean;
+        error?: string;
+        clipCount?: number;
+        approxDurationSec?: number;
+        specHash?: string;
+      }) => ipcRenderer.invoke('agent:apply_edit_result', payload),
       onPlanUpdate: (callback: (data: unknown) => void) => {
         const handler = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data);
         ipcRenderer.on('agent:plan_update', handler);
@@ -418,6 +502,94 @@ try {
 
       saveStoryPlanMarkdown: (opts?: { filename?: string }) =>
         ipcRenderer.invoke('editor:saveStoryPlanMarkdown', opts ?? {}),
+    },
+
+    studio: {
+      generateStory: (story: string) =>
+        ipcRenderer.invoke('studio:generateStory', story) as Promise<{
+          characterNotes: string;
+          segments: Array<{ title: string; description: string; imagePrompt: string }>;
+        }>,
+      generateImage: (prompt: string, styleRef?: string) =>
+        ipcRenderer.invoke('studio:generateImage', prompt, styleRef) as Promise<{
+          base64: string;
+          mimeType: string;
+        }>,
+      writeStudioImage: (payload: {
+        workspaceFolder: string;
+        base64: string;
+        mimeType: string;
+        fileName: string;
+      }) =>
+        ipcRenderer.invoke('studio:writeStudioImage', payload) as Promise<{ path: string }>,
+      assembleVideo: (
+        imagePaths: string[],
+        outputPath: string,
+        opts?: { secondsPerImage?: number }
+      ) =>
+        ipcRenderer.invoke('studio:assembleVideo', imagePaths, outputPath, opts) as Promise<{
+          success: boolean;
+          path: string;
+        }>,
+    },
+
+    // ============ Local Whisper model management ============
+
+    whisper: {
+      /** Returns whether the default (or specified) GGML model is present on disk. */
+      getModelStatus: (modelName?: string) =>
+        ipcRenderer.invoke('whisper:getModelStatus', modelName) as Promise<{
+          modelName: string;
+          modelPath: string;
+          present: boolean;
+          sizeBytes: number | null;
+        }>,
+
+      /**
+       * Download the GGML model file from HuggingFace.
+       * Progress events arrive as `whisper:downloadProgress` on the `on()` channel.
+       */
+      downloadModel: (modelName?: string) =>
+        ipcRenderer.invoke('whisper:downloadModel', modelName) as Promise<string>,
+
+      /**
+       * Transcribe a portion of a video/audio file using local Whisper.
+       * Returns an array of segments: { text, start, end } in seconds.
+       */
+      transcribeVideo: (payload: {
+        videoPath: string;
+        clipStart?: number;
+        clipEnd?: number;
+        modelName?: string;
+      }) =>
+        ipcRenderer.invoke('whisper:transcribeVideo', payload) as Promise<
+          Array<{ text: string; start: number; end: number }>
+        >,
+
+      /** Full-file local Whisper STT, saved to project DB (video / audio assets). */
+      transcribeAndSaveToAsset: (payload: { filePath: string; assetId?: number; modelName?: string }) =>
+        ipcRenderer.invoke('whisper:transcribeAndSaveToAsset', payload) as Promise<
+          { ok: true; segmentCount: number } | { ok: false; error: string }
+        >,
+
+      onAssetTranscribeProgress: (callback: (data: { phase: string; message?: string }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data: { phase: string; message?: string }) =>
+          callback(data);
+        ipcRenderer.on('whisper:assetTranscribeProgress', handler);
+        return () => ipcRenderer.removeListener('whisper:assetTranscribeProgress', handler);
+      },
+
+      /** Listen for download progress events. */
+      onDownloadProgress: (
+        callback: (data: { modelName: string; downloaded: number; total: number | null }) => void
+      ) => {
+        const handler = (
+          _event: Electron.IpcRendererEvent,
+          data: { modelName: string; downloaded: number; total: number | null }
+        ) => callback(data);
+        ipcRenderer.on('whisper:downloadProgress', handler);
+        return () => ipcRenderer.removeListener('whisper:downloadProgress', handler);
+      },
     },
 
     // Menu event listeners

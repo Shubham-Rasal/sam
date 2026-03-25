@@ -10,6 +10,7 @@ import { Readable } from 'node:stream';
 import started from 'electron-squirrel-startup';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStaticPath from 'ffmpeg-static';
+import { getWaveformPeaksCached } from './services/waveform-peaks';
 
 /**
  * Icons for window / taskbar / dock. Packaged builds use `extraResource` assets;
@@ -105,6 +106,7 @@ import {
   closeDatabase,
   getAssetsWithTags,
   getAssetByPath,
+  getAssetById,
   getTagsForAsset,
   getCaptionsForAsset,
   getVideoUnderstandingStatus,
@@ -121,9 +123,21 @@ import {
   deleteWorkspace,
   upsertAsset,
   updateWorkspaceAssetCount,
+  getProjectAssets,
+  updateAssetDisplayName,
+  addTranscriptSegments,
+  deleteTranscriptsForAsset,
+  updateFTSIndex,
   type Workspace,
+  type AssetMediaType,
 } from './database';
-import { parsePromptToJson } from './services/gemini-service';
+import { createProject, addAssetsToProject, indexProject, classifyMediaType } from './services/project-service';
+import {
+  parsePromptToJson,
+  generateStorySegments,
+  generateImageFromPrompt,
+} from './services/gemini-service';
+import { assembleStudioSlideshow, extForMime } from './services/studio-assemble-service';
 import { generateEmbedding } from './services/embedding-service';
 import {
   startBridge,
@@ -132,6 +146,7 @@ import {
   getBridgeStoryPlan,
   setBridgeStoryPlan,
   saveStoryPlanMarkdownToWorkspace,
+  registerAgentEditResultHandler,
 } from './services/opencode-bridge';
 import {
   runAgent,
@@ -152,8 +167,14 @@ import {
 import { downloadFromPexels } from './services/download-service';
 import { isImageMediaPath } from './editor/media-utils';
 import {
+  getMediaDurationSec,
   retryVideoSegment,
 } from './services/video-understanding-service';
+import {
+  getWhisperModelStatus,
+  downloadWhisperModel,
+  DEFAULT_MODEL_NAME,
+} from './services/local-transcription-service';
 import {
   clearQueue as clearAnalysisQueue,
   enqueue as enqueueAnalysis,
@@ -361,6 +382,7 @@ function registerAssetProtocol() {
         '.mp3': 'audio/mpeg',
         '.wav': 'audio/wav',
         '.m4a': 'audio/mp4',
+        '.m4b': 'audio/mp4',
         '.aac': 'audio/aac',
         '.flac': 'audio/flac',
         '.md': 'text/markdown',
@@ -382,7 +404,9 @@ function registerAssetProtocol() {
 
       const headers: Record<string, string> = {
         'Accept-Ranges': 'bytes',
-        'Cache-Control': 'no-cache',
+        /** Local files are immutable for a given mtime+size — helps Chromium reuse media cache when seeking. */
+        'Cache-Control': 'public, max-age=86400',
+        ETag: `"${stat.mtimeMs}-${stat.size}"`,
         'Content-Type': contentType,
       };
 
@@ -687,11 +711,6 @@ function registerIpcHandlers() {
     }
   );
 
-  function isVideoFileName(fileName: string): boolean {
-    const ext = path.extname(fileName).toLowerCase();
-    return ['.mp4', '.webm', '.ogg', '.mov', '.avi', '.mkv'].includes(ext);
-  }
-
   function isPathInsideWorkspace(workspaceFolder: string, filePath: string): boolean {
     const ws = path.resolve(workspaceFolder);
     const fp = path.resolve(filePath);
@@ -706,8 +725,30 @@ function registerIpcHandlers() {
         properties: ['openFile', 'multiSelections'],
         filters: [
           {
-            name: 'Images & video',
-            extensions: ['mp4', 'webm', 'ogg', 'mov', 'avi', 'mkv', 'jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'avif', 'svg'],
+            name: 'Media (video, image, audio)',
+            extensions: [
+              'mp4',
+              'webm',
+              'ogg',
+              'mov',
+              'avi',
+              'mkv',
+              'jpg',
+              'jpeg',
+              'png',
+              'gif',
+              'webp',
+              'bmp',
+              'avif',
+              'svg',
+              'mp3',
+              'wav',
+              'm4a',
+              'm4b',
+              'aac',
+              'flac',
+              'opus',
+            ],
           },
           { name: 'All files', extensions: ['*'] },
         ],
@@ -748,7 +789,7 @@ function registerIpcHandlers() {
           }
         };
 
-        const imported: Array<{ path: string; name: string; size: number; type: 'image' | 'video' }> = [];
+        const imported: Array<{ path: string; name: string; size: number; type: AssetMediaType }> = [];
         const seen = new Set<string>();
 
         for (const srcRaw of sourcePaths) {
@@ -760,12 +801,10 @@ function registerIpcHandlers() {
           const st = await fs.stat(src);
           if (!st.isFile()) continue;
 
-          const base = path.basename(src);
-          const isVid = isVideoFileName(base);
-          const isImg = !isVid && isImageMediaPath(src);
-          if (!isVid && !isImg) continue;
+          const mediaType = classifyMediaType(src);
+          if (!mediaType) continue;
 
-          const type: 'image' | 'video' = isVid ? 'video' : 'image';
+          const base = path.basename(src);
           const insideWs = isPathInsideWorkspace(workspaceFolder, src);
 
           let destPath: string;
@@ -786,23 +825,29 @@ function registerIpcHandlers() {
           }
 
           const finalStats = await fs.stat(destPath);
-          upsertAsset(destPath, type, finalStats.size, ws.id);
+          upsertAsset(destPath, mediaType, finalStats.size, ws.id);
           updateWorkspaceAssetCount(ws.id);
           imported.push({
             path: destPath,
             name: path.basename(destPath),
             size: finalStats.size,
-            type,
+            type: mediaType,
           });
 
-          if (type === 'video') {
-            const workspace = getWorkspaceByPath(workspaceFolder);
-            const contextPrompt = workspace?.context_prompt ?? null;
-            enqueueAnalysis(
-              { assetPath: destPath, workspaceId: ws.id, contextPrompt },
-              sendProgress
-            );
-          }
+          const workspace = getWorkspaceByPath(workspaceFolder);
+          const contextPrompt = workspace?.context_prompt ?? null;
+          const kind =
+            mediaType === 'video'
+              ? 'video'
+              : mediaType === 'image'
+                ? 'image'
+                : mediaType === 'audio'
+                  ? 'audio'
+                  : 'document';
+          enqueueAnalysis(
+            { assetPath: destPath, workspaceId: ws.id, contextPrompt, kind },
+            sendProgress
+          );
         }
 
         return { success: true, imported };
@@ -813,6 +858,103 @@ function registerIpcHandlers() {
           error: e instanceof Error ? e.message : String(e),
           imported: [],
         };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'project:create',
+    async (_event, payload: { name: string; parentDir?: string | null }) => {
+      try {
+        const { name, parentDir } = payload ?? { name: '' };
+        if (!name || typeof name !== 'string') {
+          return { success: false as const, error: 'Project name required' };
+        }
+        const r = await createProject(name, parentDir ?? undefined);
+        return { success: true as const, folderPath: r.folderPath, workspace: r.workspace };
+      } catch (e) {
+        console.error('[project:create]', e);
+        return {
+          success: false as const,
+          error: e instanceof Error ? e.message : String(e),
+        };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'project:addAssets',
+    async (
+      _event,
+      payload: { workspaceId: number; workspaceFolder: string; sourcePaths: string[] }
+    ) => {
+      try {
+        const { workspaceId, workspaceFolder, sourcePaths } = payload;
+        if (!workspaceId || !workspaceFolder || !Array.isArray(sourcePaths)) {
+          return { success: false as const, error: 'Invalid payload', imported: [], errors: [] };
+        }
+        const { imported, errors } = await addAssetsToProject(workspaceId, workspaceFolder, sourcePaths);
+        return { success: true as const, imported, errors };
+      } catch (e) {
+        console.error('[project:addAssets]', e);
+        return {
+          success: false as const,
+          error: e instanceof Error ? e.message : String(e),
+          imported: [],
+          errors: [],
+        };
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'project:indexAll',
+    async (_event, payload: { workspaceId: number; workspaceFolder: string }) => {
+      try {
+        const { workspaceId, workspaceFolder } = payload;
+        if (!workspaceId || !workspaceFolder) {
+          return { success: false as const, error: 'Invalid payload', enqueued: 0 };
+        }
+        const ws = getWorkspaceByPath(workspaceFolder);
+        const contextPrompt = ws?.context_prompt ?? null;
+        const win = BrowserWindow.getAllWindows()[0];
+        const sendProgress: QueueProgressCallback = (p) => {
+          if (win && !win.isDestroyed()) {
+            win.webContents.send('video:understanding:progress', p);
+          }
+        };
+        const { enqueued } = indexProject(workspaceId, workspaceFolder, contextPrompt, sendProgress);
+        return { success: true as const, enqueued };
+      } catch (e) {
+        console.error('[project:indexAll]', e);
+        return {
+          success: false as const,
+          error: e instanceof Error ? e.message : String(e),
+          enqueued: 0,
+        };
+      }
+    }
+  );
+
+  ipcMain.handle('project:getAssets', (_event, workspaceId: number) => {
+    try {
+      if (typeof workspaceId !== 'number') return [];
+      return getProjectAssets(workspaceId);
+    } catch (e) {
+      console.error('[project:getAssets]', e);
+      return [];
+    }
+  });
+
+  ipcMain.handle(
+    'assets:updateDisplayName',
+    (_event, payload: { assetId: number; displayName: string | null }) => {
+      try {
+        updateAssetDisplayName(payload.assetId, payload.displayName ?? null);
+        return { success: true };
+      } catch (e) {
+        console.error('[assets:updateDisplayName]', e);
+        return { success: false, error: e instanceof Error ? e.message : String(e) };
       }
     }
   );
@@ -828,6 +970,177 @@ function registerIpcHandlers() {
       ? ffmpegStaticPath
       : 'ffmpeg'; // fallback to system PATH
   ffmpeg.setFfmpegPath(ffmpegPath);
+
+  /** Prefer Apple VideoToolbox on macOS; fall back to libx264 elsewhere. */
+  function getVideoEncoderOutputOptions(): string[] {
+    if (process.platform === 'darwin') {
+      return ['-c:v', 'h264_videotoolbox', '-b:v', '12M', '-allow_sw', '1'];
+    }
+    return ['-c:v', 'libx264', '-preset', 'medium', '-crf', '23'];
+  }
+
+  ipcMain.handle(
+    'audio:getWaveformPeaks',
+    async (
+      _e,
+      payload: {
+        filePath: string;
+        trimStartSec: number;
+        trimEndSecExclusive: number;
+        timelineDurationSec: number;
+        barCount: number;
+      }
+    ) => {
+      try {
+        return await getWaveformPeaksCached(ffmpegPath, payload);
+      } catch (err) {
+        console.error('[audio:getWaveformPeaks]', err);
+        throw err;
+      }
+    }
+  );
+
+  // ---------------------------------------------------------------------------
+  // Local Whisper model management IPC
+  // ---------------------------------------------------------------------------
+  async function transcribeMediaFileRange(
+    videoPath: string,
+    clipStart: number,
+    clipEnd: number | undefined,
+    modelName: string | undefined,
+    onModelDownloadProgress?: (downloaded: number, total: number | null) => void
+  ): Promise<Array<{ text: string; start: number; end: number }>> {
+    const duration = (clipEnd ?? 0) > clipStart ? (clipEnd! - clipStart) : undefined;
+    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sam-whisper-'));
+    const wavPath = path.join(tempDir, 'clip.wav');
+    try {
+      await new Promise<void>((resolve, reject) => {
+        let cmd = ffmpeg(videoPath).inputOptions(['-ss', String(clipStart)]);
+        if (duration != null) cmd = cmd.inputOptions(['-t', String(duration)]);
+        cmd
+          .outputOptions(['-vn', '-ac', '1', '-ar', '16000', '-f', 'wav'])
+          .output(wavPath)
+          .on('end', () => resolve())
+          .on('error', (err) => reject(err))
+          .run();
+      });
+
+      const { transcribeAudioLocal, ensureWhisperModel } = await import('./services/local-transcription-service');
+      const name = modelName ?? DEFAULT_MODEL_NAME;
+      await ensureWhisperModel(name, onModelDownloadProgress);
+      const result = await transcribeAudioLocal(wavPath, clipStart, { modelName: name });
+
+      return result.segments.map((s) => ({
+        text: s.text,
+        start: s.start,
+        end: s.end,
+      }));
+    } finally {
+      await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+
+  ipcMain.handle('whisper:getModelStatus', (_e, modelName?: string) => {
+    return getWhisperModelStatus(modelName ?? DEFAULT_MODEL_NAME);
+  });
+
+  ipcMain.handle('whisper:downloadModel', async (event, modelName?: string) => {
+    const name = modelName ?? DEFAULT_MODEL_NAME;
+    return downloadWhisperModel(name, (downloaded, total) => {
+      event.sender.send('whisper:downloadProgress', { modelName: name, downloaded, total });
+    });
+  });
+
+  /**
+   * Transcribe a clip from a video/audio file using local Whisper.
+   * Extracts the requested time range as 16 kHz mono WAV via ffmpeg,
+   * runs whisper.cpp (Metal on Apple Silicon, CPU fallback), then
+   * returns an array of timed segments ready to be placed on the timeline.
+   *
+   * @param payload.videoPath  Absolute path to the source video/audio.
+   * @param payload.clipStart  Start of the portion to transcribe (seconds, default 0).
+   * @param payload.clipEnd    End of the portion to transcribe (seconds, default = full file).
+   * @param payload.modelName  GGML model name (default: ggml-base.en).
+   */
+  ipcMain.handle(
+    'whisper:transcribeVideo',
+    async (
+      _e,
+      payload: {
+        videoPath: string;
+        clipStart?: number;
+        clipEnd?: number;
+        modelName?: string;
+      }
+    ) => {
+      const { videoPath, clipStart = 0, clipEnd, modelName } = payload;
+      return transcribeMediaFileRange(videoPath, clipStart, clipEnd, modelName);
+    }
+  );
+
+  /**
+   * Full-file STT for an asset in the library: Whisper → transcript rows in DB + FTS update.
+   * Progress: `whisper:assetTranscribeProgress` { phase, message? }.
+   */
+  ipcMain.handle(
+    'whisper:transcribeAndSaveToAsset',
+    async (
+      event,
+      payload: {
+        filePath: string;
+        assetId?: number;
+        modelName?: string;
+      }
+    ) => {
+      try {
+        const asset =
+          payload.assetId != null ? getAssetById(payload.assetId) : getAssetByPath(payload.filePath);
+        if (!asset) {
+          return {
+            ok: false as const,
+            error:
+              'This file is not in the project library. Use “Add assets” or index the project, then try again.',
+          };
+        }
+        if (asset.type !== 'video' && asset.type !== 'audio') {
+          return { ok: false as const, error: 'Transcription is only available for video and audio files.' };
+        }
+
+        const mediaPath = asset.path;
+        event.sender.send('whisper:assetTranscribeProgress', { phase: 'preparing', message: 'Preparing audio…' });
+
+        let clipEnd: number | undefined;
+        const dur = await getMediaDurationSec(mediaPath);
+        if (dur != null && dur > 0) clipEnd = dur;
+
+        const modelLabel = payload.modelName ?? DEFAULT_MODEL_NAME;
+        event.sender.send('whisper:assetTranscribeProgress', { phase: 'model', message: 'Checking Whisper model…' });
+        event.sender.send('whisper:assetTranscribeProgress', { phase: 'transcribing', message: 'Running speech recognition…' });
+        const segments = await transcribeMediaFileRange(mediaPath, 0, clipEnd, payload.modelName, (downloaded, total) => {
+          event.sender.send('whisper:downloadProgress', { modelName: modelLabel, downloaded, total });
+        });
+
+        event.sender.send('whisper:assetTranscribeProgress', { phase: 'saving', message: 'Saving transcript…' });
+        deleteTranscriptsForAsset(asset.id);
+        if (segments.length > 0) {
+          addTranscriptSegments(
+            asset.id,
+            segments.map((s) => ({ text: s.text, start_time: s.start, end_time: s.end })),
+            'local_whisper'
+          );
+        }
+        updateFTSIndex(asset.id);
+
+        event.sender.send('whisper:assetTranscribeProgress', { phase: 'done' });
+        return { ok: true as const, segmentCount: segments.length };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        console.error('[whisper:transcribeAndSaveToAsset]', err);
+        event.sender.send('whisper:assetTranscribeProgress', { phase: 'error', message: msg });
+        return { ok: false as const, error: msg };
+      }
+    }
+  );
 
   /** Probe if a video file has an audio stream (avoids "Filter not found" when [i:a] doesn't exist). */
   async function probeVideoHasAudio(videoPath: string): Promise<boolean> {
@@ -872,6 +1185,74 @@ function registerIpcHandlers() {
       throw error;
     }
   });
+
+  ipcMain.handle('studio:generateStory', async (_event, story: string) => {
+    try {
+      return await generateStorySegments(story);
+    } catch (error) {
+      console.error('[studio:generateStory]', error);
+      throw error;
+    }
+  });
+
+  ipcMain.handle(
+    'studio:generateImage',
+    async (_event, prompt: string, styleRef?: string) => {
+      try {
+        return await generateImageFromPrompt(prompt, styleRef);
+      } catch (error) {
+        console.error('[studio:generateImage]', error);
+        throw error;
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'studio:writeStudioImage',
+    async (
+      _event,
+      payload: { workspaceFolder: string; base64: string; mimeType: string; fileName: string }
+    ) => {
+      try {
+        const { workspaceFolder, base64, mimeType, fileName } = payload;
+        if (!workspaceFolder || !base64) {
+          throw new Error('workspaceFolder and base64 are required');
+        }
+        const dir = path.join(workspaceFolder, '.studio', 'generated');
+        await fs.mkdir(dir, { recursive: true });
+        const ext = extForMime(mimeType);
+        const safeBase = path.basename(fileName).replace(/[^a-zA-Z0-9._-]/g, '_') || 'frame';
+        const outPath = path.join(dir, `${safeBase}${ext}`);
+        const buf = Buffer.from(base64, 'base64');
+        await fs.writeFile(outPath, buf);
+        return { path: outPath };
+      } catch (error) {
+        console.error('[studio:writeStudioImage]', error);
+        throw error;
+      }
+    }
+  );
+
+  ipcMain.handle(
+    'studio:assembleVideo',
+    async (
+      _event,
+      imagePaths: string[],
+      outputPath: string,
+      opts?: { secondsPerImage?: number }
+    ) => {
+      try {
+        await assembleStudioSlideshow(imagePaths, outputPath, {
+          secondsPerImage: opts?.secondsPerImage ?? 3,
+          ffmpegPath,
+        });
+        return { success: true as const, path: outputPath };
+      } catch (error) {
+        console.error('[studio:assembleVideo]', error);
+        throw error;
+      }
+    }
+  );
 
   // OpenCode agent IPC handlers (SDK-based)
   ipcMain.handle(
@@ -1140,7 +1521,7 @@ function registerIpcHandlers() {
       const workspace = workspaceFolder ? getWorkspaceByPath(workspaceFolder) : undefined;
       const contextPrompt = workspace?.context_prompt ?? null;
       const win = BrowserWindow.getAllWindows()[0];
-      const sendProgress = (p: { assetPath: string; status: string; [key: string]: unknown }) => {
+      const sendProgress: QueueProgressCallback = (p) => {
         if (win && !win.isDestroyed()) {
           win.webContents.send('video:understanding:progress', p);
         }
@@ -1315,7 +1696,7 @@ function registerIpcHandlers() {
         title: 'Add Audio File',
         properties: ['openFile'],
         filters: [
-          { name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'aac', 'ogg', 'flac'] },
+          { name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'm4b', 'aac', 'ogg', 'flac', 'opus'] },
           { name: 'All Files', extensions: ['*'] },
         ],
       });
@@ -1360,7 +1741,9 @@ function registerIpcHandlers() {
       await fs.mkdir(projectDir, { recursive: true });
       const projectPath = path.join(projectDir, 'project.json');
       const json = JSON.stringify(state, null, 2);
-      await fs.writeFile(projectPath, json, 'utf-8');
+      const tmpPath = path.join(projectDir, `project.json.${process.pid}.${Date.now()}.tmp`);
+      await fs.writeFile(tmpPath, json, 'utf-8');
+      await fs.rename(tmpPath, projectPath);
       return { success: true };
     } catch (error) {
       console.error('Error saving project:', error);
@@ -1685,12 +2068,7 @@ function registerIpcHandlers() {
                 videoMapLabel,
                 '-map',
                 '[aout]',
-                '-c:v',
-                'libx264',
-                '-preset',
-                'medium',
-                '-crf',
-                '23',
+                ...getVideoEncoderOutputOptions(),
                 '-r',
                 String(OUTPUT_FPS),
                 '-c:a',
@@ -1833,12 +2211,7 @@ function registerIpcHandlers() {
                 videoMapLabel,
                 '-map',
                 '[aout]',
-                '-c:v',
-                'libx264',
-                '-preset',
-                'medium',
-                '-crf',
-                '23',
+                ...getVideoEncoderOutputOptions(),
                 '-r',
                 String(OUTPUT_FPS),
                 '-c:a',
@@ -1952,12 +2325,7 @@ function registerIpcHandlers() {
                 videoOnlyFilterComplex,
                 '-map',
                 videoOnlyMapLabel,
-                '-c:v',
-                'libx264',
-                '-preset',
-                'medium',
-                '-crf',
-                '23',
+                ...getVideoEncoderOutputOptions(),
                 '-r',
                 String(OUTPUT_FPS),
                 '-an',
@@ -2223,20 +2591,11 @@ function createMenu() {
         },
         { type: 'separator' },
         {
-          label: 'Grid View',
+          label: 'Asset grid',
           accelerator: 'CmdOrCtrl+1',
           click: async () => {
             if (mainWindow) {
               mainWindow.webContents.send('menu:setViewMode', 'grid');
-            }
-          }
-        },
-        {
-          label: 'Table View',
-          accelerator: 'CmdOrCtrl+2',
-          click: async () => {
-            if (mainWindow) {
-              mainWindow.webContents.send('menu:setViewMode', 'table');
             }
           }
         },
@@ -2425,6 +2784,8 @@ const createWindow = async () => {
     // Open the DevTools.
     mainWindow.webContents.openDevTools();
 
+    // Agent edit ack (renderer → main) before bridge serves HTTP
+    registerAgentEditResultHandler();
     // Start OpenCode HTTP bridge for tools
     startBridge(mainWindow);
   } catch (error) {
