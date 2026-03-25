@@ -92,8 +92,8 @@ function StudioCanvasInner({
   const edgesRef = useRef<StudioEdge[]>([]);
   /** Synchronous image payloads for pipeline save (avoids stale nodes after setState). */
   const latestImagePayloadRef = useRef<Map<string, { base64: string; mimeType: string }>>(new Map());
-  /** Skip first debounced emit so opening Studio does not flip dirty state before user edits. */
-  const persistReadyRef = useRef(false);
+  /** Ignore first nodes/edges effect run (mount) so we do not mark the project dirty before any edit. */
+  const graphChangeGenerationRef = useRef(0);
 
   const [nodes, setNodes, onNodesChange] = useNodesState<StudioNode>(init.nodes);
   const [edges, setEdges, onEdgesChange] = useEdgesState<StudioEdge>(init.edges);
@@ -103,18 +103,16 @@ function StudioCanvasInner({
 
   useEffect(() => {
     if (!onGraphChange) return;
+    graphChangeGenerationRef.current += 1;
+    if (graphChangeGenerationRef.current < 2) return;
     const t = window.setTimeout(() => {
-      if (!persistReadyRef.current) {
-        persistReadyRef.current = true;
-        return;
-      }
       onGraphChange({
         nodes,
         edges,
         characterNotes: characterNotesRef.current,
       });
     }, 450);
-    return () => window.clearTimeout(t);
+    return () => clearTimeout(t);
   }, [nodes, edges, onGraphChange]);
 
   const updateNodeData = useCallback(
