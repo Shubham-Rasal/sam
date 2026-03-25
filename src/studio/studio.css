@@ -1,0 +1,248 @@
+/* Studio React Flow canvas — dark theme aligned with editor */
+
+.studio-canvas-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: #121214;
+  color: #e8e8ec;
+}
+
+.studio-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  border-bottom: 1px solid #2a2a30;
+  flex-shrink: 0;
+  background: #16161a;
+}
+
+.studio-toolbar__group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.studio-toolbar__btn {
+  padding: 6px 12px;
+  border-radius: 6px;
+  border: 1px solid #3a3a44;
+  background: #1e1e24;
+  color: #e8e8ec;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.studio-toolbar__btn:hover {
+  background: #26262e;
+  border-color: #4a4a56;
+}
+
+.studio-toolbar__btn--accent {
+  background: #2d3a52;
+  border-color: #4a6a9e;
+}
+
+.studio-toolbar__btn--accent:hover {
+  background: #354a6e;
+}
+
+.studio-toolbar__hint {
+  margin: 0;
+  font-size: 12px;
+  color: #a0a0ac;
+}
+
+.studio-flow {
+  flex: 1;
+  min-height: 0;
+}
+
+.studio-flow .react-flow {
+  background: #121214;
+}
+
+.studio-minimap {
+  background: #1a1a1f !important;
+}
+
+/* Nodes */
+.studio-node {
+  min-width: 260px;
+  max-width: 340px;
+  border-radius: 10px;
+  border: 1px solid #33333c;
+  background: linear-gradient(165deg, #1c1c22 0%, #141418 100%);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+  font-size: 12px;
+}
+
+.studio-node--selected {
+  border-color: #5a7ab8;
+  box-shadow: 0 0 0 1px #5a7ab8, 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.studio-node__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #2a2a32;
+  font-weight: 600;
+  font-size: 12px;
+}
+
+.studio-node__title {
+  letter-spacing: 0.02em;
+}
+
+.studio-node__badge {
+  font-size: 10px;
+  font-weight: 500;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: #2a2a34;
+  color: #b8b8c8;
+}
+
+.studio-node__badge--ok {
+  background: #1e3d2a;
+  color: #8fd9a8;
+}
+
+.studio-node__badge--error {
+  background: #3d1e1e;
+  color: #f0a0a0;
+}
+
+.studio-node__body {
+  margin: 8px 10px;
+  color: #b4b4c0;
+  line-height: 1.45;
+  max-height: 120px;
+  overflow: auto;
+}
+
+.studio-node__textarea {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 10px;
+  border: none;
+  border-top: 1px solid #2a2a32;
+  background: #0e0e12;
+  color: #e4e4ea;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 12px;
+  line-height: 1.45;
+  resize: vertical;
+  min-height: 80px;
+}
+
+.studio-node__textarea:focus {
+  outline: none;
+  background: #101014;
+}
+
+.studio-node__actions {
+  display: flex;
+  gap: 6px;
+  padding: 8px 10px 10px;
+}
+
+.studio-node__actions--stack {
+  flex-direction: column;
+  align-items: stretch;
+}
+
+.studio-node__btn {
+  flex: 1;
+  padding: 6px 10px;
+  border-radius: 6px;
+  border: 1px solid #3a3a44;
+  background: #222228;
+  color: #e8e8ec;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.studio-node__btn:hover:not(:disabled) {
+  background: #2a2a32;
+}
+
+.studio-node__btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.studio-node__btn--primary {
+  background: #2a3d5c;
+  border-color: #4a6a9e;
+}
+
+.studio-node__btn--primary:hover:not(:disabled) {
+  background: #334d72;
+}
+
+.studio-node__error {
+  margin: 0 10px 6px;
+  font-size: 11px;
+  color: #f0a0a0;
+}
+
+.studio-node__image-wrap {
+  padding: 0 10px;
+  max-height: 200px;
+  overflow: hidden;
+  border-radius: 6px;
+}
+
+.studio-node__image {
+  width: 100%;
+  height: auto;
+  display: block;
+  border-radius: 6px;
+}
+
+.studio-node__placeholder {
+  padding: 24px 10px;
+  text-align: center;
+  color: #6a6a78;
+  background: #0e0e12;
+  border-radius: 6px;
+  font-size: 11px;
+}
+
+.studio-node__path {
+  margin: 6px 10px 0;
+  font-size: 10px;
+  color: #888898;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.studio-node__video-wrap {
+  padding: 0 10px;
+}
+
+.studio-node__video {
+  width: 100%;
+  max-height: 200px;
+  border-radius: 6px;
+  background: #000;
+}
+
+/* Handles */
+.studio-handle {
+  width: 10px !important;
+  height: 10px !important;
+  border-radius: 50%;
+  background: #5a7ab8 !important;
+  border: 2px solid #1a1a1f !important;
+}
