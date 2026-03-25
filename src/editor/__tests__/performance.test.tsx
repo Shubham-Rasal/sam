@@ -1,8 +1,9 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
 import React from 'react';
 import { render, screen } from '@testing-library/react';
 import { Timeline } from '../Timeline';
 import type { EditSpec } from '../types';
+import { normalizeSpec, DEFAULT_VIDEO_TRACK_ID } from '../spec-utils';
 
 function createSpec(clipCount: number): EditSpec {
   const clips = Array.from({ length: clipCount }, (_, i) => ({
@@ -10,11 +11,24 @@ function createSpec(clipCount: number): EditSpec {
     videoPath: `/path/to/video-${i}.mp4`,
     start: i * 10,
     end: (i + 1) * 10,
+    trackId: DEFAULT_VIDEO_TRACK_ID,
+    timelineStart: i * 10,
   }));
-  return { clips, captions: [], overlays: [] };
+  return normalizeSpec({ clips, captions: [], overlays: [] });
 }
 
 describe('Performance Benchmarks', () => {
+  beforeAll(() => {
+    global.IntersectionObserver = class {
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+      takeRecords(): IntersectionObserverEntry[] {
+        return [];
+      }
+    } as unknown as typeof IntersectionObserver;
+  });
+
   beforeEach(() => {
     vi.clearAllMocks();
   });
@@ -74,6 +88,24 @@ describe('Performance Benchmarks', () => {
       expect(measure.duration).toBeLessThan(200);
       performance.clearMarks();
       performance.clearMeasures();
+    });
+
+    it('keeps ruler tick count bounded for multi-hour totalDuration (viewport-based ticks)', () => {
+      const spec = createSpec(3);
+      const totalDuration = 6 * 3600;
+      const onChange = vi.fn();
+      const { container } = render(
+        <Timeline
+          spec={spec}
+          onChange={onChange}
+          totalDuration={totalDuration}
+          currentTime={0}
+          pixelsPerSecond={80}
+        />
+      );
+      const marks = container.querySelectorAll('.editor-timeline-mark');
+      expect(marks.length).toBeGreaterThan(0);
+      expect(marks.length).toBeLessThan(450);
     });
   });
 
