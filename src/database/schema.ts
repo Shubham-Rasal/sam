@@ -1,6 +1,6 @@
 // Database schema definitions for the VLM auto-tagging system
 
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 8;
 
 export const CREATE_TABLES_SQL = `
 -- Workspaces table: stores workspace/namespace information
@@ -19,9 +19,11 @@ CREATE TABLE IF NOT EXISTS assets (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   workspace_id INTEGER,
   path TEXT NOT NULL,
-  type TEXT NOT NULL CHECK (type IN ('image', 'video')),
+  type TEXT NOT NULL CHECK (type IN ('image', 'video', 'audio', 'document')),
   file_size INTEGER,
   file_hash TEXT,
+  display_name TEXT,
+  duration REAL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   processed_at DATETIME,
   processing_status TEXT DEFAULT 'pending' CHECK (processing_status IN ('pending', 'processing', 'completed', 'failed')),
@@ -58,6 +60,7 @@ CREATE TABLE IF NOT EXISTS transcripts (
   text TEXT NOT NULL,
   start_time REAL NOT NULL,
   end_time REAL NOT NULL,
+  source TEXT NOT NULL DEFAULT 'local_whisper' CHECK (source IN ('gemini', 'local_whisper', 'manual')),
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE
 );
@@ -72,6 +75,7 @@ CREATE TABLE IF NOT EXISTS video_segments (
   description TEXT,
   tags_json TEXT,
   key_moments_json TEXT,
+  structured_metadata_json TEXT,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (asset_id) REFERENCES assets(id) ON DELETE CASCADE,
   UNIQUE(asset_id, segment_index)
@@ -120,13 +124,17 @@ CREATE VIRTUAL TABLE IF NOT EXISTS assets_fts USING fts5(
 `;
 
 // Types for database records
+export type AssetMediaType = 'image' | 'video' | 'audio' | 'document';
+
 export interface Asset {
   id: number;
   workspace_id: number | null;
   path: string;
-  type: 'image' | 'video';
+  type: AssetMediaType;
   file_size: number | null;
   file_hash: string | null;
+  display_name: string | null;
+  duration: number | null;
   created_at: string;
   processed_at: string | null;
   processing_status: 'pending' | 'processing' | 'completed' | 'failed';
@@ -155,6 +163,7 @@ export interface Transcript {
   text: string;
   start_time: number;
   end_time: number;
+  source: 'gemini' | 'local_whisper' | 'manual';
   created_at: string;
 }
 
@@ -177,6 +186,7 @@ export interface VideoSegment {
   description: string | null;
   tags_json: string | null;
   key_moments_json: string | null;
+  structured_metadata_json?: string | null;
   created_at: string;
 }
 

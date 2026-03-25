@@ -1,10 +1,12 @@
 import Database from 'better-sqlite3';
 import path from 'node:path';
 import { app } from 'electron';
+import * as sqliteVec from 'sqlite-vec';
 import { 
   CREATE_TABLES_SQL, 
   SCHEMA_VERSION,
   type Asset, 
+  type AssetMediaType,
   type Tag, 
   type Caption, 
   type Transcript, 
@@ -15,9 +17,19 @@ import {
 } from './schema';
 
 // Re-export types
-export type { Asset, Tag, Caption, Transcript, Embedding, SearchResult, Workspace, VideoSegment };
+export type { Asset, AssetMediaType, Tag, Caption, Transcript, Embedding, SearchResult, Workspace, VideoSegment };
 
 let db: Database.Database | null = null;
+
+/** MiniLM / Xenova embedding width — must match vec0 tables */
+const EMBEDDING_DIM = 384;
+
+/** True when sqlite-vec extension loaded (ANN search); else cosine fallback */
+let vecLoaded = false;
+
+export function isSqliteVecLoaded(): boolean {
+  return vecLoaded;
+}
 
 /**
  * Get the database file path in the user data directory
@@ -154,6 +166,33 @@ export function initDatabase(): Database.Database {
         throw error;
       }
     }
+
+    // Migration from v5 to v6: structured_metadata_json on video_segments
+    if (versionRow.version < 6) {
+      try {
+        const cols = db.prepare('PRAGMA table_info(video_segments)').all() as Array<{ name: string }>;
+        const hasStruct = cols.some((c) => c.name === 'structured_metadata_json');
+        if (!hasStruct) {
+          db.exec('ALTER TABLE video_segments ADD COLUMN structured_metadata_json TEXT');
+          console.log('[Database] Added structured_metadata_json to video_segments');
+        }
+        console.log('[Database] Migrated to v6 (structured_metadata_json)');
+      } catch (error) {
+        console.error('[Database] v6 migration failed:', error);
+        throw error;
+      }
+    }
+
+    // Migration from v7 to v8: assets — audio/document types, display_name, duration (rebuild table for CHECK)
+    if (versionRow.version < 8) {
+      try {
+        migrateToV8Assets(db);
+        console.log('[Database] Migrated to v8 (assets columns + type CHECK)');
+      } catch (error) {
+        console.error('[Database] v8 migration failed:', error);
+        throw error;
+      }
+    }
     
     // Update schema version only if all migrations succeed
     db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
@@ -166,9 +205,74 @@ export function initDatabase(): Database.Database {
 
   // Verify schema integrity
   verifySchemaIntegrity(db);
-  
+
+  initSqliteVecExtension(db);
+
   console.log('[Database] Database initialized successfully');
   return db;
+}
+
+/**
+ * v8: Rebuild assets table with extended type CHECK and display_name + duration columns.
+ * Preserves row ids so FKs from tags/captions/transcripts/embeddings remain valid.
+ */
+function migrateToV8Assets(database: Database.Database): void {
+  const cols = database.prepare('PRAGMA table_info(assets)').all() as Array<{ name: string }>;
+  if (cols.some((c) => c.name === 'display_name')) {
+    console.log('[Database] v8 assets migration already applied');
+    return;
+  }
+
+  database.exec('PRAGMA foreign_keys = OFF');
+  database.exec('BEGIN TRANSACTION');
+
+  try {
+    database.exec(`
+      CREATE TABLE assets_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        workspace_id INTEGER,
+        path TEXT NOT NULL,
+        type TEXT NOT NULL CHECK (type IN ('image', 'video', 'audio', 'document')),
+        file_size INTEGER,
+        file_hash TEXT,
+        display_name TEXT,
+        duration REAL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+        processed_at DATETIME,
+        processing_status TEXT DEFAULT 'pending' CHECK (processing_status IN ('pending', 'processing', 'completed', 'failed')),
+        FOREIGN KEY (workspace_id) REFERENCES workspaces(id) ON DELETE CASCADE,
+        UNIQUE(workspace_id, path)
+      );
+
+      INSERT INTO assets_new (
+        id, workspace_id, path, type, file_size, file_hash,
+        display_name, duration, created_at, processed_at, processing_status
+      )
+      SELECT
+        id, workspace_id, path, type, file_size, file_hash,
+        NULL, NULL, created_at, processed_at, processing_status
+      FROM assets;
+
+      DROP TABLE assets;
+      ALTER TABLE assets_new RENAME TO assets;
+
+      CREATE INDEX IF NOT EXISTS idx_assets_path ON assets(path);
+      CREATE INDEX IF NOT EXISTS idx_assets_workspace ON assets(workspace_id);
+      CREATE INDEX IF NOT EXISTS idx_assets_status ON assets(processing_status);
+    `);
+
+    database.exec('COMMIT');
+    console.log('[Database] assets table rebuilt for v8');
+  } catch (err) {
+    try {
+      database.exec('ROLLBACK');
+    } catch {
+      // ignore
+    }
+    throw err;
+  } finally {
+    database.exec('PRAGMA foreign_keys = ON');
+  }
 }
 
 /**
@@ -216,6 +320,122 @@ export function migrateToKeyframeEmbeddings(database: Database.Database): void {
   } catch (error) {
     console.error('[Database] Keyframe embeddings migration failed:', error);
     throw error;
+  }
+}
+
+function rebuildVecCombined(database: Database.Database): void {
+  database.exec('DROP TABLE IF EXISTS vec_combined');
+  database.exec(`CREATE VIRTUAL TABLE vec_combined USING vec0(embedding float[${EMBEDDING_DIM}])`);
+  const rows = database
+    .prepare(
+      `SELECT id, embedding FROM embeddings WHERE embedding_type = 'combined' AND dimension = ?`
+    )
+    .all(EMBEDDING_DIM) as Array<{ id: number; embedding: Buffer }>;
+  const ins = database.prepare('INSERT INTO vec_combined(rowid, embedding) VALUES (?, ?)');
+  for (const row of rows) {
+    const emb = new Float32Array(
+      row.embedding.buffer,
+      row.embedding.byteOffset,
+      row.embedding.byteLength / 4
+    );
+    if (emb.length !== EMBEDDING_DIM) continue;
+    ins.run(row.id, emb);
+  }
+}
+
+function rebuildVecKeyframes(database: Database.Database): void {
+  database.exec('DROP TABLE IF EXISTS vec_keyframes');
+  database.exec(`CREATE VIRTUAL TABLE vec_keyframes USING vec0(embedding float[${EMBEDDING_DIM}])`);
+  const rows = database
+    .prepare(
+      `SELECT id, embedding FROM embeddings WHERE embedding_type = 'keyframe' AND dimension = ?`
+    )
+    .all(EMBEDDING_DIM) as Array<{ id: number; embedding: Buffer }>;
+  const ins = database.prepare('INSERT INTO vec_keyframes(rowid, embedding) VALUES (?, ?)');
+  for (const row of rows) {
+    const emb = new Float32Array(
+      row.embedding.buffer,
+      row.embedding.byteOffset,
+      row.embedding.byteLength / 4
+    );
+    if (emb.length !== EMBEDDING_DIM) continue;
+    ins.run(row.id, emb);
+  }
+}
+
+function ensureVecTriggers(database: Database.Database): void {
+  database.exec(`
+    DROP TRIGGER IF EXISTS trg_vec_del_combined;
+    DROP TRIGGER IF EXISTS trg_vec_del_kf;
+    CREATE TRIGGER trg_vec_del_combined AFTER DELETE ON embeddings
+    WHEN OLD.embedding_type = 'combined'
+    BEGIN DELETE FROM vec_combined WHERE rowid = OLD.id; END;
+    CREATE TRIGGER trg_vec_del_kf AFTER DELETE ON embeddings
+    WHEN OLD.embedding_type = 'keyframe'
+    BEGIN DELETE FROM vec_keyframes WHERE rowid = OLD.id; END;
+  `);
+}
+
+function syncVecEmbeddingsIfNeeded(database: Database.Database): void {
+  const expectedC =
+    (
+      database
+        .prepare(`SELECT COUNT(*) as c FROM embeddings WHERE embedding_type = 'combined' AND dimension = ?`)
+        .get(EMBEDDING_DIM) as { c: number }
+    ).c ?? 0;
+  const actualC = (database.prepare(`SELECT COUNT(*) as c FROM vec_combined`).get() as { c: number }).c ?? 0;
+  if (expectedC !== actualC) {
+    console.log('[Database] Rebuilding vec_combined (rows:', actualC, '→', expectedC, ')');
+    rebuildVecCombined(database);
+    ensureVecTriggers(database);
+  }
+
+  const expectedK =
+    (
+      database
+        .prepare(`SELECT COUNT(*) as c FROM embeddings WHERE embedding_type = 'keyframe' AND dimension = ?`)
+        .get(EMBEDDING_DIM) as { c: number }
+    ).c ?? 0;
+  const actualK = (database.prepare(`SELECT COUNT(*) as c FROM vec_keyframes`).get() as { c: number }).c ?? 0;
+  if (expectedK !== actualK) {
+    console.log('[Database] Rebuilding vec_keyframes (rows:', actualK, '→', expectedK, ')');
+    rebuildVecKeyframes(database);
+    ensureVecTriggers(database);
+  }
+}
+
+function ensureVecTables(database: Database.Database): void {
+  if (!vecLoaded) return;
+  const hasCombined = database
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='vec_combined'")
+    .get() as { name: string } | undefined;
+  const hasKeyframes = database
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='vec_keyframes'")
+    .get() as { name: string } | undefined;
+  if (!hasCombined) {
+    database.exec(`CREATE VIRTUAL TABLE vec_combined USING vec0(embedding float[${EMBEDDING_DIM}])`);
+  }
+  if (!hasKeyframes) {
+    database.exec(`CREATE VIRTUAL TABLE vec_keyframes USING vec0(embedding float[${EMBEDDING_DIM}])`);
+  }
+  if (!hasCombined || !hasKeyframes) {
+    ensureVecTriggers(database);
+  }
+  syncVecEmbeddingsIfNeeded(database);
+}
+
+function initSqliteVecExtension(database: Database.Database): void {
+  try {
+    sqliteVec.load(database);
+    vecLoaded = true;
+    ensureVecTables(database);
+    console.log('[Database] sqlite-vec extension loaded');
+  } catch (err) {
+    vecLoaded = false;
+    console.warn(
+      '[Database] sqlite-vec not available (ANN disabled, using cosine fallback):',
+      err instanceof Error ? err.message : err
+    );
   }
 }
 
@@ -307,6 +527,20 @@ function verifySchemaIntegrity(database: Database.Database): void {
           console.log('[Database] Created video_segments table in verifySchemaIntegrity');
         } catch (error) {
           console.error('[Database] Failed to create video_segments table:', error);
+        }
+      }
+
+      // Add source column to transcripts table (v7)
+      const transcriptsCols = database.prepare("PRAGMA table_info(transcripts)").all() as Array<{ name: string }>;
+      const hasTranscriptSource = transcriptsCols.some(col => col.name === 'source');
+      if (!hasTranscriptSource) {
+        try {
+          database.exec(`ALTER TABLE transcripts ADD COLUMN source TEXT NOT NULL DEFAULT 'gemini'`);
+          console.log('[Database] Added source column to transcripts table');
+        } catch (error: any) {
+          if (!error.message?.includes('duplicate column name')) {
+            console.error('[Database] Failed to add source column to transcripts:', error);
+          }
         }
       }
       
@@ -466,7 +700,7 @@ export function updateWorkspaceAssetCount(workspaceId: number): void {
 /**
  * Insert or update an asset
  */
-export function upsertAsset(assetPath: string, type: 'image' | 'video', fileSize?: number, workspaceId?: number | null): Asset {
+export function upsertAsset(assetPath: string, type: AssetMediaType, fileSize?: number, workspaceId?: number | null): Asset {
   const database = getDatabase();
   
   // Check for existing asset (by workspace_id + path or just path if workspace_id is null)
@@ -484,6 +718,52 @@ export function upsertAsset(assetPath: string, type: 'image' | 'video', fileSize
   `).run(workspaceId || null, assetPath, type, fileSize || null);
 
   return database.prepare('SELECT * FROM assets WHERE id = ?').get(result.lastInsertRowid) as Asset;
+}
+
+/**
+ * All assets belonging to a project (workspace).
+ */
+export function getProjectAssets(workspaceId: number): Asset[] {
+  const database = getDatabase();
+  return database
+    .prepare('SELECT * FROM assets WHERE workspace_id = ? ORDER BY path')
+    .all(workspaceId) as Asset[];
+}
+
+/**
+ * Register an asset for a project (same as upsert + count update caller-side).
+ */
+export function addAssetToProject(
+  workspaceId: number,
+  assetPath: string,
+  type: AssetMediaType,
+  fileSize?: number | null
+): Asset {
+  const asset = upsertAsset(assetPath, type, fileSize ?? undefined, workspaceId);
+  updateWorkspaceAssetCount(workspaceId);
+  return asset;
+}
+
+/**
+ * Pending indexing for a specific project.
+ */
+export function getPendingAssetsForWorkspace(workspaceId: number): Asset[] {
+  const database = getDatabase();
+  return database
+    .prepare(
+      `SELECT * FROM assets WHERE workspace_id = ? AND processing_status = 'pending' ORDER BY path`
+    )
+    .all(workspaceId) as Asset[];
+}
+
+export function updateAssetDisplayName(assetId: number, displayName: string | null): void {
+  const database = getDatabase();
+  database.prepare('UPDATE assets SET display_name = ? WHERE id = ?').run(displayName, assetId);
+}
+
+export function updateAssetDuration(assetId: number, durationSec: number | null): void {
+  const database = getDatabase();
+  database.prepare('UPDATE assets SET duration = ? WHERE id = ?').run(durationSec, assetId);
 }
 
 /**
@@ -653,18 +933,23 @@ export function deleteCaptionsForAsset(assetId: number): void {
 // ============ Transcript Operations ============
 
 /**
- * Add transcript segments to an asset
+ * Add transcript segments to an asset.
+ * @param source  The STT backend that produced the transcript (default: 'local_whisper').
  */
-export function addTranscriptSegments(assetId: number, segments: Array<{ text: string; start_time: number; end_time: number }>): void {
+export function addTranscriptSegments(
+  assetId: number,
+  segments: Array<{ text: string; start_time: number; end_time: number }>,
+  source: 'gemini' | 'local_whisper' | 'manual' = 'local_whisper'
+): void {
   const database = getDatabase();
   const stmt = database.prepare(`
-    INSERT INTO transcripts (asset_id, text, start_time, end_time)
-    VALUES (?, ?, ?, ?)
+    INSERT INTO transcripts (asset_id, text, start_time, end_time, source)
+    VALUES (?, ?, ?, ?, ?)
   `);
 
   const insertMany = database.transaction((segs: typeof segments) => {
     for (const seg of segs) {
-      stmt.run(assetId, seg.text, seg.start_time, seg.end_time);
+      stmt.run(assetId, seg.text, seg.start_time, seg.end_time, source);
     }
   });
 
@@ -707,19 +992,30 @@ export function upsertVideoSegment(
   endTime: number,
   description: string | null,
   tagsJson: string | null,
-  keyMomentsJson: string | null
+  keyMomentsJson: string | null,
+  structuredMetadataJson?: string | null
 ): VideoSegment {
   const database = getDatabase();
   database.prepare(`
-    INSERT INTO video_segments (asset_id, segment_index, start_time, end_time, description, tags_json, key_moments_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO video_segments (asset_id, segment_index, start_time, end_time, description, tags_json, key_moments_json, structured_metadata_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(asset_id, segment_index) DO UPDATE SET
       start_time = excluded.start_time,
       end_time = excluded.end_time,
       description = excluded.description,
       tags_json = excluded.tags_json,
-      key_moments_json = excluded.key_moments_json
-  `).run(assetId, segmentIndex, startTime, endTime, description, tagsJson, keyMomentsJson);
+      key_moments_json = excluded.key_moments_json,
+      structured_metadata_json = excluded.structured_metadata_json
+  `).run(
+    assetId,
+    segmentIndex,
+    startTime,
+    endTime,
+    description,
+    tagsJson,
+    keyMomentsJson,
+    structuredMetadataJson ?? null
+  );
 
   return database.prepare(
     'SELECT * FROM video_segments WHERE asset_id = ? AND segment_index = ?'
@@ -877,12 +1173,25 @@ export function storeEmbedding(
       .run(assetId, embeddingType);
   }
 
-  database
+  const insertResult = database
     .prepare(
       `INSERT INTO embeddings (asset_id, caption_id, embedding, embedding_type, dimension)
        VALUES (?, ?, ?, ?, ?)`
     )
     .run(assetId, captionId, buffer, embeddingType, embedding.length);
+
+  const newId = Number(insertResult.lastInsertRowid);
+  if (vecLoaded && embedding.length === EMBEDDING_DIM) {
+    try {
+      if (embeddingType === 'combined') {
+        database.prepare('INSERT INTO vec_combined(rowid, embedding) VALUES (?, ?)').run(newId, embedding);
+      } else if (embeddingType === 'keyframe' && captionId != null) {
+        database.prepare('INSERT INTO vec_keyframes(rowid, embedding) VALUES (?, ?)').run(newId, embedding);
+      }
+    } catch (err) {
+      console.warn('[Database] vec index insert failed:', err);
+    }
+  }
 }
 
 /**
@@ -1028,24 +1337,60 @@ function cosineSimilarity(a: Float32Array, b: Float32Array): number {
 /**
  * Search assets using vector similarity
  */
+/** Top-k similarity: sqlite-vec ANN when available, else cosine + small heap. */
 export function searchByEmbedding(queryEmbedding: Float32Array, limit = 20): Array<{ assetId: number; similarity: number }> {
   const database = getDatabase();
-  
+  const k = Math.max(1, limit);
+
+  if (vecLoaded && queryEmbedding.length === EMBEDDING_DIM) {
+    try {
+      const knn = database
+        .prepare(
+          `
+        SELECT rowid, distance FROM vec_combined WHERE embedding MATCH ? ORDER BY distance LIMIT ?
+      `
+        )
+        .all(queryEmbedding, k) as Array<{ rowid: number; distance: number }>;
+      const assetStmt = database.prepare('SELECT asset_id FROM embeddings WHERE id = ?');
+      const out: Array<{ assetId: number; similarity: number }> = [];
+      for (const row of knn) {
+        const r = assetStmt.get(row.rowid) as { asset_id: number } | undefined;
+        if (!r) continue;
+        const dist = Number(row.distance);
+        const similarity = 1 / (1 + dist);
+        out.push({ assetId: r.asset_id, similarity });
+      }
+      if (out.length > 0) return out;
+    } catch (err) {
+      console.warn('[Database] vec_combined search failed, using cosine fallback:', err);
+    }
+  }
+
   const embeddings = database.prepare(`
     SELECT asset_id, embedding FROM embeddings WHERE embedding_type = 'combined'
   `).all() as Array<{ asset_id: number; embedding: Buffer }>;
 
-  const results: Array<{ assetId: number; similarity: number }> = [];
+  const heap: Array<{ assetId: number; similarity: number }> = [];
+
+  const pushHeap = (item: { assetId: number; similarity: number }) => {
+    if (heap.length < k) {
+      heap.push(item);
+      heap.sort((a, b) => a.similarity - b.similarity);
+      return;
+    }
+    if (item.similarity > heap[0]!.similarity) {
+      heap[0] = item;
+      heap.sort((a, b) => a.similarity - b.similarity);
+    }
+  };
 
   for (const row of embeddings) {
     const embedding = new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength / 4);
     const similarity = cosineSimilarity(queryEmbedding, embedding);
-    results.push({ assetId: row.asset_id, similarity });
+    pushHeap({ assetId: row.asset_id, similarity });
   }
 
-  return results
-    .sort((a, b) => b.similarity - a.similarity)
-    .slice(0, limit);
+  return heap.sort((a, b) => b.similarity - a.similarity);
 }
 
 /** Keyframe-level search result (asset + matching keyframes with timestamps) */
@@ -1074,6 +1419,57 @@ export function searchKeyframesByEmbedding(
   similarity: number;
 }> {
   const database = getDatabase();
+  const k = Math.max(1, limit);
+
+  if (vecLoaded && queryEmbedding.length === EMBEDDING_DIM) {
+    try {
+      const knn = database
+        .prepare(
+          `
+        SELECT rowid, distance FROM vec_keyframes WHERE embedding MATCH ? ORDER BY distance LIMIT ?
+      `
+        )
+        .all(queryEmbedding, k) as Array<{ rowid: number; distance: number }>;
+      const rowStmt = database.prepare(
+        `
+      SELECT e.asset_id, e.caption_id, c.caption, c.frame_time
+      FROM embeddings e
+      JOIN captions c ON c.id = e.caption_id
+      WHERE e.id = ?
+    `
+      );
+      const results: Array<{
+        assetId: number;
+        captionId: number;
+        caption: string;
+        frameTime: number;
+        similarity: number;
+      }> = [];
+      for (const row of knn) {
+        const r = rowStmt.get(row.rowid) as
+          | {
+              asset_id: number;
+              caption_id: number;
+              caption: string;
+              frame_time: number;
+            }
+          | undefined;
+        if (!r) continue;
+        const dist = Number(row.distance);
+        const similarity = 1 / (1 + dist);
+        results.push({
+          assetId: r.asset_id,
+          captionId: r.caption_id,
+          caption: r.caption,
+          frameTime: r.frame_time,
+          similarity,
+        });
+      }
+      if (results.length > 0) return results;
+    } catch (err) {
+      console.warn('[Database] vec_keyframes search failed, using cosine fallback:', err);
+    }
+  }
 
   const keyframes = database
     .prepare(
@@ -1272,13 +1668,18 @@ export function hybridSearch(
     ftsScores.set(r.asset.id, 1 - (i / ftsResults.length)); // Normalize to 0-1
   });
 
-  // Get vector results if embedding provided
+  // Get vector results if embedding provided (combined + keyframe embeddings for richer recall)
   const vectorScores = new Map<number, number>();
   if (queryEmbedding) {
     const vectorResults = searchByEmbedding(queryEmbedding, limit * 2);
-    vectorResults.forEach(r => {
+    vectorResults.forEach((r) => {
       vectorScores.set(r.assetId, r.similarity);
     });
+    const keyframeRows = searchKeyframesByEmbedding(queryEmbedding, limit * 3);
+    for (const r of keyframeRows) {
+      const prev = vectorScores.get(r.assetId) ?? 0;
+      vectorScores.set(r.assetId, Math.max(prev, r.similarity * 0.92));
+    }
   }
 
   // Combine scores (weighted average)
