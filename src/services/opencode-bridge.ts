@@ -7,6 +7,8 @@ import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { ipcMain } from 'electron';
 import type { BrowserWindow } from 'electron';
 import { hybridSearch, getAssetByPath, getSegmentsForAsset, getTranscriptsForAsset } from '../database';
 import { analyseAssetDirect, type AssetAnalysis } from './gemini-service';
@@ -20,6 +22,7 @@ import { generateTts, type TimedWord } from './tts-service';
 import { parse } from 'node-html-parser';
 import type { Clip, EditSpec, StoryPlan } from '../editor/types';
 import { createDefaultTracks, CAPTIONS_TRACK_ID } from '../editor/spec-utils';
+import { getClipTimelineEndSec } from '../editor/media-utils';
 import { getBridgeEditType, validateBridgeEditBody } from '../shared/edit-commands';
 
 const PORT = 7824;
@@ -179,10 +182,70 @@ function getDestFolder(forStoryPlan = false): string {
   return forStoryPlan ? `${base}/footage/auto` : `${base}/downloads`;
 }
 
-function sendEditToRenderer(type: string, params: unknown): void {
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('agent:apply_edit', { type, params });
-  }
+export type AgentEditResultMetrics = {
+  clipCount: number;
+  approxDurationSec: number;
+  specHash: string;
+};
+
+const pendingAgentEdits = new Map<
+  string,
+  { resolve: (v: AgentEditResultMetrics) => void; reject: (e: Error) => void }
+>();
+
+let agentEditResultHandlerRegistered = false;
+
+/** Call once from main process so renderer can ack agent edits with metrics. */
+export function registerAgentEditResultHandler(): void {
+  if (agentEditResultHandlerRegistered) return;
+  agentEditResultHandlerRegistered = true;
+  ipcMain.handle(
+    'agent:apply_edit_result',
+    (
+      _e,
+      payload: { requestId: string; ok: boolean; error?: string } & Partial<AgentEditResultMetrics>
+    ) => {
+      const p = pendingAgentEdits.get(payload.requestId);
+      if (!p) return;
+      pendingAgentEdits.delete(payload.requestId);
+      if (payload.ok && payload.specHash != null && payload.clipCount != null && payload.approxDurationSec != null) {
+        p.resolve({
+          clipCount: payload.clipCount,
+          approxDurationSec: payload.approxDurationSec,
+          specHash: payload.specHash,
+        });
+      } else {
+        p.reject(new Error(payload.error ?? 'Edit failed'));
+      }
+    }
+  );
+}
+
+function sendEditToRenderer(type: string, params: unknown): Promise<AgentEditResultMetrics> {
+  return new Promise((resolve, reject) => {
+    if (!mainWindow || mainWindow.isDestroyed()) {
+      reject(new Error('No browser window for agent edit'));
+      return;
+    }
+    const requestId = randomUUID();
+    const t = setTimeout(() => {
+      if (pendingAgentEdits.has(requestId)) {
+        pendingAgentEdits.delete(requestId);
+        reject(new Error('Agent edit timed out (no renderer ack)'));
+      }
+    }, 120_000);
+    pendingAgentEdits.set(requestId, {
+      resolve: (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      reject: (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    });
+    mainWindow.webContents.send('agent:apply_edit', { requestId, type, params });
+  });
 }
 
 /** Shift word timings from clip-relative (0..duration) to absolute timeline seconds. */
@@ -387,7 +450,7 @@ async function handleExtractVideoClip(
   if (outputBasename?.trim()) {
     stem = path
       .basename(outputBasename.trim(), path.extname(outputBasename.trim()))
-      .replace(/[^\w.\-]/g, '_')
+      .replace(/[^-\w.]/g, '_')
       .slice(0, 200);
   } else {
     const safeStart = String(startSeconds).replace(/[^\d.]/g, '_');
@@ -429,6 +492,67 @@ async function handleExtractVideoClip(
     durationSeconds: duration,
     success: true,
   });
+}
+
+/** Resolve a video or audio clip id to an absolute file path (for analysis / ffmpeg). */
+function resolveMediaPathByClipId(spec: EditSpec, clipId: string): { path: string; kind: 'video' | 'audio' } | null {
+  const vc = spec.clips.find((c) => c.id === clipId);
+  if (vc) return { path: vc.videoPath, kind: 'video' };
+  const ac = spec.audioClips?.find((a) => a.id === clipId);
+  if (ac) return { path: ac.audioPath, kind: 'audio' };
+  return null;
+}
+
+function parseSilenceDetectStderr(stderr: string): Array<{ start: number; end: number; duration: number }> {
+  const sections: Array<{ start: number; end: number; duration: number }> = [];
+  let pendingStart: number | null = null;
+  const lines = stderr.split('\n');
+  for (const line of lines) {
+    const mStart = /silence_start:\s*([\d.]+)/.exec(line);
+    if (mStart) {
+      pendingStart = parseFloat(mStart[1]);
+      continue;
+    }
+    const mEnd = /silence_end:\s*([\d.]+)/.exec(line);
+    if (mEnd && pendingStart != null) {
+      const end = parseFloat(mEnd[1]);
+      const durMatch = /silence_duration:\s*([\d.]+)/.exec(line);
+      const duration = durMatch ? parseFloat(durMatch[1]) : end - pendingStart;
+      sections.push({ start: pendingStart, end, duration });
+      pendingStart = null;
+    }
+  }
+  return sections;
+}
+
+async function handleFindSilentSections(
+  mediaPath: string,
+  opts?: { minSilenceDurationSec?: number; noiseDb?: number }
+): Promise<string> {
+  if (!mediaPath) throw new Error('path required');
+  if (!fs.existsSync(mediaPath)) throw new Error(`File not found: ${mediaPath}`);
+  const d = opts?.minSilenceDurationSec ?? 0.5;
+  const noise = opts?.noiseDb ?? -50;
+  const af = `silencedetect=noise=${noise}dB:d=${d}`;
+
+  const stderr = await new Promise<string>((resolve, reject) => {
+    const proc = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', mediaPath, '-af', af, '-f', 'null', '-']);
+    let err = '';
+    proc.stderr?.on('data', (chunk) => {
+      err += chunk.toString();
+    });
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code !== 0 && code != null) {
+        reject(new Error(err || `ffmpeg exited ${code}`));
+        return;
+      }
+      resolve(err);
+    });
+  });
+
+  const sections = parseSilenceDetectStderr(stderr);
+  return JSON.stringify({ path: mediaPath, minSilenceDurationSec: d, noiseDb: noise, sections });
 }
 
 function buildCachedVideoAnalysis(filePath: string): AssetAnalysis | null {
@@ -589,6 +713,91 @@ export function startBridge(win: BrowserWindow): void {
         return;
       }
 
+      // GET /api/clip-details?clipId=
+      if (pathname === '/api/clip-details' && req.method === 'GET') {
+        const clipId = url.searchParams.get('clipId') ?? '';
+        if (!clipId) {
+          setJson(JSON.stringify({ error: 'clipId required' }), 400);
+          return;
+        }
+        const vc = state.spec.clips.find((c) => c.id === clipId);
+        if (vc) {
+          setJson(JSON.stringify({ kind: 'video', clip: vc }));
+          return;
+        }
+        const ac = state.spec.audioClips?.find((a) => a.id === clipId);
+        if (ac) {
+          setJson(JSON.stringify({ kind: 'audio', clip: ac }));
+          return;
+        }
+        setJson(JSON.stringify({ error: 'Clip not found' }), 404);
+        return;
+      }
+
+      // GET /api/clips-in-range?start=&end=
+      if (pathname === '/api/clips-in-range' && req.method === 'GET') {
+        const start = parseFloat(url.searchParams.get('start') ?? '');
+        const end = parseFloat(url.searchParams.get('end') ?? '');
+        if (!Number.isFinite(start) || !Number.isFinite(end)) {
+          setJson(JSON.stringify({ error: 'start and end must be finite numbers' }), 400);
+          return;
+        }
+        if (end <= start) {
+          setJson(JSON.stringify({ error: 'end must be greater than start' }), 400);
+          return;
+        }
+        const clips = state.spec.clips.filter((c) => {
+          const clipEnd = getClipTimelineEndSec(c);
+          return c.timelineStart < end && clipEnd > start;
+        });
+        setJson(JSON.stringify(clips));
+        return;
+      }
+
+      // GET /api/audio-clips
+      if (pathname === '/api/audio-clips' && req.method === 'GET') {
+        setJson(JSON.stringify(state.spec.audioClips ?? []));
+        return;
+      }
+
+      // GET /api/clip-analysis?clipId=
+      if (pathname === '/api/clip-analysis' && req.method === 'GET') {
+        const clipId = url.searchParams.get('clipId') ?? '';
+        if (!clipId) {
+          setJson(JSON.stringify({ error: 'clipId required' }), 400);
+          return;
+        }
+        const resolved = resolveMediaPathByClipId(state.spec, clipId);
+        if (!resolved) {
+          setJson(JSON.stringify({ error: 'Clip not found' }), 404);
+          return;
+        }
+        try {
+          const body = await handleAnalyseAsset(resolved.path);
+          setJson(body);
+        } catch (e) {
+          setJson(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }), 500);
+        }
+        return;
+      }
+
+      // GET /api/clip-transcript?clipId=
+      if (pathname === '/api/clip-transcript' && req.method === 'GET') {
+        const clipId = url.searchParams.get('clipId') ?? '';
+        if (!clipId) {
+          setJson(JSON.stringify({ error: 'clipId required' }), 400);
+          return;
+        }
+        const resolved = resolveMediaPathByClipId(state.spec, clipId);
+        if (!resolved) {
+          setJson(JSON.stringify({ error: 'Clip not found' }), 404);
+          return;
+        }
+        const body = await handleGetTranscript(resolved.path);
+        setJson(body);
+        return;
+      }
+
       // GET /api/search-assets?query=...
       if (pathname === '/api/search-assets' && req.method === 'GET') {
         const query = url.searchParams.get('query') ?? '';
@@ -698,13 +907,13 @@ export function startBridge(win: BrowserWindow): void {
         const wordsAbs = offsetTimedWords(words, timelineStart);
         const capTrack = captionTrackId ?? CAPTIONS_TRACK_ID;
 
-        sendEditToRenderer('add_audio_clip', {
+        await sendEditToRenderer('add_audio_clip', {
           path: audioPath,
           start: timelineStart,
           end: timelineEnd,
           trackId,
         });
-        sendEditToRenderer('add_text_clip', {
+        await sendEditToRenderer('add_text_clip', {
           text: text.trim(),
           start: timelineStart,
           end: timelineEnd,
@@ -811,6 +1020,47 @@ export function startBridge(win: BrowserWindow): void {
           parsed.outputBasename
         );
         setJson(result);
+        return;
+      }
+
+      // POST /api/find-silent-sections  { path?, clipId?, minSilenceDuration?, noiseThresholdDb? }
+      if (pathname === '/api/find-silent-sections' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        let parsed: {
+          path?: string;
+          clipId?: string;
+          minSilenceDuration?: number;
+          noiseThresholdDb?: number;
+        };
+        try {
+          parsed = JSON.parse(body || '{}') as typeof parsed;
+        } catch {
+          setJson(JSON.stringify({ error: 'Invalid JSON' }), 400);
+          return;
+        }
+        let mediaPath = parsed.path?.trim() ?? '';
+        if (!mediaPath && parsed.clipId) {
+          const r = resolveMediaPathByClipId(state.spec, parsed.clipId);
+          if (!r) {
+            setJson(JSON.stringify({ error: 'clipId not found on timeline' }), 404);
+            return;
+          }
+          mediaPath = r.path;
+        }
+        if (!mediaPath) {
+          setJson(JSON.stringify({ error: 'path or clipId required' }), 400);
+          return;
+        }
+        try {
+          const result = await handleFindSilentSections(mediaPath, {
+            minSilenceDurationSec: parsed.minSilenceDuration,
+            noiseDb: parsed.noiseThresholdDb,
+          });
+          setJson(result);
+        } catch (e) {
+          setJson(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }), 500);
+        }
         return;
       }
 
@@ -936,6 +1186,52 @@ export function startBridge(win: BrowserWindow): void {
         return;
       }
 
+      // POST /api/batch-edit — multiple validated edits, sequential ack with final metrics
+      if (pathname === '/api/batch-edit' && req.method === 'POST') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        let parsed: { operations?: Array<{ path: string; body?: string }> };
+        try {
+          parsed = JSON.parse(body || '{}') as { operations?: Array<{ path: string; body?: string }> };
+        } catch {
+          setJson(JSON.stringify({ error: 'Invalid JSON' }), 400);
+          return;
+        }
+        const operations = parsed.operations ?? [];
+        if (!Array.isArray(operations) || operations.length === 0) {
+          setJson(JSON.stringify({ error: 'operations: non-empty array required' }), 400);
+          return;
+        }
+        let last: AgentEditResultMetrics | undefined;
+        for (const op of operations) {
+          const validated = validateBridgeEditBody(op.path, op.body ?? '');
+          if (validated.ok === false) {
+            setJson(JSON.stringify({ error: validated.error, atPath: op.path }), 400);
+            return;
+          }
+          last = await sendEditToRenderer(validated.type, validated.params);
+        }
+        setJson(JSON.stringify({ ok: true, ...last }));
+        return;
+      }
+
+      // GET /api/verify-timeline — full spec + validation for agent self-audit
+      if (pathname === '/api/verify-timeline' && req.method === 'GET') {
+        const spec = state.spec;
+        const summary = summarizeTimeline(spec);
+        const validationIssues = validateTimelineSpec(spec);
+        setJson(
+          JSON.stringify({
+            ok: true,
+            spec,
+            timelineSummary: summary,
+            validationIssues,
+            currentTime: state.currentTime,
+          })
+        );
+        return;
+      }
+
       // Editor mutations - forward to renderer (validated via shared edit-commands)
       if (req.method === 'POST' && getBridgeEditType(pathname)) {
         let body = '';
@@ -945,8 +1241,18 @@ export function startBridge(win: BrowserWindow): void {
           setJson(JSON.stringify({ error: validated.error }), 400);
           return;
         }
-        sendEditToRenderer(validated.type, validated.params);
-        setJson(JSON.stringify({ ok: true }));
+        try {
+          const metrics = await sendEditToRenderer(validated.type, validated.params);
+          setJson(JSON.stringify({ ok: true, ...metrics }));
+        } catch (err) {
+          setJson(
+            JSON.stringify({
+              ok: false,
+              error: err instanceof Error ? err.message : String(err),
+            }),
+            500
+          );
+        }
         return;
       }
 

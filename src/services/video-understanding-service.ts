@@ -8,12 +8,20 @@ import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
+import pLimit from 'p-limit';
 import ffmpeg from 'fluent-ffmpeg';
 import {
   uploadFileToGemini,
   waitForFileActive,
   analyzeVideoSegment,
+  deleteGeminiFile,
+  transcribeAudioFileWithGemini,
 } from './gemini-service';
+import {
+  transcribeAudioLocal,
+  getWhisperModelStatus,
+  DEFAULT_MODEL_NAME,
+} from './local-transcription-service';
 import {
   getAssetByPath,
   upsertAsset,
@@ -23,15 +31,111 @@ import {
   deleteCaptionsForAsset,
   deleteTagsForAsset,
   deleteSegmentsForAsset,
+  deleteTranscriptsForAsset,
   upsertVideoSegment,
   updateFTSIndex,
   storeKeyframeEmbedding,
+  addTranscriptSegments,
 } from '../database';
 import { generateEmbedding } from './embedding-service';
 
-const SEGMENT_DURATION_SEC = 60;
+/**
+ * STT backend selection.
+ *
+ * Resolved once per process from `process.env.STT_BACKEND`:
+ *   "local_whisper"  – use local whisper.cpp (default when model is present)
+ *   "gemini"         – always use Gemini cloud STT
+ *   (unset)          – auto: prefer local_whisper if model file exists, else gemini
+ */
+type SttBackend = 'local_whisper' | 'gemini';
 
-function getVideoDuration(videoPath: string): Promise<number | null> {
+function resolveSttBackend(): SttBackend {
+  const override = process.env.STT_BACKEND?.toLowerCase();
+  if (override === 'gemini') return 'gemini';
+  if (override === 'local_whisper') return 'local_whisper';
+  // Auto: use local Whisper if the default model is already downloaded.
+  const status = getWhisperModelStatus(DEFAULT_MODEL_NAME);
+  return status.present ? 'local_whisper' : 'gemini';
+}
+
+// Resolve once so we log clearly at startup which backend is active.
+const STT_BACKEND: SttBackend = resolveSttBackend();
+console.log(`[VideoUnderstanding] STT backend: ${STT_BACKEND}`);
+
+const SEGMENT_DURATION_SEC = 60;
+const ANALYSIS_CONCURRENCY = 3;
+
+async function detectSceneCutTimes(videoPath: string): Promise<number[]> {
+  return new Promise((resolve) => {
+    const proc = spawn('ffmpeg', [
+      '-hide_banner',
+      '-i',
+      videoPath,
+      '-vf',
+      "select='gt(scene,0.4)',showinfo",
+      '-f',
+      'null',
+      '-',
+    ]);
+    let stderr = '';
+    proc.stderr?.on('data', (d) => {
+      stderr += d.toString();
+    });
+    proc.on('close', () => {
+      const times: number[] = [];
+      const re = /pts_time:([0-9.]+)/g;
+      let m;
+      while ((m = re.exec(stderr)) !== null) {
+        times.push(parseFloat(m[1]));
+      }
+      resolve(times.sort((a, b) => a - b));
+    });
+    proc.on('error', () => resolve([]));
+  });
+}
+
+function buildSegmentWindowsFromDuration(
+  duration: number,
+  cutTimes: number[]
+): Array<{ start: number; end: number }> {
+  const points = [0, ...cutTimes.filter((t) => t > 0 && t < duration), duration];
+  const uniq = points.filter((p, i, a) => i === 0 || p > a[i - 1]! + 0.01);
+  const windows: Array<{ start: number; end: number }> = [];
+  for (let i = 0; i < uniq.length - 1; i++) {
+    const start = uniq[i]!;
+    const end = uniq[i + 1]!;
+    if (end - start >= 0.25) windows.push({ start, end });
+  }
+  if (windows.length === 0) return [{ start: 0, end: duration }];
+  if (windows.length > 200) {
+    const fallback: Array<{ start: number; end: number }> = [];
+    for (let t = 0; t < duration; t += SEGMENT_DURATION_SEC) {
+      fallback.push({ start: t, end: Math.min(t + SEGMENT_DURATION_SEC, duration) });
+    }
+    return fallback;
+  }
+  return windows;
+}
+
+async function extractAudioWavSegment(
+  inputPath: string,
+  start: number,
+  duration: number,
+  outputPath: string
+): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    ffmpeg(inputPath)
+      .inputOptions(['-ss', String(start)])
+      .outputOptions(['-t', String(duration), '-vn', '-ac', '1', '-ar', '16000', '-f', 'wav'])
+      .output(outputPath)
+      .on('end', () => resolve())
+      .on('error', (err) => reject(err))
+      .run();
+  });
+}
+
+/** Duration in seconds (ffprobe). Exported for audio indexing and duration cache. */
+export function getMediaDurationSec(videoPath: string): Promise<number | null> {
   return new Promise((resolve) => {
     const proc = spawn('ffprobe', [
       '-v', 'error',
@@ -57,13 +161,18 @@ function getVideoDuration(videoPath: string): Promise<number | null> {
   });
 }
 
+/** @deprecated Use getMediaDurationSec */
+const getVideoDuration = getMediaDurationSec;
+
 export type UnderstandingProgressStatus =
   | 'segmenting'
   | 'uploading'
   | 'analyzing'
   | 'embedding'
   | 'completed'
-  | 'failed';
+  | 'failed'
+  /** Analysis queue: waiting behind other jobs */
+  | 'queued';
 
 export interface UnderstandingProgress {
   assetPath: string;
@@ -121,6 +230,23 @@ async function chunkVideoIntoSegments(
   return segmentPaths;
 }
 
+async function extractVideoSegmentToPath(
+  inputPath: string,
+  start: number,
+  duration: number,
+  outputPath: string
+): Promise<void> {
+  await new Promise<void>((resolve, reject) => {
+    ffmpeg(inputPath)
+      .inputOptions(['-ss', String(start)])
+      .outputOptions(['-t', String(duration), '-c', 'copy'])
+      .output(outputPath)
+      .on('end', () => resolve())
+      .on('error', (err) => reject(err))
+      .run();
+  });
+}
+
 /**
  * Run the full video understanding pipeline
  */
@@ -170,50 +296,71 @@ export async function runVideoUnderstanding(
       throw new Error('Could not get video duration');
     }
 
-    const totalChunksHint = Math.ceil(duration / SEGMENT_DURATION_SEC);
     sendProgress({
       assetPath,
       status: 'segmenting',
-      message: `Splitting into ~${totalChunksHint} segment(s) with FFmpeg (can take a minute)…`,
-      totalSegments: totalChunksHint,
+      message: 'Detecting shot boundaries (scene cuts)…',
+      segmentIndex: 0,
+      totalSegments: 1,
+    });
+
+    const cutTimes = await detectSceneCutTimes(assetPath);
+    const windows = buildSegmentWindowsFromDuration(duration, cutTimes);
+    const totalSegments = windows.length;
+
+    sendProgress({
+      assetPath,
+      status: 'segmenting',
+      message: `Extracting ${totalSegments} segment(s) to temp files…`,
+      totalSegments,
       segmentIndex: 0,
     });
 
-    const segmentPaths = await chunkVideoIntoSegments(
-      assetPath,
-      duration,
-      tempDir,
-      (chunkIndex, totalChunks) => {
-        const st = chunkIndex * SEGMENT_DURATION_SEC;
-        const et = Math.min(st + SEGMENT_DURATION_SEC, duration);
-        sendProgress({
-          assetPath,
-          status: 'segmenting',
-          segmentIndex: chunkIndex,
-          totalSegments: totalChunks,
-          segmentStartTime: st,
-          segmentEndTime: et,
-          message: `Splitting segment ${chunkIndex + 1}/${totalChunks}…`,
-        });
-      }
-    );
-    const totalSegments = segmentPaths.length;
+    const segmentPaths: string[] = [];
+    for (let i = 0; i < windows.length; i++) {
+      if (signal.aborted) throw new Error('Cancelled');
+      const { start, end } = windows[i]!;
+      const p = path.join(tempDir, `segment_${i}.mp4`);
+      await extractVideoSegmentToPath(assetPath, start, end - start, p);
+      segmentPaths.push(p);
+      sendProgress({
+        assetPath,
+        status: 'segmenting',
+        segmentIndex: i,
+        totalSegments,
+        segmentStartTime: start,
+        segmentEndTime: end,
+        message: `Extracted segment ${i + 1}/${totalSegments}…`,
+      });
+    }
 
     // Clear existing video understanding data for this asset
     deleteSegmentsForAsset(asset.id);
     deleteCaptionsForAsset(asset.id);
     deleteTagsForAsset(asset.id, 'vlm');
+    deleteTranscriptsForAsset(asset.id);
 
     const allTags = new Set<string>();
 
-    for (let i = 0; i < segmentPaths.length; i++) {
+    const jobs = windows.map((w, i) => ({
+      startTime: w.start,
+      endTime: w.end,
+      index: i,
+      segmentPath: segmentPaths[i]!,
+    }));
+
+    const limit = pLimit(ANALYSIS_CONCURRENCY);
+    await Promise.all(
+      jobs.map((job) =>
+        limit(async () => {
+      const i = job.index;
+      const startTime = job.startTime;
+      const endTime = job.endTime;
+      const segmentPath = job.segmentPath;
+
       if (signal.aborted) {
         throw new Error('Cancelled');
       }
-
-      const segmentPath = segmentPaths[i];
-      const startTime = i * SEGMENT_DURATION_SEC;
-      const endTime = Math.min(startTime + SEGMENT_DURATION_SEC, duration);
 
       try {
         sendProgress({
@@ -226,7 +373,7 @@ export async function runVideoUnderstanding(
           message: `Uploading segment ${i + 1}/${totalSegments}...`,
         });
 
-        const { fileUri, mimeType } = await uploadFileToGemini(segmentPath);
+        const { fileUri, mimeType, resourceName } = await uploadFileToGemini(segmentPath);
 
         if (signal.aborted) {
           throw new Error('Cancelled');
@@ -265,7 +412,13 @@ export async function runVideoUnderstanding(
           contextPrompt ?? undefined
         );
 
-        // Store in video_segments
+        await deleteGeminiFile(resourceName);
+
+        const structuredJson =
+          analysis.structured && typeof analysis.structured === 'object'
+            ? JSON.stringify(analysis.structured)
+            : null;
+
         upsertVideoSegment(
           asset.id,
           i,
@@ -273,11 +426,43 @@ export async function runVideoUnderstanding(
           endTime,
           analysis.description,
           JSON.stringify(analysis.tags),
-          JSON.stringify(analysis.key_moments)
+          JSON.stringify(analysis.key_moments),
+          structuredJson
         );
 
-        // Store caption for FTS/keyframe search
         const caption = addCaption(asset.id, analysis.description, startTime);
+
+        const wavPath = path.join(tempDir, `seg_${i}_stt.wav`);
+        try {
+          await extractAudioWavSegment(assetPath, startTime, endTime - startTime, wavPath);
+          if (STT_BACKEND === 'local_whisper') {
+            const result = await transcribeAudioLocal(wavPath, startTime);
+            if (result.segments.length > 0) {
+              addTranscriptSegments(
+                asset.id,
+                result.segments.map((s) => ({
+                  text: s.text,
+                  start_time: s.start,
+                  end_time: s.end,
+                })),
+                'local_whisper'
+              );
+            }
+          } else {
+            const transcriptText = await transcribeAudioFileWithGemini(wavPath);
+            if (transcriptText.trim()) {
+              addTranscriptSegments(
+                asset.id,
+                [{ text: transcriptText, start_time: startTime, end_time: endTime }],
+                'gemini'
+              );
+            }
+          }
+        } catch (sttErr) {
+          console.warn('[VideoUnderstanding] STT segment failed:', sttErr);
+        } finally {
+          await fs.rm(wavPath, { force: true }).catch(() => undefined);
+        }
 
         sendProgress({
           assetPath,
@@ -289,16 +474,13 @@ export async function runVideoUnderstanding(
           message: `Indexing segment ${i + 1}/${totalSegments} for search…`,
         });
 
-        // Store keyframe embedding
         const embedding = await generateEmbedding(analysis.description);
         storeKeyframeEmbedding(asset.id, caption.id, embedding);
 
-        // Collect tags for asset-level tagging
         for (const tag of analysis.tags) {
           allTags.add(tag.toLowerCase().trim());
         }
 
-        // Emit done state with analysis result for the dialog
         sendProgress({
           assetPath,
           status: 'embedding',
@@ -325,9 +507,10 @@ export async function runVideoUnderstanding(
           message: `Segment ${i + 1} failed: ${err.message}`,
           error: err.message,
         });
-        // Continue with next segment
       }
-    }
+        })
+      )
+    );
 
     // Add all unique tags at asset level
     if (allTags.size > 0) {
@@ -470,7 +653,7 @@ export async function retryVideoSegment(
       message: `Uploading segment ${segmentIndex + 1}…`,
     });
 
-    const { fileUri, mimeType } = await uploadFileToGemini(segmentPath);
+    const { fileUri, mimeType, resourceName } = await uploadFileToGemini(segmentPath);
 
     sendProgress({
       assetPath,
@@ -501,6 +684,13 @@ export async function retryVideoSegment(
       contextPrompt ?? undefined
     );
 
+    await deleteGeminiFile(resourceName);
+
+    const structuredJson =
+      analysis.structured && typeof analysis.structured === 'object'
+        ? JSON.stringify(analysis.structured)
+        : null;
+
     upsertVideoSegment(
       asset.id,
       segmentIndex,
@@ -508,7 +698,8 @@ export async function retryVideoSegment(
       endTime,
       analysis.description,
       JSON.stringify(analysis.tags),
-      JSON.stringify(analysis.key_moments)
+      JSON.stringify(analysis.key_moments),
+      structuredJson
     );
 
     const caption = addCaption(asset.id, analysis.description, startTime);

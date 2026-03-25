@@ -65,18 +65,31 @@ function forwardMessagePartUpdated(ev: EventAny, sessionId: string, send: SendTo
     }
     case 'tool': {
       const tool = part.tool as string;
+      /** Matches @opencode-ai/sdk ToolState (pending | running | completed | error). */
       const state = part.state as {
         status: string;
         input?: Record<string, unknown>;
         title?: string;
+        output?: string;
+        error?: string;
       };
       log(`  ↳ Tool: ${tool}  status=${state.status}`);
-      send('agent:tool', {
+      const payload: {
+        tool: string;
+        status: string;
+        title: string;
+        input: Record<string, unknown>;
+        output?: string;
+        error?: string;
+      } = {
         tool,
         status: state.status,
-        title: state.title ?? tool,
+        title: typeof state.title === 'string' && state.title.trim() ? state.title : tool,
         input: state.input ?? {},
-      });
+      };
+      if (typeof state.output === 'string') payload.output = state.output;
+      if (typeof state.error === 'string') payload.error = state.error;
+      send('agent:tool', payload);
       break;
     }
     case 'todo': {
@@ -151,7 +164,16 @@ function forwardMessagePartUpdated(ev: EventAny, sessionId: string, send: SendTo
 let currentSessionId: string | null = null;
 let activeStream: AsyncGenerator<unknown> | null = null;
 
-export type ChatMessageFromHistory = { role: 'user' | 'assistant' | 'tool'; text: string; toolName?: string };
+export type ChatMessageFromHistory = {
+  role: 'user' | 'assistant' | 'tool';
+  text: string;
+  toolName?: string;
+  toolStatus?: 'completed' | 'error';
+  toolInput?: Record<string, unknown>;
+  /** From `ToolStateCompleted.output` when loading persisted messages. */
+  toolOutput?: string;
+  toolError?: string;
+};
 
 type SessionListRow = {
   id: string;
@@ -167,7 +189,18 @@ function log(msg: string, ...args: unknown[]) {
 function parseMessagesFromOpenCodeRaw(
   rawMessages: Array<{
     info: { role: string };
-    parts: Array<{ type: string; text?: string; tool?: string }>;
+    parts: Array<{
+      type: string;
+      text?: string;
+      tool?: string;
+      state?: {
+        status?: string;
+        input?: Record<string, unknown>;
+        output?: string;
+        error?: string;
+        title?: string;
+      };
+    }>;
   }>
 ): ChatMessageFromHistory[] {
   const messages: ChatMessageFromHistory[] = [];
@@ -180,7 +213,21 @@ function parseMessagesFromOpenCodeRaw(
       messages.push({ role: role as 'user' | 'assistant', text: textParts.join('\n') });
     }
     for (const p of toolParts) {
-      messages.push({ role: 'tool', text: `✓ ${p.tool}`, toolName: p.tool });
+      const tool = p.tool as string;
+      const state = p.state;
+      const status = state?.status;
+      const title =
+        typeof state?.title === 'string' && state.title.trim() ? state.title.trim() : tool;
+      const row: ChatMessageFromHistory = {
+        role: 'tool',
+        text: status === 'error' ? `✗ ${title}` : `✓ ${title}`,
+        toolName: tool,
+        toolStatus: status === 'error' ? 'error' : 'completed',
+        toolInput: state?.input,
+      };
+      if (status === 'completed' && typeof state?.output === 'string') row.toolOutput = state.output;
+      if (status === 'error' && typeof state?.error === 'string') row.toolError = state.error;
+      messages.push(row);
     }
   }
   return messages;
@@ -235,11 +282,7 @@ export async function loadOpenCodeSession(
   }
   currentSessionId = sessionId;
   const msgRes = await client.session.messages({ path: { id: sessionId } });
-  const rawMessages =
-    (msgRes.data as Array<{
-      info: { role: string };
-      parts: Array<{ type: string; text?: string; tool?: string }>;
-    }>) ?? [];
+  const rawMessages = (msgRes.data as Parameters<typeof parseMessagesFromOpenCodeRaw>[0]) ?? [];
   const messages = parseMessagesFromOpenCodeRaw(rawMessages);
   log(`Loaded ${messages.length} messages from session ${sessionId}`);
   return { sessionId, messages };
@@ -274,11 +317,7 @@ export async function fetchSessionHistory(workspaceFolder: string | null): Promi
   }
 
   const msgRes = await client.session.messages({ path: { id: sessionId } });
-  const rawMessages =
-    (msgRes.data as Array<{
-      info: { role: string };
-      parts: Array<{ type: string; text?: string; tool?: string }>;
-    }>) ?? [];
+  const rawMessages = (msgRes.data as Parameters<typeof parseMessagesFromOpenCodeRaw>[0]) ?? [];
 
   const messages = parseMessagesFromOpenCodeRaw(rawMessages);
 

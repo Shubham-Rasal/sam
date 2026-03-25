@@ -8,11 +8,16 @@ import fs from 'node:fs';
 import { app } from 'electron';
 import { runVideoUnderstanding } from './video-understanding-service';
 import type { UnderstandingProgress, ProgressCallback } from './video-understanding-service';
+import { runImageIndexing, runAudioIndexing, runDocumentIndexing } from './asset-indexing-service';
+
+export type AnalysisJobKind = 'video' | 'image' | 'audio' | 'document';
 
 export interface QueueEntry {
   assetPath: string;
   workspaceId: number | null;
   contextPrompt: string | null;
+  /** Defaults to `video` for backward compatibility. */
+  kind?: AnalysisJobKind;
 }
 
 export interface QueueProgress extends UnderstandingProgress {
@@ -46,6 +51,7 @@ function loadPersistedQueue(): void {
             assetPath: e.assetPath,
             workspaceId: e.workspaceId ?? null,
             contextPrompt: e.contextPrompt ?? null,
+            kind: (e as QueueEntry).kind ?? 'video',
           });
         }
       }
@@ -95,26 +101,34 @@ function processNext(): void {
   currentAssetPath = entry.assetPath;
 
   const totalQueued = queue.length + 1;
+  const kind: AnalysisJobKind = entry.kind ?? 'video';
+
   sendProgress({
     assetPath: entry.assetPath,
     status: 'segmenting',
     queuePosition: 0,
     totalQueued,
-    message: 'Starting analysis…',
+    message: kind === 'video' ? 'Starting analysis…' : `Starting ${kind} indexing…`,
   });
 
-  runVideoUnderstanding(
-    entry.assetPath,
-    entry.workspaceId,
-    entry.contextPrompt,
-    (p) => {
-      sendProgress({
-        ...p,
-        queuePosition: 0,
-        totalQueued: queue.length + 1,
-      });
-    }
-  )
+  const progressWrap = (p: UnderstandingProgress) => {
+    sendProgress({
+      ...p,
+      queuePosition: 0,
+      totalQueued: queue.length + 1,
+    });
+  };
+
+  const runJob =
+    kind === 'video'
+      ? () => runVideoUnderstanding(entry.assetPath, entry.workspaceId, entry.contextPrompt, progressWrap)
+      : kind === 'image'
+        ? () => runImageIndexing(entry.assetPath, entry.workspaceId, entry.contextPrompt, progressWrap)
+        : kind === 'audio'
+          ? () => runAudioIndexing(entry.assetPath, entry.workspaceId, entry.contextPrompt, progressWrap)
+          : () => runDocumentIndexing(entry.assetPath, entry.workspaceId, entry.contextPrompt, progressWrap);
+
+  runJob()
     .then(() => {
       sendProgress({
         assetPath: entry.assetPath,
@@ -162,8 +176,13 @@ export function enqueue(
     progressCallback = onProgress;
   }
 
+  const normalized: QueueEntry = {
+    ...entry,
+    kind: entry.kind ?? 'video',
+  };
+
   const position = queue.length + (isProcessing ? 1 : 0);
-  queue.push(entry);
+  queue.push(normalized);
   savePersistedQueue();
 
   if (!isProcessing) {

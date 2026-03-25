@@ -10,6 +10,10 @@ import path from 'node:path';
 const GEMINI_API_KEY =
   process.env.GEMINI_API_KEY;
 
+/** Nano Banana / Nano Banana 2 — see https://ai.google.dev/gemini-api/docs/image-generation */
+const STUDIO_IMAGE_MODEL =
+  process.env.GEMINI_STUDIO_IMAGE_MODEL?.trim() || 'gemini-2.5-flash-image';
+
 const BASE_URL = 'https://generativelanguage.googleapis.com';
 
 export interface ParsedPrompt {
@@ -126,7 +130,7 @@ function getMimeTypeForPath(filePath: string): string {
 export async function uploadFileToGemini(
   filePath: string,
   mimeType?: string
-): Promise<{ fileUri: string; mimeType: string }> {
+): Promise<{ fileUri: string; mimeType: string; resourceName: string }> {
   if (!GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
   }
@@ -184,10 +188,26 @@ export async function uploadFileToGemini(
     throw new Error('Gemini File API: no file in upload response');
   }
 
-  const fileUri = file.uri ?? `https://generativelanguage.googleapis.com/v1beta/${file.name}`;
+  const resourceName = file.name ?? '';
+  const fileUri = file.uri ?? `https://generativelanguage.googleapis.com/v1beta/${resourceName}`;
   const resultMime = file.mimeType ?? resolvedMime;
 
-  return { fileUri, mimeType: resultMime };
+  return { fileUri, mimeType: resultMime, resourceName };
+}
+
+/**
+ * Delete an uploaded file from Gemini File API (free quota / privacy).
+ */
+export async function deleteGeminiFile(resourceName: string): Promise<void> {
+  if (!GEMINI_API_KEY || !resourceName) return;
+  const name = resourceName.startsWith('files/') ? resourceName : resourceName.replace(/^.*\/v1beta\//, '');
+  if (!name) return;
+  const url = `${BASE_URL}/v1beta/${name}?key=${GEMINI_API_KEY}`;
+  const res = await fetch(url, { method: 'DELETE' });
+  if (!res.ok && res.status !== 404) {
+    const t = await res.text();
+    console.warn('[Gemini] File delete failed:', res.status, t);
+  }
 }
 
 /**
@@ -230,10 +250,21 @@ export async function waitForFileActive(
   throw new Error('Gemini file did not become ACTIVE within timeout');
 }
 
+/** Controlled vocabulary fields for search (stored as JSON on segments). */
+export interface VideoSegmentStructuredMetadata {
+  shot_type?: 'close_up' | 'medium' | 'wide' | 'aerial' | 'pov' | 'other';
+  setting?: 'indoor' | 'outdoor' | 'studio' | 'mixed';
+  mood?: 'energetic' | 'calm' | 'tense' | 'emotional' | 'neutral';
+  lighting?: 'natural' | 'artificial' | 'golden_hour' | 'low_light' | 'mixed';
+  subject?: string[];
+  action?: string[];
+}
+
 export interface VideoSegmentAnalysis {
   description: string;
   tags: string[];
   key_moments: Array<{ offset: number; description: string }>;
+  structured?: VideoSegmentStructuredMetadata;
 }
 
 const VIDEO_ANALYSIS_SCHEMA = {
@@ -259,6 +290,26 @@ const VIDEO_ANALYSIS_SCHEMA = {
         required: ['offset', 'description'],
       },
       description: 'Notable sub-segment moments with timestamps',
+    },
+    structured: {
+      type: 'object',
+      properties: {
+        shot_type: {
+          type: 'string',
+          enum: ['close_up', 'medium', 'wide', 'aerial', 'pov', 'other'],
+        },
+        setting: { type: 'string', enum: ['indoor', 'outdoor', 'studio', 'mixed'] },
+        mood: {
+          type: 'string',
+          enum: ['energetic', 'calm', 'tense', 'emotional', 'neutral'],
+        },
+        lighting: {
+          type: 'string',
+          enum: ['natural', 'artificial', 'golden_hour', 'low_light', 'mixed'],
+        },
+        subject: { type: 'array', items: { type: 'string' } },
+        action: { type: 'array', items: { type: 'string' } },
+      },
     },
   },
   required: ['description', 'tags', 'key_moments'],
@@ -301,6 +352,7 @@ Return JSON with:
 - description: 2-3 sentence summary
 - tags: 5-15 keyword tags (objects, actions, scenes, mood, etc.) for search
 - key_moments: array of {offset, description} for notable sub-segment moments (offset in seconds from segment start)
+- structured: always set shot_type, setting, mood, lighting, subject (string array), and action (string array) using only the allowed enum values from the schema (no synonyms).
 ${contextText}
 
 Return valid JSON only.`;
@@ -370,7 +422,87 @@ Return valid JSON only.`;
   if (!Array.isArray(parsed.key_moments)) {
     parsed.key_moments = [];
   }
+  if (!parsed.structured || typeof parsed.structured !== 'object') {
+    delete parsed.structured;
+  }
   return parsed;
+}
+
+const TRANSCRIBE_SCHEMA = {
+  type: 'object',
+  properties: {
+    transcript: {
+      type: 'string',
+      description: 'Verbatim transcription of all spoken words; empty if no speech',
+    },
+  },
+  required: ['transcript'],
+};
+
+/**
+ * Transcribe speech in an audio file (WAV/MP3) using Gemini — real STT, not vision paraphrase.
+ */
+export async function transcribeAudioFileWithGemini(audioFilePath: string): Promise<string> {
+  if (!GEMINI_API_KEY) {
+    throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
+  }
+  if (!fs.existsSync(audioFilePath)) {
+    throw new Error(`Audio file not found: ${audioFilePath}`);
+  }
+  const lower = audioFilePath.toLowerCase();
+  const mime = lower.endsWith('.wav')
+    ? 'audio/wav'
+    : lower.endsWith('.mp3')
+      ? 'audio/mpeg'
+      : lower.endsWith('.m4a') || lower.endsWith('.m4b')
+        ? 'audio/mp4'
+        : lower.endsWith('.aac')
+          ? 'audio/aac'
+          : lower.endsWith('.flac')
+            ? 'audio/flac'
+            : lower.endsWith('.ogg') || lower.endsWith('.opus')
+              ? 'audio/ogg'
+              : 'audio/wav';
+  const { fileUri, mimeType: resolvedMime, resourceName } = await uploadFileToGemini(audioFilePath, mime);
+  try {
+    await waitForFileActive(fileUri);
+    const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { file_data: { file_uri: fileUri, mime_type: resolvedMime } },
+              {
+                text: `Transcribe all spoken words in this audio verbatim. Use the same language as the speech. If there is no speech, return an empty transcript. Return JSON only.`,
+              },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: TRANSCRIBE_SCHEMA,
+          temperature: 0.1,
+        },
+      }),
+    });
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Gemini transcribe error ${response.status}: ${errText}`);
+    }
+    interface GeminiResponse {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    }
+    const data = (await response.json()) as GeminiResponse;
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (!text) return '';
+    const parsed = JSON.parse(text) as { transcript?: string };
+    return typeof parsed.transcript === 'string' ? parsed.transcript.trim() : '';
+  } finally {
+    await deleteGeminiFile(resourceName);
+  }
 }
 
 // --- On-demand asset analysis (OpenCode analyse_asset tool) ---
@@ -578,15 +710,113 @@ export async function analyseAssetDirect(
 
   // video
   const mimeType = getMimeTypeForPath(filePath);
-  const { fileUri, mimeType: resolvedMime } = await uploadFileToGemini(filePath, mimeType);
-  await waitForFileActive(fileUri);
+  const { fileUri, mimeType: resolvedMime, resourceName } = await uploadFileToGemini(filePath, mimeType);
+  try {
+    await waitForFileActive(fileUri);
 
-  const prompt = `You are a video editor assistant. Analyze the entire video (all visible and audible content).
+    const prompt = `You are a video editor assistant. Analyze the entire video (all visible and audible content).
 Describe the narrative, setting, actions, and mood. List searchable tags and key moments with timestamps in seconds from the start of the file.
 In transcript, include spoken dialogue and important non-speech audio cues in plain text.${contextText}
 
 Return valid JSON only per schema.`;
 
+    if (!GEMINI_API_KEY) {
+      throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
+    }
+    const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { file_data: { file_uri: fileUri, mime_type: resolvedMime } },
+              { text: prompt },
+            ],
+          },
+        ],
+        generationConfig: {
+          responseMimeType: 'application/json',
+          responseSchema: ASSET_ANALYSIS_SCHEMA,
+          temperature: 0.2,
+        },
+      }),
+    });
+    if (!response.ok) {
+      const errText = await response.text();
+      throw new Error(`Gemini API error ${response.status}: ${errText}`);
+    }
+    interface GeminiResponse {
+      candidates?: { content?: { parts?: { text?: string }[] } }[];
+    }
+    const data = (await response.json()) as GeminiResponse;
+    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    if (!text) {
+      throw new Error('No response from Gemini');
+    }
+    const partial = parseAssetAnalysisJson(text);
+    return {
+      assetType: 'video',
+      description: partial.description,
+      tags: partial.tags,
+      key_moments: partial.key_moments,
+      transcript: partial.transcript,
+    };
+  } finally {
+    await deleteGeminiFile(resourceName);
+  }
+}
+
+// --- Studio: story decomposition + Nano Banana (Gemini native image) ---
+
+export interface StorySegmentPayload {
+  title: string;
+  description: string;
+  /** Detailed image-generation prompt; should incorporate character consistency. */
+  imagePrompt: string;
+}
+
+export interface StoryDecompositionResult {
+  /** Shared visual / character bible for all scenes (consistency). */
+  characterNotes: string;
+  /** Up to 8 segments. */
+  segments: StorySegmentPayload[];
+}
+
+const STORY_SEGMENTS_SCHEMA = {
+  type: 'object',
+  properties: {
+    characterNotes: {
+      type: 'string',
+      description:
+        'Concise visual bible: recurring characters, outfits, palette, art style, and continuity rules so every scene matches.',
+    },
+    segments: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          title: { type: 'string', description: 'Short scene title' },
+          description: { type: 'string', description: 'What happens in this scene (narrative)' },
+          imagePrompt: {
+            type: 'string',
+            description:
+              'Single detailed image prompt for this shot; must align with characterNotes and prior scenes.',
+          },
+        },
+        required: ['title', 'description', 'imagePrompt'],
+      },
+      maxItems: 8,
+    },
+  },
+  required: ['characterNotes', 'segments'],
+};
+
+/**
+ * Decompose a user story into segments with shared character notes for visual consistency.
+ */
+export async function generateStorySegments(story: string): Promise<StoryDecompositionResult> {
   if (!GEMINI_API_KEY) {
     throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
   }
@@ -598,22 +828,32 @@ Return valid JSON only per schema.`;
       contents: [
         {
           parts: [
-            { file_data: { file_uri: fileUri, mime_type: resolvedMime } },
-            { text: prompt },
+            {
+              text: `You are a film storyboard assistant. Given the story below, produce a characterNotes field (visual bible for consistency across all shots) and 3–8 segments. Each segment must have title, description, and a standalone imagePrompt that embeds the same character and style details from characterNotes.
+
+Story:
+"""
+${story}
+"""
+
+Return valid JSON only.`,
+            },
           ],
         },
       ],
       generationConfig: {
         responseMimeType: 'application/json',
-        responseSchema: ASSET_ANALYSIS_SCHEMA,
-        temperature: 0.2,
+        responseSchema: STORY_SEGMENTS_SCHEMA,
+        temperature: 0.35,
       },
     }),
   });
+
   if (!response.ok) {
     const errText = await response.text();
     throw new Error(`Gemini API error ${response.status}: ${errText}`);
   }
+
   interface GeminiResponse {
     candidates?: { content?: { parts?: { text?: string }[] } }[];
   }
@@ -622,13 +862,117 @@ Return valid JSON only per schema.`;
   if (!text) {
     throw new Error('No response from Gemini');
   }
-  const partial = parseAssetAnalysisJson(text);
-  return {
-    assetType: 'video',
-    description: partial.description,
-    tags: partial.tags,
-    key_moments: partial.key_moments,
-    transcript: partial.transcript,
+  const parsed = JSON.parse(text) as StoryDecompositionResult;
+  if (!parsed.characterNotes || typeof parsed.characterNotes !== 'string') {
+    parsed.characterNotes = '';
+  }
+  if (!Array.isArray(parsed.segments)) {
+    parsed.segments = [];
+  }
+  parsed.segments = parsed.segments.slice(0, 8).map((s) => ({
+    title: typeof s.title === 'string' ? s.title : 'Scene',
+    description: typeof s.description === 'string' ? s.description : '',
+    imagePrompt: typeof s.imagePrompt === 'string' ? s.imagePrompt : '',
+  }));
+  return parsed;
+}
+
+export interface GeneratedImageResult {
+  base64: string;
+  mimeType: string;
+}
+
+function extractInlineImageFromGenerateContentJson(data: unknown): GeneratedImageResult | null {
+  type Inline = { mimeType?: string; mime_type?: string; data?: string };
+  type Part = { text?: string; inlineData?: Inline; inline_data?: Inline };
+  const root = data as {
+    candidates?: Array<{ content?: { parts?: Part[] } }>;
   };
+  const parts = root.candidates?.[0]?.content?.parts;
+  if (!parts?.length) return null;
+  for (const part of parts) {
+    const inline = part.inlineData ?? part.inline_data;
+    const b64 = inline?.data;
+    if (b64 && typeof b64 === 'string') {
+      const mimeType = inline?.mimeType ?? inline?.mime_type ?? 'image/png';
+      return { base64: b64, mimeType };
+    }
+  }
+  return null;
+}
+
+/**
+ * Text-to-image via Nano Banana (Gemini native image models, e.g. `gemini-2.5-flash-image`).
+ * Override model with `GEMINI_STUDIO_IMAGE_MODEL` (e.g. `gemini-3.1-flash-image-preview`).
+ * @see https://ai.google.dev/gemini-api/docs/image-generation
+ */
+export async function generateImageFromPrompt(
+  prompt: string,
+  styleRef?: string
+): Promise<GeneratedImageResult> {
+  if (!GEMINI_API_KEY) {
+    throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
+  }
+  const fullPrompt = styleRef?.trim()
+    ? `${prompt.trim()}\n\nStyle / continuity reference: ${styleRef.trim()}`
+    : prompt.trim();
+
+  const url = `${BASE_URL}/v1beta/models/${encodeURIComponent(STUDIO_IMAGE_MODEL)}:generateContent?key=${GEMINI_API_KEY}`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: fullPrompt }],
+        },
+      ],
+      generationConfig: {
+        responseModalities: ['IMAGE'],
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Nano Banana (image) API error ${response.status}: ${errText}`);
+  }
+
+  const data = await response.json();
+  const extracted = extractInlineImageFromGenerateContentJson(data);
+  if (extracted) {
+    return extracted;
+  }
+
+  // Some models return TEXT + IMAGE; retry modality mix if server ignored IMAGE-only
+  const response2 = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: fullPrompt }],
+        },
+      ],
+      generationConfig: {
+        responseModalities: ['TEXT', 'IMAGE'],
+      },
+    }),
+  });
+
+  if (!response2.ok) {
+    const errText = await response2.text();
+    throw new Error(`Nano Banana (image) API error ${response2.status}: ${errText}`);
+  }
+
+  const data2 = await response2.json();
+  const extracted2 = extractInlineImageFromGenerateContentJson(data2);
+  if (extracted2) {
+    return extracted2;
+  }
+
+  throw new Error('No image in Nano Banana response (expected inline image data)');
 }
 
