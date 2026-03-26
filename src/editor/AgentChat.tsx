@@ -7,8 +7,10 @@ function formatModelDisplayName(model: string): string {
   return tail.replace(/-/g, ' ');
 }
 
-function agentModeLabel(mode: 'explore' | 'edit'): 'Explore' | 'Edit' {
-  return mode === 'explore' ? 'Explore' : 'Edit';
+function agentModeLabel(mode: 'explore' | 'edit' | 'studio'): 'Explore' | 'Edit' | 'Studio' {
+  if (mode === 'explore') return 'Explore';
+  if (mode === 'studio') return 'Studio';
+  return 'Edit';
 }
 
 /** Electron: real path for a File from input/drag; empty if unavailable. */
@@ -243,8 +245,10 @@ interface AgentChatProps {
   workspaceFolder: string | null;
   spec?: unknown;
   currentTime?: number;
-  agentMode?: 'explore' | 'edit';
-  onAgentModeChange?: (mode: 'explore' | 'edit') => void;
+  agentMode?: 'explore' | 'edit' | 'studio';
+  onAgentModeChange?: (mode: 'explore' | 'edit' | 'studio') => void;
+  /** When agentMode is Studio, sent to the agent as JSON context. */
+  studioContext?: unknown;
   /** Called after media is copied into the workspace and registered (refresh asset list). */
   onWorkspaceMediaImport?: () => void;
   /** Lifted from parent — OpenCode todo stream (single IPC subscription in VideoEditor). */
@@ -320,6 +324,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
   currentTime = 0,
   agentMode = 'edit',
   onAgentModeChange,
+  studioContext,
   onWorkspaceMediaImport,
   streamingTodos,
   setStreamingTodos,
@@ -603,7 +608,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
       }
     });
 
-    const unsubDone = api.onDone?.(() => {
+    const unsubDone = api.onDone?.((donePayload?: { cancelled?: boolean }) => {
       void refreshSessionsList();
       const sync = window.electronAPI?.agent as
         | { getCurrentSessionId?: () => Promise<string | null> }
@@ -614,15 +619,21 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
       setIsRunning(false);
       setActiveTools([]);
       setAgentQuestionText(null);
+      const cancelled = donePayload?.cancelled === true;
       const reasoning = streamingReasoningRef.current;
       const todos = streamingTodosRef.current;
       const reasoningFromParts = completedReasoningPartsRef.current
         .filter((m) => m.kind === 'reasoning' && m.text)
         .map((m) => m.text!);
-      const text = stripAssistantTextOfReasoning(rawStreamingTextRef.current, [
+      let text = stripAssistantTextOfReasoning(rawStreamingTextRef.current, [
         ...reasoningFromParts,
         reasoning,
       ]);
+      if (cancelled) {
+        text = text.trim()
+          ? `${text.trim()}\n\n— Stopped.`
+          : '— Stopped.';
+      }
       onTodoTurnComplete?.(todos);
       setStreamingReasoning('');
       setStreamingTodos([]);
@@ -766,6 +777,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
           currentTime: currentTimeRef.current,
           workspaceFolder,
           agentMode,
+          ...(agentMode === 'studio' && studioContext != null ? { studioContext } : {}),
         });
       } catch (err) {
         setIsRunning(false);
@@ -777,7 +789,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
         setIsRunning(false);
       }
     },
-    [workspaceFolder, spec, agentMode, onAgentTurnStart]
+    [workspaceFolder, spec, agentMode, studioContext, onAgentTurnStart]
   );
 
   const handleNewChat = useCallback(() => {
@@ -795,9 +807,34 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
     setAgentQuestionText(null);
   }, [onAgentChatClear, setStreamingTodos, streamingTodosRef]);
 
-  const handleCancel = useCallback(() => {
-    window.electronAPI?.agent?.cancel?.();
+  const handleCancel = useCallback(async () => {
+    try {
+      await window.electronAPI?.agent?.cancel?.();
+    } catch {
+      /* ignore */
+    }
   }, []);
+
+  useEffect(() => {
+    if (!isRunning) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        void handleCancel();
+        return;
+      }
+      if (e.key === 'c' && e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) {
+        const el = e.target as HTMLElement | null;
+        const tag = el?.tagName ?? '';
+        if (tag !== 'TEXTAREA' && tag !== 'INPUT' && !el?.isContentEditable) {
+          e.preventDefault();
+          void handleCancel();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [isRunning, handleCancel]);
 
   const handlePermissionResponse = useCallback(
     (response: 'once' | 'always' | 'reject') => {
@@ -1152,15 +1189,6 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
             {importNotice}
           </div>
         )}
-        {isRunning && (
-          <div className="editor-cursor-chat-composer-actions">
-            <div className="editor-cursor-chat-composer-actions-right">
-              <button type="button" className="editor-cursor-chat-stop-hint" onClick={handleCancel}>
-                Stop <kbd className="editor-cursor-chat-kbd">^C</kbd>
-              </button>
-            </div>
-          </div>
-        )}
 
         <form onSubmit={handleSubmit} className="editor-cursor-chat-form">
           <div className="editor-cursor-chat-input-shell">
@@ -1232,6 +1260,21 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
                             <span className="editor-cursor-chat-dropdown-hint">Apply changes to the timeline</span>
                           </button>
                         </li>
+                        <li>
+                          <button
+                            type="button"
+                            className="editor-cursor-chat-dropdown-item"
+                            onClick={() => {
+                              onAgentModeChange('studio');
+                              setModeMenuOpen(false);
+                            }}
+                          >
+                            Studio
+                            <span className="editor-cursor-chat-dropdown-hint">
+                              Plan scenes with the AI Studio workspace
+                            </span>
+                          </button>
+                        </li>
                       </ul>
                     )}
                   </div>
@@ -1281,7 +1324,15 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
 
               <div className="editor-cursor-chat-toolbar-right">
                 {isRunning && (
-                  <span className="editor-cursor-chat-status-ring" title="Working" aria-hidden />
+                  <button
+                    type="button"
+                    className="editor-cursor-chat-icon-btn editor-cursor-chat-toolbar-icon editor-cursor-chat-stop-pause-btn"
+                    title="Stop generation (Esc)"
+                    aria-label="Stop generation"
+                    onClick={() => void handleCancel()}
+                  >
+                    <IconPause />
+                  </button>
                 )}
                 <input
                   ref={mediaInputRef}
@@ -1347,6 +1398,15 @@ function IconPlus() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
       <path d="M8 3v10M3 8h10" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" />
+    </svg>
+  );
+}
+
+function IconPause() {
+  return (
+    <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden>
+      <rect x="3" y="2" width="3.25" height="10" rx="0.75" />
+      <rect x="7.75" y="2" width="3.25" height="10" rx="0.75" />
     </svg>
   );
 }

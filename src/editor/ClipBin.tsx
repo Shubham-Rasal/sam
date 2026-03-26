@@ -215,9 +215,9 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
   return (
     <div className="editor-asset-panel">
       <div className="editor-asset-panel-header">
-        <div className="editor-asset-panel-header-copy">
+        <div className="editor-asset-panel-header-main">
           <h3 className="editor-asset-panel-title">Library</h3>
-          <span className="editor-asset-panel-count">
+          <span className="editor-asset-panel-count" aria-live="polite">
             {activeTab === 'assets' ? `${currentAssetCount} files` : activeTab === 'text' ? 'Text tools' : 'Transition presets'}
           </span>
         </div>

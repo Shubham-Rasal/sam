@@ -505,13 +505,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           const v = e.target.value;
                           setWorkspaceDraft((d) => ({
                             ...d,
-                            defaultAgentMode: v === 'explore' || v === 'edit' ? v : undefined,
+                            defaultAgentMode:
+                              v === 'explore' || v === 'edit' || v === 'studio' ? v : undefined,
                           }));
                         }}
                       >
                         <option value="">(use app default)</option>
                         <option value="explore">Explore</option>
                         <option value="edit">Edit</option>
+                        <option value="studio">Studio</option>
                       </select>
                     </div>
                   </div>
@@ -532,13 +534,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           const v = e.target.value;
                           setWorkspaceDraft((d) => ({
                             ...d,
-                            defaultActiveTab: v === 'timeline' || v === 'storyboard' ? v : undefined,
+                            defaultActiveTab:
+                              v === 'timeline' || v === 'studio' ? v : undefined,
                           }));
                         }}
                       >
                         <option value="">(timeline)</option>
                         <option value="timeline">Timeline</option>
-                        <option value="storyboard">Storyboard</option>
+                        <option value="studio">Studio</option>
                       </select>
                     </div>
                   </div>

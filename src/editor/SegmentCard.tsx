@@ -12,6 +12,7 @@ const VISUAL_TYPE_LABELS: Record<SegmentVisualType, string> = {
 const SOURCE_LABELS: Record<SegmentClipSource, string> = {
   workspace: 'Workspace',
   pexels: 'Pexels',
+  youtube: 'YouTube',
   none: 'Manual',
 };
 
@@ -20,9 +21,9 @@ type SegmentStatus = 'ready' | 'downloading' | 'needs' | 'manual';
 function getSegmentStatus(segment: StorySegment): SegmentStatus {
   const c = segment.clip;
   if (!c) return 'needs';
-  if (c.source === 'pexels' && !c.localPath?.trim()) return 'downloading';
+  if ((c.source === 'pexels' || c.source === 'youtube') && !c.localPath?.trim()) return 'downloading';
   if (c.source === 'none') return 'manual';
-  if (c.source === 'workspace' || c.source === 'pexels') return 'ready';
+  if (c.source === 'workspace' || c.source === 'pexels' || c.source === 'youtube') return 'ready';
   return 'needs';
 }
 
@@ -52,7 +53,7 @@ function resolveSegmentClipPreviewPath(
   if (!workspaceFolder || !clip.filename?.trim()) return null;
   const ws = workspaceFolder.replace(/[/\\]+$/, '');
   const fn = clip.filename.trim().replace(/^[/\\]+/, '');
-  if (clip.source === 'pexels') {
+  if (clip.source === 'pexels' || clip.source === 'youtube') {
     return `${ws}/footage/auto/${fn}`;
   }
   if (clip.source === 'workspace') {
@@ -119,6 +120,7 @@ function sourceAccentClass(segment: StorySegment): string {
   const src = segment.clip?.source;
   if (src === 'workspace') return 'story-segment-card--accent-workspace';
   if (src === 'pexels') return 'story-segment-card--accent-pexels';
+  if (src === 'youtube') return 'story-segment-card--accent-youtube';
   if (src === 'none') return 'story-segment-card--accent-manual';
   return 'story-segment-card--accent-none';
 }
