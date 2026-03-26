@@ -102,13 +102,14 @@ export const story_remove_segment = tool({
 
 export const story_set_summary = tool({
   description:
-    'Set the sourcing summary after completing the sourcing pass. Reports how many segments came from workspace vs Pexels vs manual.',
+    'Set the sourcing summary after completing the sourcing pass. Reports how many segments came from workspace vs Pexels vs YouTube vs manual.',
   args: {
     source: tool.schema
       .object({
         totalSegments: tool.schema.number(),
         fromWorkspace: tool.schema.number(),
         downloadedFromPexels: tool.schema.number(),
+        downloadedFromYouTube: tool.schema.number(),
         needsManualSourcing: tool.schema.number(),
       })
       .describe('Sourcing counts'),

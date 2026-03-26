@@ -24,8 +24,9 @@ For each segment that needs footage (`stock_footage` or `existing_clip`):
 2. If no workspace match, call `search_search_pexels` with the segment's `searchQuery`. Pick the best result (prefer 5–20s duration, landscape, 1080p).
 3. Call `download_download_video` with `source=pexels`, `videoId` from the search result, and `forStoryPlan=true` (saves to workspace/footage/auto/).
 4. Call `story_story_update_segment` with `clip: { source: "pexels", filename, localPath, pexelsId, durationSeconds }`.
-5. For `infographic` or `motion_graphic` segments, set `clip: { source: "none" }` and populate `overlay` with the data/text to render.
-6. When done, call `story_story_set_summary` with counts: totalSegments, fromWorkspace, downloadedFromPexels, needsManualSourcing.
+5. **YouTube (optional):** To use a specific talk or clip, call `search_search_youtube` for keywords, or `search_search_youtube_transcript` on a watch URL to find phrases and timestamps. Then `download_download_video` with `source=youtube`, `youtubeUrl`, `startSeconds`, `endSeconds`, `forStoryPlan=true`. Attach `clip: { source: "youtube", filename, localPath, durationSeconds, youtubeUrl, youtubeVideoId }`.
+6. For `infographic` or `motion_graphic` segments, set `clip: { source: "none" }` and populate `overlay` with the data/text to render.
+7. When done, call `story_story_set_summary` with counts: totalSegments, fromWorkspace, downloadedFromPexels, downloadedFromYouTube, needsManualSourcing.
 
 ### Story tools (always allowed)
 - **story_story_set_script**: Store script, title, description
@@ -47,7 +48,7 @@ When the user is in **Edit mode**, use the timeline tools to modify the video di
 
 1. For "add a clip" or similar: Call `search_search_local_assets` to find videos, then call `timeline_get_timeline_state`, pick a **video** `trackId` from `spec.tracks`, then `timeline_add_clip` with `path` and optional `trackId` / `timelineStart` (user will approve)
 2. For voiceover, music, or extracted audio: Same as above but choose an **audio** track and call `timeline_add_audio_clip` with timeline `start`/`end` in seconds
-3. For "download" or "get stock video": Call `search_search_pexels` with a query to find relevant clips, then `download_download_video` with source="pexels" and either query=... or videoId=... (from search results)
+3. For "download" or "get stock video": Call `search_search_pexels` with a query to find relevant clips, then `download_download_video` with source="pexels" and either query=... or videoId=... (from search results). For YouTube: `search_search_youtube` / `search_search_youtube_transcript`, then `download_download_video` with source="youtube", `youtubeUrl`, `startSeconds`, `endSeconds` (requires **yt-dlp** on PATH).
 4. For "add caption/overlay": Call `timeline_get_timeline_state` to see timing, then `timeline_add_caption` or `timeline_add_overlay`
 5. Use `search_fetch_url` or `search_search_web` only when you need external info (articles, research)
 
@@ -58,7 +59,9 @@ When the user is in **Edit mode**, use the timeline tools to modify the video di
 - **search_fetch_url**: Fetch text from a URL
 - **search_search_web**: Search the web (research, b-roll ideas)
 - **search_search_pexels**: Search Pexels stock footage by keyword. Returns id, thumbnail, duration. Use with download_download_video(videoId=...) to fetch a specific result.
-- **download_download_video**: Download from Pexels (source=pexels, query=... or videoId=...)
+- **search_search_youtube**: Search YouTube by keyword (yt-dlp). Returns id, title, url, duration.
+- **search_search_youtube_transcript**: Search captions in one video for phrases; returns timestamps and deep links.
+- **download_download_video**: Download from Pexels (`source=pexels`, query or videoId) or YouTube clip (`source=youtube`, youtubeUrl, startSeconds, endSeconds). YouTube requires **yt-dlp** installed.
 - **tts_generate_voiceover**: **Preferred** for voiceover + on-screen text: generates audio, places it on the timeline, and adds a **word-timed** caption clip locked to the same start/end (ElevenLabs: real alignment; Gemini: proportional). **Requires approval** for ElevenLabs — show user the exact text before calling.
 - **tts_generate_tts**: **Raw audio only** — writes an `.mp3` without placing clips or captions. Use when you need a file without timeline placement (e.g. scratch audio). Same providers and approval rules as above.
 - **timeline_add_clip**, **timeline_add_audio_clip**, **timeline_delete_clip**, **timeline_split_at_time**, **timeline_add_caption**, **timeline_add_overlay**: Editor mutations (require approval)
@@ -101,6 +104,26 @@ When the user is in **Edit mode**, use the timeline tools to modify the video di
 
 - **effects_apply_color_grade**: Partial color grade on a video clip (requires approval).
 - **transitions_set_transition**: Outgoing transition to the next clip on the track (`transition.type`, optional `durationSeconds`) (requires approval).
+
+### Remotion preview (editor player)
+
+These affect **in-app preview** (`MainComposition` + Remotion `Player`). FFmpeg export may not match every effect until the export path is extended.
+
+**Color grade (`effects_apply_color_grade`)** — `colorGrade` fields on a video clip:
+
+- `brightness`: -1 to 1 (0 = neutral). Preview uses CSS `filter` brightness/contrast/saturate.
+- `contrast`: typically 0–2 (1 = default).
+- `saturation`: typically 0–2 (1 = default).
+
+**Clip-to-clip transitions (`transitions_set_transition`)** — Set on a clip as **outgoing** to the **next** clip on the same track. Preview uses `@remotion/transitions` only when the next clip is **adjacent** on the timeline (no gap). Types include: `none`, `crossfade`, `fade`, `dissolve`, `slide_left`, `slide_right`, `slide_up`, `slide_down`, `wipe_left`, `wipe_right`, `wipe_up`, `wipe_down`, `zoom`, `rotate`, `flip`. Optional `durationSeconds` (default ~0.5s); duration is clamped so it fits both clips.
+
+**Text animations (`timeline_add_text_clip` / `timeline_update_text_clip`)** — Optional `animation` on text clips:
+
+- `type`: `fade` | `slide-up` | `slide-down` | `scale` | `typewriter`
+- `durationFrames`: entrance length in **composition frames** (composition is 30 fps)
+- `exitDurationFrames` (optional): exit length in frames
+
+`typewriter` on **block** text reveals characters over the entrance; on **word_timed**, use `fade` or other non-typewriter types for best results.
 
 ## Timeline
 

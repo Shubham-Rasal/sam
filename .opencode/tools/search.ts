@@ -65,3 +65,35 @@ export const search_pexels = tool({
     return bridgeFetch(`/api/search-pexels?query=${q}&per_page=${n}`);
   },
 });
+
+export const search_youtube = tool({
+  description:
+    'Search YouTube for videos by keyword (via yt-dlp). Returns id, title, url, duration, thumbnail. Requires yt-dlp installed. Use download_video with source youtube to fetch a time-bounded clip.',
+  args: {
+    query: tool.schema.string().describe('Search keywords, e.g. "remotion tutorial"'),
+    max_results: tool.schema.number().optional().describe('Max results (default 10, max 50)'),
+  },
+  async execute(args) {
+    const q = encodeURIComponent(args.query);
+    const n = args.max_results ?? 10;
+    return bridgeFetch(`/api/search-youtube?query=${q}&max_results=${n}`);
+  },
+});
+
+export const search_youtube_transcript = tool({
+  description:
+    'Search a YouTube video transcript for phrases (OR match per line). Returns timestamped sections with deep-link URLs. Requires captions on the video.',
+  args: {
+    url: tool.schema.string().describe('YouTube watch URL or 11-char video id'),
+    terms: tool.schema
+      .string()
+      .describe('Comma-separated search phrases, e.g. "gradient descent,attention"'),
+    context_sec: tool.schema.number().optional().describe('Context window in seconds around matches (default 15)'),
+  },
+  async execute(args) {
+    const u = encodeURIComponent(args.url);
+    const t = encodeURIComponent(args.terms);
+    const c = args.context_sec ?? 15;
+    return bridgeFetch(`/api/search-youtube-transcript?url=${u}&terms=${t}&context_sec=${c}`);
+  },
+});

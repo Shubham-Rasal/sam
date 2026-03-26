@@ -161,6 +161,21 @@ export const add_text_clip = tool({
       .optional()
       .describe('Horizontal alignment.'),
     fontSize: tool.schema.number().optional().describe('Font size in pixels.'),
+    animation: tool.schema
+      .object({
+        type: tool.schema
+          .enum(['fade', 'slide-up', 'slide-down', 'scale', 'typewriter'])
+          .describe('Entrance/exit style in Remotion preview'),
+        durationFrames: tool.schema
+          .number()
+          .describe('Entrance animation length in frames (30 fps composition)'),
+        exitDurationFrames: tool.schema
+          .number()
+          .optional()
+          .describe('Exit animation length in frames (optional)'),
+      })
+      .optional()
+      .describe('Optional text entrance/exit animation for Remotion preview'),
   },
   async execute(args) {
     return bridgeFetch('/api/add-text-clip', {
@@ -222,13 +237,16 @@ export const add_word_timed_text = tool({
 });
 
 export const update_text_clip = tool({
-  description: 'Update a text clip. Use to change text, timing, position, or style.',
+  description:
+    'Update a text clip. Use to change text, timing, position, style, or Remotion preview animation.',
   args: {
     textClipId: tool.schema.string().describe('ID of the text clip to update'),
     updates: tool.schema
       .object({})
       .passthrough()
-      .describe('Partial updates: text, start, end, mode, words, position, align, fontSize, x, y'),
+      .describe(
+        'Partial updates: text, start, end, mode, words, position, align, fontSize, x, y, captionStyle, animation ({ type, durationFrames, exitDurationFrames? })'
+      ),
   },
   async execute(args) {
     return bridgeFetch('/api/update-text-clip', {
