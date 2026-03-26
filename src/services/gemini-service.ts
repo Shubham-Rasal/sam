@@ -768,114 +768,7 @@ Return valid JSON only per schema.`;
   }
 }
 
-// --- Studio: story decomposition + Nano Banana (Gemini native image) ---
-
-export interface StorySegmentPayload {
-  title: string;
-  description: string;
-  /** Detailed image-generation prompt; should incorporate character consistency. */
-  imagePrompt: string;
-}
-
-export interface StoryDecompositionResult {
-  /** Shared visual / character bible for all scenes (consistency). */
-  characterNotes: string;
-  /** Up to 8 segments. */
-  segments: StorySegmentPayload[];
-}
-
-const STORY_SEGMENTS_SCHEMA = {
-  type: 'object',
-  properties: {
-    characterNotes: {
-      type: 'string',
-      description:
-        'Concise visual bible: recurring characters, outfits, palette, art style, and continuity rules so every scene matches.',
-    },
-    segments: {
-      type: 'array',
-      items: {
-        type: 'object',
-        properties: {
-          title: { type: 'string', description: 'Short scene title' },
-          description: { type: 'string', description: 'What happens in this scene (narrative)' },
-          imagePrompt: {
-            type: 'string',
-            description:
-              'Single detailed image prompt for this shot; must align with characterNotes and prior scenes.',
-          },
-        },
-        required: ['title', 'description', 'imagePrompt'],
-      },
-      maxItems: 8,
-    },
-  },
-  required: ['characterNotes', 'segments'],
-};
-
-/**
- * Decompose a user story into segments with shared character notes for visual consistency.
- */
-export async function generateStorySegments(story: string): Promise<StoryDecompositionResult> {
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
-  }
-  const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            {
-              text: `You are a film storyboard assistant. Given the story below, produce a characterNotes field (visual bible for consistency across all shots) and 3–8 segments. Each segment must have title, description, and a standalone imagePrompt that embeds the same character and style details from characterNotes.
-
-Story:
-"""
-${story}
-"""
-
-Return valid JSON only.`,
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: STORY_SEGMENTS_SCHEMA,
-        temperature: 0.35,
-      },
-    }),
-  });
-
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Gemini API error ${response.status}: ${errText}`);
-  }
-
-  interface GeminiResponse {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  }
-  const data = (await response.json()) as GeminiResponse;
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-  if (!text) {
-    throw new Error('No response from Gemini');
-  }
-  const parsed = JSON.parse(text) as StoryDecompositionResult;
-  if (!parsed.characterNotes || typeof parsed.characterNotes !== 'string') {
-    parsed.characterNotes = '';
-  }
-  if (!Array.isArray(parsed.segments)) {
-    parsed.segments = [];
-  }
-  parsed.segments = parsed.segments.slice(0, 8).map((s) => ({
-    title: typeof s.title === 'string' ? s.title : 'Scene',
-    description: typeof s.description === 'string' ? s.description : '',
-    imagePrompt: typeof s.imagePrompt === 'string' ? s.imagePrompt : '',
-  }));
-  return parsed;
-}
+// --- Studio: Nano Banana (Gemini native image) ---
 
 export interface GeneratedImageResult {
   base64: string;
@@ -974,5 +867,67 @@ export async function generateImageFromPrompt(
   }
 
   throw new Error('No image in Nano Banana response (expected inline image data)');
+}
+
+/**
+ * Image-to-image refinement: source image + optional mask + instruction (Nano Banana / Gemini image).
+ */
+export async function refineStudioImage(params: {
+  sourceBase64: string;
+  sourceMime: string;
+  maskBase64?: string;
+  maskMime?: string;
+  instruction: string;
+}): Promise<GeneratedImageResult> {
+  if (!GEMINI_API_KEY) {
+    throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
+  }
+  const maskHint =
+    params.maskBase64 && params.maskMime
+      ? 'The second image is an edit mask: lighter / white areas indicate where changes should focus.'
+      : '';
+  const parts: Array<{
+    text?: string;
+    inlineData?: { mimeType: string; data: string };
+  }> = [
+    {
+      inlineData: {
+        mimeType: params.sourceMime || 'image/png',
+        data: params.sourceBase64,
+      },
+    },
+  ];
+  if (params.maskBase64 && params.maskMime) {
+    parts.push({
+      inlineData: {
+        mimeType: params.maskMime,
+        data: params.maskBase64,
+      },
+    });
+  }
+  parts.push({
+    text: `Edit the first image according to this instruction: ${params.instruction.trim()}\n\n${maskHint}\nOutput a single full-frame edited image.`,
+  });
+
+  const url = `${BASE_URL}/v1beta/models/${encodeURIComponent(STUDIO_IMAGE_MODEL)}:generateContent?key=${GEMINI_API_KEY}`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        responseModalities: ['IMAGE', 'TEXT'],
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Studio refine API error ${response.status}: ${errText}`);
+  }
+  const data = await response.json();
+  const extracted = extractInlineImageFromGenerateContentJson(data);
+  if (extracted) return extracted;
+  throw new Error('No image in refine response');
 }
 

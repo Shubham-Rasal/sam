@@ -13,9 +13,11 @@ export interface AssembleSlideshowOptions {
   width?: number;
   height?: number;
   ffmpegPath: string;
+  /** When set, mux this audio file with the silent slideshow (shortest wins). */
+  audioPath?: string;
 }
 
-function extForMime(mimeHint: string | undefined): string {
+export function extForMime(mimeHint: string | undefined): string {
   const m = (mimeHint ?? '').toLowerCase();
   if (m.includes('jpeg') || m.includes('jpg')) return '.jpg';
   if (m.includes('webp')) return '.webp';
@@ -42,6 +44,9 @@ export async function assembleStudioSlideshow(
 
   const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'sam-studio-'));
   const segmentPaths: string[] = [];
+  const silentConcatPath = options.audioPath
+    ? path.join(tmpRoot, 'silent_concat.mp4')
+    : outputPath;
 
   try {
     for (let i = 0; i < imagePaths.length; i++) {
@@ -87,11 +92,32 @@ export async function assembleStudioSlideshow(
         .outputOptions(['-c', 'copy'])
         .on('end', () => resolve())
         .on('error', (err: Error) => reject(err))
-        .save(outputPath);
+        .save(silentConcatPath);
     });
+
+    if (options.audioPath) {
+      await fs.access(options.audioPath);
+      await new Promise<void>((resolve, reject) => {
+        ffmpeg()
+          .input(silentConcatPath)
+          .input(options.audioPath!)
+          .outputOptions([
+            '-c:v',
+            'copy',
+            '-c:a',
+            'aac',
+            '-shortest',
+            '-map',
+            '0:v',
+            '-map',
+            '1:a',
+          ])
+          .on('end', () => resolve())
+          .on('error', (err: Error) => reject(err))
+          .save(outputPath);
+      });
+    }
   } finally {
     await fs.rm(tmpRoot, { recursive: true, force: true }).catch(() => undefined);
   }
 }
-
-export { extForMime };

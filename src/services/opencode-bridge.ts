@@ -18,6 +18,11 @@ import {
   searchPexels,
   downloadPexelsById,
 } from './download-service';
+import {
+  searchYouTube,
+  searchYouTubeTranscript,
+  downloadYouTubeClip,
+} from './youtube-service';
 import { generateTts, type TimedWord } from './tts-service';
 import { parse } from 'node-html-parser';
 import type { Clip, EditSpec, StoryPlan } from '../editor/types';
@@ -122,10 +127,15 @@ export function storyPlanToMarkdown(plan: StoryPlan): string {
           ? 'workspace'
           : c.source === 'pexels'
             ? 'pexels'
-            : 'manual / none';
+            : c.source === 'youtube'
+              ? 'youtube'
+              : 'manual / none';
       const file = c.filename || c.localPath || '—';
       lines.push(`**Clip:** ${src} — ${file}`);
       if (c.pexelsId) lines.push(`**Pexels ID:** ${c.pexelsId}`);
+      if (c.source === 'youtube' && c.youtubeUrl?.trim()) {
+        lines.push(`**YouTube URL:** ${c.youtubeUrl.trim()}`);
+      }
     } else {
       lines.push('**Clip:** (not sourced)');
     }
@@ -146,8 +156,9 @@ export function storyPlanToMarkdown(plan: StoryPlan): string {
   lines.push('');
   if (plan.sourcingSummary) {
     const s = plan.sourcingSummary;
+    const yt = s.downloadedFromYouTube ?? 0;
     lines.push(
-      `*Sourcing: ${s.fromWorkspace} workspace, ${s.downloadedFromPexels} Pexels, ${s.needsManualSourcing} manual*`
+      `*Sourcing: ${s.fromWorkspace} workspace, ${s.downloadedFromPexels} Pexels, ${yt} YouTube, ${s.needsManualSourcing} manual*`
     );
   }
   lines.push(`*Saved: ${new Date().toISOString()}*`);
@@ -671,11 +682,32 @@ async function handleSearchPexels(query: string, perPage = 10): Promise<string> 
   return JSON.stringify(result);
 }
 
+async function handleSearchYouTube(query: string, maxResults = 10): Promise<string> {
+  const results = await searchYouTube(query, maxResults);
+  return JSON.stringify({ query, results });
+}
+
+async function handleSearchYouTubeTranscript(
+  url: string,
+  termsCsv: string,
+  contextSec = 15
+): Promise<string> {
+  const terms = termsCsv
+    .split(',')
+    .map((t) => t.trim())
+    .filter(Boolean);
+  const result = await searchYouTubeTranscript(url, terms, contextSec);
+  return JSON.stringify(result);
+}
+
 async function handleDownloadVideo(
   source: string,
   query?: string,
   videoId?: number,
-  forStoryPlan = false
+  forStoryPlan = false,
+  youtubeUrl?: string,
+  startSeconds?: number,
+  endSeconds?: number
 ): Promise<string> {
   const destFolder = getDestFolder(forStoryPlan);
   if (source === 'pexels') {
@@ -687,7 +719,15 @@ async function handleDownloadVideo(
     const destPath = await downloadFromPexels(query, destFolder);
     return JSON.stringify({ path: destPath, success: true });
   }
-  throw new Error('source must be pexels');
+  if (source === 'youtube') {
+    if (!youtubeUrl?.trim()) throw new Error('youtubeUrl required for YouTube download');
+    if (typeof startSeconds !== 'number' || typeof endSeconds !== 'number') {
+      throw new Error('startSeconds and endSeconds required for YouTube clip download');
+    }
+    const destPath = await downloadYouTubeClip(youtubeUrl.trim(), startSeconds, endSeconds, destFolder);
+    return JSON.stringify({ path: destPath, success: true });
+  }
+  throw new Error('source must be pexels or youtube');
 }
 
 export function startBridge(win: BrowserWindow): void {
@@ -818,6 +858,36 @@ export function startBridge(win: BrowserWindow): void {
         return;
       }
 
+      // GET /api/search-youtube?query=...&max_results=10
+      if (pathname === '/api/search-youtube' && req.method === 'GET') {
+        const query = url.searchParams.get('query') ?? '';
+        const maxResults = Math.min(
+          50,
+          Math.max(1, parseInt(url.searchParams.get('max_results') ?? '10', 10) || 10)
+        );
+        try {
+          const body = await handleSearchYouTube(query, maxResults);
+          setJson(body);
+        } catch (e) {
+          setJson(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }), 500);
+        }
+        return;
+      }
+
+      // GET /api/search-youtube-transcript?url=...&terms=...&context_sec=15
+      if (pathname === '/api/search-youtube-transcript' && req.method === 'GET') {
+        const ytUrl = url.searchParams.get('url') ?? '';
+        const terms = url.searchParams.get('terms') ?? '';
+        const contextSec = parseFloat(url.searchParams.get('context_sec') ?? '15') || 15;
+        try {
+          const body = await handleSearchYouTubeTranscript(ytUrl, terms, contextSec);
+          setJson(body);
+        } catch (e) {
+          setJson(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }), 500);
+        }
+        return;
+      }
+
       // POST /api/fetch-url
       if (pathname === '/api/fetch-url' && req.method === 'POST') {
         let body = '';
@@ -843,14 +913,31 @@ export function startBridge(win: BrowserWindow): void {
       if (pathname === '/api/download-video' && req.method === 'POST') {
         let body = '';
         for await (const chunk of req) body += chunk;
-        const { source, query, videoId, forStoryPlan } = JSON.parse(body) as {
+        const { source, query, videoId, forStoryPlan, youtubeUrl, startSeconds, endSeconds } = JSON.parse(
+          body
+        ) as {
           source: string;
           query?: string;
           videoId?: number;
           forStoryPlan?: boolean;
+          youtubeUrl?: string;
+          startSeconds?: number;
+          endSeconds?: number;
         };
-        const result = await handleDownloadVideo(source, query, videoId, forStoryPlan);
-        setJson(result);
+        try {
+          const result = await handleDownloadVideo(
+            source,
+            query,
+            videoId,
+            forStoryPlan,
+            youtubeUrl,
+            startSeconds,
+            endSeconds
+          );
+          setJson(result);
+        } catch (e) {
+          setJson(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }), 500);
+        }
         return;
       }
 

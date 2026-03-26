@@ -163,6 +163,8 @@ function forwardMessagePartUpdated(ev: EventAny, sessionId: string, send: SendTo
 
 let currentSessionId: string | null = null;
 let activeStream: AsyncGenerator<unknown> | null = null;
+/** Set by `cancelAgent` so the renderer can show "stopped" vs completed. */
+let streamCancelledByUser = false;
 
 export type ChatMessageFromHistory = {
   role: 'user' | 'assistant' | 'tool';
@@ -334,17 +336,30 @@ export async function runAgent(params: {
   prompt: string;
   sessionId: string;
   workspaceFolder: string | null;
-  agentMode?: 'explore' | 'edit';
+  agentMode?: 'explore' | 'edit' | 'studio';
+  studioContext?: unknown;
 }): Promise<void> {
-  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit' } = params;
+  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit', studioContext } = params;
   const cwd = workspaceFolder || process.cwd();
 
-  /** UI Explore → OpenCode `plan` agent; UI Edit → OpenCode `build` agent (see opencode.json). */
-  const ocAgent = agentMode === 'explore' ? 'plan' : 'build';
+  /** UI Explore / Studio → `plan`; UI Edit → `build` (see opencode.json). */
+  const ocAgent =
+    agentMode === 'explore' || agentMode === 'studio' ? 'plan' : 'build';
+
+  let fullPrompt = prompt;
+  if (agentMode === 'studio' && studioContext != null) {
+    try {
+      fullPrompt = `## Studio workspace (JSON)\n\`\`\`json\n${JSON.stringify(studioContext)}\n\`\`\`\n\nUser message:\n${prompt}`;
+    } catch {
+      fullPrompt = `## Studio workspace\n${String(studioContext)}\n\nUser message:\n${prompt}`;
+    }
+  }
 
   log(
-    `runAgent called — mode=${agentMode} ocAgent=${ocAgent} prompt="${prompt.slice(0, 80)}"  cwd=${cwd}`
+    `runAgent called — mode=${agentMode} ocAgent=${ocAgent} prompt="${fullPrompt.slice(0, 80)}"  cwd=${cwd}`
   );
+
+  streamCancelledByUser = false;
 
   // Stop any active stream from a previous call
   if (activeStream) {
@@ -397,7 +412,7 @@ export async function runAgent(params: {
     log(`Calling session.promptAsync for session ${sid}...`);
     const promptRes = await client.session.promptAsync({
       path: { id: sid },
-      body: { agent: ocAgent, parts: [{ type: 'text', text: prompt }] },
+      body: { agent: ocAgent, parts: [{ type: 'text', text: fullPrompt }] },
     });
     log(`promptAsync response: error=${JSON.stringify(promptRes.error)}  status=${(promptRes as Record<string, unknown>).status ?? 'N/A'}`);
 
@@ -550,9 +565,11 @@ export async function runAgent(params: {
     }
 
     log('Event loop finished, sending done');
-    send('agent:stream:done', {});
+    send('agent:stream:done', { cancelled: streamCancelledByUser });
+    streamCancelledByUser = false;
 
   } catch (err) {
+    streamCancelledByUser = false;
     const message = err instanceof Error ? err.message : String(err);
     log(`runAgent ERROR: ${message}`);
     if (err instanceof Error && err.stack) log(err.stack);
@@ -565,6 +582,7 @@ export async function runAgent(params: {
 
 export async function cancelAgent(): Promise<void> {
   log('cancelAgent called');
+  streamCancelledByUser = true;
   if (activeStream) {
     try { await activeStream.return(undefined); } catch { /* ignore */ }
     activeStream = null;
