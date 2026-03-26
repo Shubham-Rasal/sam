@@ -125,6 +125,17 @@ export interface TimedWord {
   end: number;
 }
 
+/** Remotion preview entrance/exit for text clips (agent + UI). */
+export type TextAnimationType = 'fade' | 'slide-up' | 'slide-down' | 'scale' | 'typewriter';
+
+export interface TextClipAnimation {
+  type: TextAnimationType;
+  /** Entrance animation length in composition frames. */
+  durationFrames: number;
+  /** Exit animation length in composition frames (from clip end). */
+  exitDurationFrames?: number;
+}
+
 export interface TextClip {
   id: string;
   trackId: string;
@@ -145,6 +156,8 @@ export interface TextClip {
   highlightColor?: string;
   /** Preview/export: uniform scale around anchor (1 = default). Same idea as video clip previewScale. */
   previewScale?: number;
+  /** Optional Remotion-style entrance/exit in preview. */
+  animation?: TextClipAnimation;
 }
 
 export interface AudioClip {
@@ -262,7 +275,7 @@ export interface SearchResult {
 
 // --- Story Plan (Script-to-Video) ---
 
-export type AgentMode = 'explore' | 'edit';
+export type AgentMode = 'explore' | 'edit' | 'studio';
 
 export type SegmentVisualType =
   | 'stock_footage'
@@ -270,12 +283,15 @@ export type SegmentVisualType =
   | 'motion_graphic'
   | 'existing_clip';
 
-export type SegmentClipSource = 'workspace' | 'pexels' | 'none';
+export type SegmentClipSource = 'workspace' | 'pexels' | 'youtube' | 'none';
 
 export interface SegmentClip {
   source: SegmentClipSource;
   filename: string;
   pexelsId: number | null;
+  /** YouTube watch URL when source is youtube */
+  youtubeUrl?: string | null;
+  youtubeVideoId?: string | null;
   downloadUrl: string | null;
   durationSeconds: number;
   localPath: string;
@@ -309,6 +325,7 @@ export interface StoryPlan {
     totalSegments: number;
     fromWorkspace: number;
     downloadedFromPexels: number;
+    downloadedFromYouTube: number;
     needsManualSourcing: number;
   } | null;
   updatedAt: number;

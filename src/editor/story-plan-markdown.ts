@@ -15,7 +15,7 @@ function parseVisualType(label: string): SegmentVisualType {
 function parseClipLine(line: string): SegmentClip | null {
   const rest = line.replace(/^\*\*Clip:\*\*\s*/i, '').trim();
   if (/^\(?not sourced\)?/i.test(rest)) return null;
-  const m = rest.match(/^(workspace|pexels|manual\s*\/\s*none)\s*[—–-]\s*(.+)$/i);
+  const m = rest.match(/^(workspace|pexels|youtube|manual\s*\/\s*none)\s*[—–-]\s*(.+)$/i);
   if (!m) return null;
   const kind = m[1].toLowerCase().replace(/\s+/g, '');
   const filePart = m[2].trim();
@@ -23,6 +23,16 @@ function parseClipLine(line: string): SegmentClip | null {
     return {
       source: 'none',
       filename: filePart === '—' ? '' : filePart,
+      pexelsId: null,
+      downloadUrl: null,
+      durationSeconds: 0,
+      localPath: '',
+    };
+  }
+  if (kind === 'youtube') {
+    return {
+      source: 'youtube',
+      filename: filePart.split(/\s+/)[0] ?? filePart,
       pexelsId: null,
       downloadUrl: null,
       durationSeconds: 0,
@@ -124,6 +134,7 @@ export function parseStoryPlanFromMarkdown(md: string): StoryPlan | null {
     let notes = '';
     let scriptText: string | undefined;
     let pexelsId: number | null = null;
+    let youtubeUrl: string | null = null;
 
     while (i < segmentLines.length && !segmentLines[i].trim().startsWith('###')) {
       const t = segmentLines[i].trim();
@@ -133,6 +144,8 @@ export function parseStoryPlanFromMarkdown(md: string): StoryPlan | null {
       else if (t.startsWith('**Pexels ID:**')) {
         const n = parseInt(t.replace(/^\*\*Pexels ID:\*\*\s*/i, ''), 10);
         if (!Number.isNaN(n)) pexelsId = n;
+      } else if (t.startsWith('**YouTube URL:**')) {
+        youtubeUrl = t.replace(/^\*\*YouTube URL:\*\*\s*/i, '').trim();
       } else if (t.startsWith('**Overlay:**')) overlay = parseOverlayLine(t);
       else if (t.startsWith('**Script line:**')) {
         const q = t.match(/^[^"]*"([^"]*)"/);
@@ -142,6 +155,7 @@ export function parseStoryPlanFromMarkdown(md: string): StoryPlan | null {
     }
 
     if (clip && pexelsId != null) clip = { ...clip, pexelsId };
+    if (clip && youtubeUrl) clip = { ...clip, youtubeUrl };
 
     segments.push({
       id,
@@ -159,13 +173,25 @@ export function parseStoryPlanFromMarkdown(md: string): StoryPlan | null {
 
   const sourcingLine = lines.find((l) => /\*Sourcing:/i.test(l));
   if (sourcingLine) {
-    const sm = sourcingLine.match(/(\d+)\s+workspace.*?(\d+)\s+Pexels.*?(\d+)\s+manual/i);
-    if (sm) {
+    const smNew = sourcingLine.match(
+      /(\d+)\s+workspace,\s*(\d+)\s+Pexels,\s*(\d+)\s+YouTube,\s*(\d+)\s+manual/i
+    );
+    const smOld = sourcingLine.match(/(\d+)\s+workspace,\s*(\d+)\s+Pexels,\s*(\d+)\s+manual/i);
+    if (smNew) {
       sourcingSummary = {
         totalSegments: segments.length,
-        fromWorkspace: parseInt(sm[1], 10),
-        downloadedFromPexels: parseInt(sm[2], 10),
-        needsManualSourcing: parseInt(sm[3], 10),
+        fromWorkspace: parseInt(smNew[1], 10),
+        downloadedFromPexels: parseInt(smNew[2], 10),
+        downloadedFromYouTube: parseInt(smNew[3], 10),
+        needsManualSourcing: parseInt(smNew[4], 10),
+      };
+    } else if (smOld) {
+      sourcingSummary = {
+        totalSegments: segments.length,
+        fromWorkspace: parseInt(smOld[1], 10),
+        downloadedFromPexels: parseInt(smOld[2], 10),
+        downloadedFromYouTube: 0,
+        needsManualSourcing: parseInt(smOld[3], 10),
       };
     }
   }

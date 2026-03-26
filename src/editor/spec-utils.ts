@@ -242,3 +242,39 @@ export function unlinkAudioForVideoClip(spec: EditSpec, videoClipId: string): Ed
     ),
   };
 }
+
+/** Must match `FPS` in `MainComposition.tsx` for duration parity. */
+const EDIT_SPEC_DURATION_FPS = 30;
+
+/**
+ * Total timeline length in frames (same logic as `getMainCompositionDuration` in MainComposition).
+ */
+export function getEditSpecDurationFrames(spec: EditSpec): number {
+  let maxEndFrame = 1;
+  for (const clip of spec.clips) {
+    const from = Math.round(clip.timelineStart * EDIT_SPEC_DURATION_FPS);
+    const trimB = Math.round(clip.start * EDIT_SPEC_DURATION_FPS);
+    const trimA = Math.round(clip.end * EDIT_SPEC_DURATION_FPS);
+    maxEndFrame = Math.max(maxEndFrame, from + Math.max(1, trimA - trimB));
+  }
+  for (const a of spec.audioClips ?? []) {
+    const from = Math.round(a.start * EDIT_SPEC_DURATION_FPS);
+    const trimBs = a.trimBefore ?? 0;
+    const trimAs = a.trimAfter ?? trimBs + (a.end - a.start);
+    const trimB = Math.round(trimBs * EDIT_SPEC_DURATION_FPS);
+    const trimA = Math.round(trimAs * EDIT_SPEC_DURATION_FPS);
+    maxEndFrame = Math.max(maxEndFrame, from + Math.max(1, trimA - trimB));
+  }
+  for (const tc of spec.textClips ?? []) {
+    const from = Math.round(tc.start * EDIT_SPEC_DURATION_FPS);
+    maxEndFrame = Math.max(
+      maxEndFrame,
+      from + Math.max(1, Math.round(tc.end * EDIT_SPEC_DURATION_FPS) - from)
+    );
+  }
+  return Math.max(1, maxEndFrame);
+}
+
+export function getEditSpecDurationSeconds(spec: EditSpec): number {
+  return getEditSpecDurationFrames(spec) / EDIT_SPEC_DURATION_FPS;
+}
