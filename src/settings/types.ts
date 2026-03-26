@@ -50,8 +50,8 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
 
 export interface WorkspaceSettingsFile {
   version: 1;
-  defaultAgentMode?: 'explore' | 'edit';
-  defaultActiveTab?: 'timeline' | 'storyboard';
+  defaultAgentMode?: 'explore' | 'edit' | 'studio';
+  defaultActiveTab?: 'timeline' | 'studio';
   layoutOverride?: Partial<EditorLayoutPrefs>;
 }
 

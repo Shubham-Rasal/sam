@@ -12,9 +12,14 @@ export function mergeLayoutWithGlobal(
 export function normalizeWorkspaceSettingsFile(raw: unknown): WorkspaceSettingsFile {
   if (!raw || typeof raw !== 'object') return { version: 1 };
   const o = raw as Record<string, unknown>;
-  const defaultAgentMode = o.defaultAgentMode === 'edit' || o.defaultAgentMode === 'explore' ? o.defaultAgentMode : undefined;
+  const defaultAgentMode =
+    o.defaultAgentMode === 'edit' || o.defaultAgentMode === 'explore' || o.defaultAgentMode === 'studio'
+      ? o.defaultAgentMode
+      : undefined;
   const defaultActiveTab =
-    o.defaultActiveTab === 'timeline' || o.defaultActiveTab === 'storyboard' ? o.defaultActiveTab : undefined;
+    o.defaultActiveTab === 'timeline' || o.defaultActiveTab === 'studio'
+      ? o.defaultActiveTab
+      : undefined;
   let layoutOverride: Partial<EditorLayoutPrefs> | undefined;
   if (o.layoutOverride && typeof o.layoutOverride === 'object') {
     layoutOverride = clampPartialEditorLayout(o.layoutOverride as Partial<EditorLayoutPrefs>);

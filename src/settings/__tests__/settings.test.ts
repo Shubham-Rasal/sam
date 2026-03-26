@@ -28,10 +28,10 @@ describe('normalizeWorkspaceSettingsFile', () => {
     const n = normalizeWorkspaceSettingsFile({
       version: 1,
       defaultAgentMode: 'edit',
-      defaultActiveTab: 'storyboard',
+      defaultActiveTab: 'studio',
     });
     expect(n.defaultAgentMode).toBe('edit');
-    expect(n.defaultActiveTab).toBe('storyboard');
+    expect(n.defaultActiveTab).toBe('studio');
   });
 });
 
