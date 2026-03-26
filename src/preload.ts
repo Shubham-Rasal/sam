@@ -211,13 +211,6 @@ try {
           }>;
         }>,
 
-      /** Newest `*storyboard*.md` or `plans/*.md` in the workspace — single canonical story file for the session */
-      readStoryboardMarkdown: (workspaceFolder: string) =>
-        ipcRenderer.invoke('workspace:readStoryboardMarkdown', workspaceFolder) as Promise<{
-          path: string;
-          content: string;
-          mtimeMs: number;
-        } | null>,
     },
 
     /** Project creation, DB-backed assets, bulk index */
@@ -267,7 +260,8 @@ try {
         spec: unknown;
         currentTime: number;
         workspaceFolder: string | null;
-        agentMode?: 'explore' | 'edit';
+        agentMode?: 'explore' | 'edit' | 'studio';
+        studioContext?: unknown;
       }) => ipcRenderer.invoke('agent:send', params),
       fetchHistory: (workspaceFolder: string | null) =>
         ipcRenderer.invoke('agent:fetch_history', workspaceFolder),
@@ -315,8 +309,9 @@ try {
         ipcRenderer.on('agent:todo', handler);
         return () => ipcRenderer.removeListener('agent:todo', handler);
       },
-      onDone: (callback: () => void) => {
-        const handler = () => callback();
+      onDone: (callback: (data?: { cancelled?: boolean }) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, data?: { cancelled?: boolean }) =>
+          callback(data);
         ipcRenderer.on('agent:stream:done', handler);
         return () => ipcRenderer.removeListener('agent:stream:done', handler);
       },
@@ -415,6 +410,10 @@ try {
           workspaceId: options?.workspaceId,
           workspaceFolder: options?.workspaceFolder,
         }),
+      deleteSegment: (assetPath: string, segmentIndex: number) =>
+        ipcRenderer.invoke('video:deleteSegment', { assetPath, segmentIndex }) as Promise<
+          { ok: true } | { ok: false; error: string }
+        >,
       getStatus: (assetPath: string) =>
         ipcRenderer.invoke('video:getUnderstandingStatus', assetPath),
       getQueueStatus: () =>
@@ -505,32 +504,45 @@ try {
     },
 
     studio: {
-      generateStory: (story: string) =>
-        ipcRenderer.invoke('studio:generateStory', story) as Promise<{
-          characterNotes: string;
-          segments: Array<{ title: string; description: string; imagePrompt: string }>;
-        }>,
-      generateImage: (prompt: string, styleRef?: string) =>
-        ipcRenderer.invoke('studio:generateImage', prompt, styleRef) as Promise<{
-          base64: string;
-          mimeType: string;
-        }>,
-      writeStudioImage: (payload: {
-        workspaceFolder: string;
-        base64: string;
-        mimeType: string;
-        fileName: string;
-      }) =>
-        ipcRenderer.invoke('studio:writeStudioImage', payload) as Promise<{ path: string }>,
-      assembleVideo: (
-        imagePaths: string[],
-        outputPath: string,
-        opts?: { secondsPerImage?: number }
-      ) =>
-        ipcRenderer.invoke('studio:assembleVideo', imagePaths, outputPath, opts) as Promise<{
-          success: boolean;
+      saveReference: (payload: { workspaceFolder: string; sourcePath: string }) =>
+        ipcRenderer.invoke('studio:saveReference', payload) as Promise<{
           path: string;
+          type: 'image' | 'video';
         }>,
+      generateSceneImage: (payload: {
+        workspaceFolder: string;
+        sceneId: string;
+        studioState: unknown;
+      }) =>
+        ipcRenderer.invoke('studio:generateSceneImage', payload) as Promise<{ scene: unknown }>,
+      generateImageBatch: (payload: {
+        workspaceFolder: string;
+        sceneId: string;
+        count: number;
+        studioState: unknown;
+      }) =>
+        ipcRenderer.invoke('studio:generateImageBatch', payload) as Promise<{ scene: unknown }>,
+      refineSceneImage: (payload: {
+        workspaceFolder: string;
+        sceneId: string;
+        imagePath: string;
+        maskBase64: string;
+        maskMime: string;
+        instruction: string;
+        studioState: unknown;
+      }) =>
+        ipcRenderer.invoke('studio:refineSceneImage', payload) as Promise<{ scene: unknown }>,
+      generateStudioVoiceover: (payload: {
+        workspaceFolder: string;
+        scriptText: string;
+        provider: 'gemini' | 'elevenlabs';
+      }) =>
+        ipcRenderer.invoke('studio:generateStudioVoiceover', payload) as Promise<{ voiceover: unknown }>,
+      onStudioContextUpdate: (cb: (patch: unknown) => void) => {
+        const handler = (_e: Electron.IpcRendererEvent, data: unknown) => cb(data);
+        ipcRenderer.on('studio:studioContextUpdate', handler);
+        return () => ipcRenderer.removeListener('studio:studioContextUpdate', handler);
+      },
     },
 
     // ============ Local Whisper model management ============
