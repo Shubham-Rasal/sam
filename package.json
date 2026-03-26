@@ -28,7 +28,12 @@
       "electron",
       "electron-winstaller",
       "sharp"
-    ]
+    ],
+    "overrides": {
+      "remotion": "4.0.438",
+      "@remotion/player": "4.0.438",
+      "@remotion/transitions": "4.0.438"
+    }
   },
   "devDependencies": {
     "@electron-forge/cli": "^7.11.1",
@@ -50,6 +55,7 @@
     "@typescript-eslint/eslint-plugin": "^5.62.0",
     "@typescript-eslint/parser": "^5.62.0",
     "@vitejs/plugin-react": "^4.7.0",
+    "agentation": "^3.0.2",
     "electron": "40.0.0",
     "eslint": "^8.57.1",
     "eslint-plugin-import": "^2.32.0",
@@ -63,8 +69,8 @@
     "@kutalia/whisper-node-addon": "^1.1.0",
     "@opencode-ai/plugin": "^1.2.27",
     "@opencode-ai/sdk": "^1.2.27",
-    "@remotion/player": "^4.0.436",
-    "@remotion/transitions": "4.0.436",
+    "@remotion/player": "4.0.438",
+    "@remotion/transitions": "4.0.438",
     "@tavily/core": "^0.7.2",
     "@xenova/transformers": "^2.17.2",
     "@xyflow/react": "^12.10.1",
@@ -80,9 +86,10 @@
     "react-dom": "^18.3.1",
     "react-markdown": "^10.1.0",
     "remark-gfm": "^4.0.1",
-    "remotion": "^4.0.436",
+    "remotion": "4.0.438",
     "sharp": "^0.34.5",
     "sqlite-vec": "0.1.7",
+    "youtube-transcript": "^1.3.0",
     "zod": "^3.25.76"
   }
 }
