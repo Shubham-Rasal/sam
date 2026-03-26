@@ -1,6 +1,7 @@
 import './index.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { Agentation } from 'agentation';
 import { VideoEditor } from './editor/VideoEditor';
 import { SettingsModal } from './editor/SettingsModal';
 import { readGlobalSettings } from './settings/global-settings';
@@ -159,22 +160,36 @@ declare global {
         updateStoryPlan?: (plan: unknown) => Promise<{ ok: boolean }>;
       };
       studio?: {
-        generateStory: (story: string) => Promise<{
-          characterNotes: string;
-          segments: Array<{ title: string; description: string; imagePrompt: string }>;
-        }>;
-        generateImage: (prompt: string, styleRef?: string) => Promise<{ base64: string; mimeType: string }>;
-        writeStudioImage: (payload: {
+        saveReference: (payload: {
           workspaceFolder: string;
-          base64: string;
-          mimeType: string;
-          fileName: string;
-        }) => Promise<{ path: string }>;
-        assembleVideo: (
-          imagePaths: string[],
-          outputPath: string,
-          opts?: { secondsPerImage?: number }
-        ) => Promise<{ success: boolean; path: string }>;
+          sourcePath: string;
+        }) => Promise<{ path: string; type: 'image' | 'video' }>;
+        generateSceneImage: (payload: {
+          workspaceFolder: string;
+          sceneId: string;
+          studioState: unknown;
+        }) => Promise<{ scene: unknown }>;
+        generateImageBatch: (payload: {
+          workspaceFolder: string;
+          sceneId: string;
+          count: number;
+          studioState: unknown;
+        }) => Promise<{ scene: unknown }>;
+        refineSceneImage: (payload: {
+          workspaceFolder: string;
+          sceneId: string;
+          imagePath: string;
+          maskBase64: string;
+          maskMime: string;
+          instruction: string;
+          studioState: unknown;
+        }) => Promise<{ scene: unknown }>;
+        generateStudioVoiceover: (payload: {
+          workspaceFolder: string;
+          scriptText: string;
+          provider: 'gemini' | 'elevenlabs';
+        }) => Promise<{ voiceover: unknown }>;
+        onStudioContextUpdate: (cb: (patch: unknown) => void) => () => void;
       };
       agent?: {
         getModels?: () => Promise<string[]>;
@@ -186,7 +201,8 @@ declare global {
           spec: unknown;
           currentTime: number;
           workspaceFolder: string | null;
-          agentMode?: 'explore' | 'edit';
+          agentMode?: 'explore' | 'edit' | 'studio';
+          studioContext?: unknown;
         }) => Promise<void>;
         fetchHistory?: (workspaceFolder: string | null) => Promise<{
           sessionId: string;
@@ -227,7 +243,7 @@ declare global {
         onStreamDelta?: (callback: (data: { kind?: 'text' | 'reasoning'; text?: string; delta?: string }) => void) => () => void;
         onPart?: (callback: (data: { type: string; text?: string }) => void) => () => void;
         onTodo?: (callback: (data: { items: Array<{ id?: string; content?: string; status?: string }> }) => void) => () => void;
-        onDone?: (callback: () => void) => () => void;
+        onDone?: (callback: (data?: { cancelled?: boolean }) => void) => () => void;
         onError?: (callback: (data: { error: string }) => void) => () => void;
         onTool?: (
           callback: (data: {
@@ -263,6 +279,7 @@ declare global {
       videoUnderstanding?: {
         enqueue: (assetPath: string, options?: { workspaceId?: number | null; workspaceFolder?: string | null }) => Promise<{ queuePosition: number }>;
         retrySegment: (assetPath: string, segmentIndex: number, options?: { workspaceId?: number | null; workspaceFolder?: string | null }) => Promise<void>;
+        deleteSegment: (assetPath: string, segmentIndex: number) => Promise<{ ok: true } | { ok: false; error: string }>;
         getStatus: (assetPath: string) => Promise<{ hasUnderstanding: boolean; segmentCount: number; processingStatus: string }>;
         getQueueStatus: () => Promise<Array<{ assetPath: string; queuePosition: number }>>;
         removeFromQueue: (assetPath: string) => Promise<boolean>;
@@ -359,7 +376,8 @@ class SamApp {
   private queuePositions: Record<string, number> = {};
   /** Full queue from main process for queue panel UI */
   private queueItems: Array<{ assetPath: string; queuePosition: number }> = [];
-  private queuePanelCollapsed = false;
+  /** When false, the analysis queue popover is open. Default closed (compact trigger only). */
+  private queuePanelCollapsed = true;
 
   // Search timestamp matches (for expand-timeline UI)
   private timestampSearchResults: Array<{ path: string; matches: Array<unknown> }> = [];
@@ -375,6 +393,9 @@ class SamApp {
 
   private settingsModalRoot: ReturnType<typeof createRoot> | null = null;
   private settingsModalContainer: HTMLDivElement | null = null;
+
+  private agentationRoot: ReturnType<typeof createRoot> | null = null;
+  private agentationContainer: HTMLDivElement | null = null;
 
   /** Tag chips for VideoEditor ClipBin (path -> tags). */
   private editorAssetTags: Record<string, { tags?: string[] }> = {};
@@ -392,9 +413,22 @@ class SamApp {
     
     // Load workspaces
     await this.loadWorkspaces();
-    
+
+    this.mountAgentation();
+
     this.render();
     this.attachEventListeners();
+  }
+
+  /** Agentation design-feedback toolbar (Vite dev only; mirrors Next.js NODE_ENV guard). */
+  private mountAgentation(): void {
+    if (!import.meta.env.DEV) return;
+    if (this.agentationContainer) return;
+    this.agentationContainer = document.createElement('div');
+    this.agentationContainer.id = 'sam-agentation-root';
+    document.body.appendChild(this.agentationContainer);
+    this.agentationRoot = createRoot(this.agentationContainer);
+    this.agentationRoot.render(React.createElement(Agentation));
   }
 
   private setupVideoUnderstandingListeners() {
@@ -772,13 +806,31 @@ View:
       <div class="sam-app">
         <!-- Unified thin navbar -->
         <div class="unified-nav">
+          <button id="homeBtn" class="unified-nav-home nav-icon-btn nav-icon-btn--minimal" type="button" title="Home" aria-label="Home">${navIcons.home}</button>
           <div class="unified-nav-left">
-            <button id="homeBtn" class="nav-icon-btn nav-icon-btn--minimal" title="Home" aria-label="Home">${navIcons.home}</button>
             <div class="tab-nav-inline tab-nav-inline--minimal" role="tablist" aria-label="Main navigation">
-              <button class="tab-btn ${this.activeTab === 'assets' ? 'active' : ''}" data-tab="assets" role="tab" aria-selected="${this.activeTab === 'assets'}">Asset Manager</button>
-              <button class="tab-btn ${this.activeTab === 'editor' ? 'active' : ''}" data-tab="editor" role="tab" aria-selected="${this.activeTab === 'editor'}">Video Editor</button>
+              <button
+                type="button"
+                class="tab-btn ${this.activeTab === 'assets' ? 'active' : ''}"
+                data-tab="assets"
+                role="tab"
+                aria-selected="${this.activeTab === 'assets'}"
+                aria-label="Asset Manager"
+                title="Asset Manager"
+              >Assets</button>
+              <button
+                type="button"
+                class="tab-btn ${this.activeTab === 'editor' ? 'active' : ''}"
+                data-tab="editor"
+                role="tab"
+                aria-selected="${this.activeTab === 'editor'}"
+                aria-label="Video Editor"
+                title="Video Editor"
+              >Editor</button>
             </div>
           </div>
+
+          ${this.activeTab === 'assets' ? this.renderQueuePanel() : ''}
 
           ${this.activeTab === 'assets' ? `
             <div class="unified-nav-center">
@@ -801,7 +853,11 @@ View:
         </div>
 
         ${this.activeTab === 'assets' ? `
-        <div class="project-asset-toolbar project-asset-toolbar--bar">
+        <div
+          class="project-asset-toolbar project-asset-toolbar--bar"
+          role="toolbar"
+          aria-label="Project library"
+        >
           <button type="button" id="addAssetsToolbarBtn" class="btn btn-primary">Add assets</button>
           <button type="button" id="indexProjectToolbarBtn" class="btn btn-secondary">Index project</button>
         </div>
@@ -816,7 +872,6 @@ View:
             : this.renderVideoEditor()
           }
         </div>
-        ${this.activeTab === 'assets' ? this.renderQueuePanel() : ''}
         
         <!-- Modal -->
         <div id="previewModal" class="modal">
@@ -840,54 +895,45 @@ View:
     return `
       <div class="home-screen home-screen--cursor">
         <div class="home-content home-content--cursor">
-          <div class="home-header--cursor">
+          <header class="home-header--cursor">
             <div class="home-logo--cursor">
               <span class="logo-icon--cursor">${navBrandImg}</span>
             </div>
-          </div>
-          
-          <div class="home-actions--cursor">
-            <button id="openWorkspaceBtn" class="home-action-card--cursor">
-              <span class="action-icon--cursor">${navIcons.folderOpen}</span>
+            <p class="home-tagline--cursor">Open a project or add a folder to begin.</p>
+          </header>
+
+          <div class="home-actions--cursor" role="group" aria-label="Project actions">
+            <button type="button" id="openWorkspaceBtn" class="home-action-pill--cursor">
+              <span class="action-icon--cursor" aria-hidden="true">${navIcons.folderOpen}</span>
               <span class="action-title--cursor">Open project</span>
             </button>
-            <button id="createWorkspaceBtn" class="home-action-card--cursor">
-              <span class="action-icon--cursor">${navIcons.clone}</span>
+            <button type="button" id="createWorkspaceBtn" class="home-action-pill--cursor">
+              <span class="action-icon--cursor" aria-hidden="true">${navIcons.clone}</span>
               <span class="action-title--cursor">New project</span>
             </button>
-            <button id="importFolderBtn" class="home-action-card--cursor">
-              <span class="action-icon--cursor">${navIcons.ssh}</span>
+            <button type="button" id="importFolderBtn" class="home-action-pill--cursor">
+              <span class="action-icon--cursor" aria-hidden="true">${navIcons.ssh}</span>
               <span class="action-title--cursor">Import folder</span>
             </button>
           </div>
           
           ${displayWorkspaces.length > 0 ? `
-            <div class="home-section--cursor">
-              <div class="home-section-grid--cursor">
-                <div class="home-section-col--cursor">
-                  <h2 class="home-section-title--cursor">Recent projects</h2>
-                  <div class="home-workspace-list--cursor">
-                    ${displayWorkspaces.map(workspace => `
-                      <div class="home-workspace-item--cursor" data-workspace-id="${workspace.id}">
-                        <span class="home-workspace-name--cursor">${this.escapeHtml(workspace.name)}</span>
-                      </div>
-                    `).join('')}
-                  </div>
-                </div>
-                <div class="home-section-col--cursor home-section-col-right--cursor">
-                  <h2 class="home-section-title--cursor">
-                    ${this.workspaces.length > 0 ? `<a href="#" class="home-view-all--cursor">View all (${this.workspaces.length})</a>` : ''}
-                  </h2>
-                  <div class="home-workspace-paths--cursor">
-                    ${displayWorkspaces.map(workspace => `
-                      <div class="home-workspace-path-item--cursor" data-workspace-id="${workspace.id}">
-                        <span class="home-workspace-path--cursor">${this.escapeHtml(this.shortenPath(workspace.folder_path))}</span>
-                      </div>
-                    `).join('')}
-                  </div>
-                </div>
+            <section class="home-section--cursor" aria-label="Recent projects">
+              <div class="home-section-head--cursor">
+                <h2 class="home-section-title--cursor">Recent</h2>
+                ${this.workspaces.length > 0 ? `<a href="#" class="home-view-all--cursor">View all · ${this.workspaces.length}</a>` : ''}
               </div>
-            </div>
+              <ul class="home-recent-list--cursor">
+                ${displayWorkspaces.map((workspace) => `
+                  <li>
+                    <button type="button" class="home-recent-row--cursor" data-workspace-id="${workspace.id}">
+                      <span class="home-workspace-name--cursor">${this.escapeHtml(workspace.name)}</span>
+                      <span class="home-workspace-path--cursor">${this.escapeHtml(this.shortenPath(workspace.folder_path))}</span>
+                    </button>
+                  </li>
+                `).join('')}
+              </ul>
+            </section>
           ` : ''}
         </div>
       </div>
@@ -1152,7 +1198,9 @@ View:
       const name = q.assetPath.split(/[/\\]/).pop() ?? q.assetPath;
       const itemProcessing = q.queuePosition === 0;
       const status = itemProcessing ? 'Processing' : `Queued #${q.queuePosition}`;
-      const statusClass = itemProcessing ? 'queue-item--processing' : 'queue-item--queued';
+      const statusClass = itemProcessing
+        ? 'analysis-queue-item--processing'
+        : 'analysis-queue-item--queued';
       const cancelBtn = itemProcessing
         ? ''
         : `<button class="analysis-queue-cancel" data-action="cancel-queue-item" data-queue-index="${idx}" type="button" title="Remove from queue">✕</button>`;
@@ -1171,21 +1219,40 @@ View:
     const clearBtn = hasItems
       ? `<button class="analysis-queue-clear" data-action="clear-queue" type="button" title="Remove all from queue">Clear all</button>`
       : '';
+    const actionsHtml = [resumeBtn, clearBtn].filter(Boolean).join('');
+
+    const popoverOpen = !collapsed;
 
     return `
-      <div class="analysis-queue-panel ${collapsed && hasItems ? 'analysis-queue-panel--collapsed' : ''}">
-        <button class="analysis-queue-header" data-action="toggle-queue-panel" type="button">
-          <span class="analysis-queue-header-label">${label}</span>
-          <span class="analysis-queue-header-chevron">${collapsed && hasItems ? '▶' : '▼'}</span>
+      <div class="analysis-queue-anchor">
+        <button
+          type="button"
+          class="analysis-queue-trigger"
+          data-action="toggle-queue-panel"
+          aria-expanded="${popoverOpen}"
+          aria-haspopup="dialog"
+          ${popoverOpen ? 'aria-controls="analysis-queue-popover"' : ''}
+          title="${hasItems ? label : 'Video analysis queue — click to view progress'}"
+        >
+          <span class="analysis-queue-trigger-label">Queue</span>
+          ${isProcessing ? '<span class="analysis-queue-trigger-pulse" aria-hidden="true"></span>' : ''}
+          ${hasItems ? `<span class="analysis-queue-trigger-badge">${count}</span>` : ''}
+          <span class="analysis-queue-trigger-chevron" aria-hidden="true">${popoverOpen ? '▴' : '▾'}</span>
         </button>
-        ${!collapsed ? `
-          <div class="analysis-queue-list">
-            ${hasItems ? itemsHtml : '<div class="analysis-queue-empty">No items — click Analyze on a video to add</div>'}
-            <div class="analysis-queue-actions">
-              ${resumeBtn}
-              ${clearBtn}
+        ${popoverOpen ? `
+        <div
+          id="analysis-queue-popover"
+          class="analysis-queue-popover"
+          role="dialog"
+          aria-label="Analysis queue"
+        >
+          <div class="analysis-queue-popover-body">
+            <div class="analysis-queue-list">
+              ${hasItems ? itemsHtml : '<div class="analysis-queue-empty">No items — click <strong>Analyze</strong> on a video to add</div>'}
             </div>
+            ${actionsHtml ? `<div class="analysis-queue-actions">${actionsHtml}</div>` : ''}
           </div>
+        </div>
         ` : ''}
       </div>
     `;
@@ -1369,8 +1436,7 @@ View:
         this.openSettingsModal();
       });
 
-      // Workspace item clicks (both name and path columns)
-      document.querySelectorAll('.home-workspace-item--cursor, .home-workspace-path-item--cursor').forEach(item => {
+      document.querySelectorAll('.home-recent-row--cursor').forEach((item) => {
         const workspaceId = parseInt(item.getAttribute('data-workspace-id') || '0');
         const workspace = this.workspaces.find(w => w.id === workspaceId);
         if (workspace) {
@@ -1584,7 +1650,7 @@ View:
     });
 
     // Queue panel: cancel and resume (direct delegation so clicks are reliably handled)
-    const queuePanel = document.querySelector('.analysis-queue-panel');
+    const queuePanel = document.querySelector('.analysis-queue-anchor');
     if (queuePanel) {
       queuePanel.addEventListener('click', (e) => {
         const cancelBtn = (e.target as HTMLElement).closest('[data-action="cancel-queue-item"]');
@@ -1675,7 +1741,17 @@ View:
       const queueToggle = (e.target as HTMLElement).closest('[data-action="toggle-queue-panel"]');
       if (queueToggle) {
         e.preventDefault();
+        e.stopPropagation();
         this.queuePanelCollapsed = !this.queuePanelCollapsed;
+        this.render();
+        this.attachEventListeners();
+        if (this.activeTab === 'assets') this.setupVideoThumbnails();
+        return;
+      }
+
+      const inQueueAnchor = (e.target as HTMLElement).closest('.analysis-queue-anchor');
+      if (!inQueueAnchor && !this.queuePanelCollapsed) {
+        this.queuePanelCollapsed = true;
         this.render();
         this.attachEventListeners();
         if (this.activeTab === 'assets') this.setupVideoThumbnails();
@@ -1690,6 +1766,43 @@ View:
         this.assetDetailTab = 'original';
         this.syncAssetDetailTabUi();
         this.seekAssetDetailVideo(seekTo);
+        return;
+      }
+
+      const assetDetailDeleteSeg = (e.target as HTMLElement).closest('[data-action="asset-detail-delete-segment"]');
+      if (assetDetailDeleteSeg) {
+        e.preventDefault();
+        e.stopPropagation();
+        const path = assetDetailDeleteSeg.getAttribute('data-path');
+        const segIdxStr = assetDetailDeleteSeg.getAttribute('data-segment-index');
+        const api = window.electronAPI.videoUnderstanding?.deleteSegment;
+        if (!path || !api) return;
+        const segIdx = segIdxStr != null ? parseInt(segIdxStr, 10) : NaN;
+        if (!Number.isFinite(segIdx) || segIdx < 0) return;
+        if (
+          !confirm(
+            'Remove this analysed segment from the library? Descriptions, tags in search, and transcript lines for this time range will be removed.'
+          )
+        ) {
+          return;
+        }
+        void api(path, segIdx).then((res) => {
+          if (res.ok) {
+            this.showNotification('Segment removed');
+            void window.electronAPI.getUnderstandingStatuses?.([path]).then((st) => {
+              if (st && path in st) {
+                this.understandingStatuses[path] = st[path];
+              }
+            });
+            this.hydrateAssetDetailModal();
+            this.render();
+            this.attachEventListeners();
+            if (this.activeTab === 'assets') this.setupVideoThumbnails();
+          } else {
+            const errMsg = 'error' in res ? res.error : 'Could not delete segment';
+            this.showNotification(errMsg);
+          }
+        });
         return;
       }
 
@@ -1812,6 +1925,13 @@ View:
     // Close modal on Escape key
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (!this.queuePanelCollapsed) {
+        this.queuePanelCollapsed = true;
+        this.render();
+        this.attachEventListeners();
+        if (this.activeTab === 'assets') this.setupVideoThumbnails();
+        return;
+      }
       if (this.featuredFile) {
         this.closeAssetDetailModal();
         return;
@@ -2154,6 +2274,9 @@ View:
                   </td>
                   <td class="asset-detail-seg-tags">${tagsStr}</td>
                   <td class="asset-detail-seg-desc" title="${this.escapeHtml(explanation)}">${this.escapeHtml(explanation.slice(0, 200))}${explanation.length > 200 ? '…' : ''}</td>
+                  <td class="asset-detail-seg-actions">
+                    <button type="button" class="table-action-btn asset-detail-seg-delete" data-action="asset-detail-delete-segment" data-path="${this.escapeHtml(file.path)}" data-segment-index="${seg.segmentIndex}" title="Remove this segment from the library">Delete</button>
+                  </td>
                 </tr>
               `;
             })
@@ -2166,6 +2289,7 @@ View:
                     <th class="col-clip">Time</th>
                     <th class="col-tags">Tags</th>
                     <th class="col-explanation">Description</th>
+                    <th class="col-seg-actions">Actions</th>
                   </tr>
                 </thead>
                 <tbody>${rowsHtml}</tbody>

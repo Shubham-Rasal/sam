@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { PlayerRef } from '@remotion/player';
 import { ClipBin, type VideoAsset } from './ClipBin';
@@ -8,13 +8,20 @@ import { EditorTimelineThrottled } from './EditorTimelineThrottled';
 import { PlaybackSync } from './PlaybackSync';
 import { clearWaveformRendererCache } from './AudioWaveform';
 import { perfMark } from './perf-hooks';
-import { StoryboardView } from './StoryboardView';
-import { StudioCanvas } from '../studio/StudioCanvas';
+import { StudioView } from '../studio/StudioView';
 import {
-  isValidPersistedGraph,
-  stripStudioGraphForPersistence,
-  type StudioPersistedGraph,
-} from '../studio/studio-persist';
+  studioReducer,
+  createDefaultStudioState,
+  StudioContextProvider,
+  type StudioPatch,
+} from '../studio/studio-store';
+import type { StudioState } from '../studio/studio-types';
+import {
+  stripStudioStateForPersistence,
+  hydrateStudioState,
+  isValidStudioState,
+  type StudioStatePersisted,
+} from '../studio/studio-types';
 import { SpecPanel } from './SpecPanel';
 import { RenderPanel } from './RenderPanel';
 import { ExportPreview } from './ExportPreview';
@@ -46,7 +53,6 @@ import {
   unlinkAudioForVideoClip,
 } from './spec-utils';
 import { relativePathFromWorkspace } from './workspace-path-utils';
-import { parseStoryPlanFromMarkdown } from './story-plan-markdown';
 import type {
   EditSpec,
   RenderProgress,
@@ -265,12 +271,12 @@ interface SavedProjectState {
   videoAssets: VideoAsset[];
   currentTime?: number;
   timelineZoom?: number;
-  activeTab?: 'timeline' | 'storyboard' | 'studio';
+  activeTab?: 'timeline' | 'studio';
   inPoint?: number | null;
   outPoint?: number | null;
   aspectRatio?: AspectRatioId;
-  /** React Flow studio graph (paths only; large previews stripped on save). */
-  studioGraph?: StudioPersistedGraph;
+  /** AI Studio panel state (paths only; previews rehydrated on load). */
+  studioState?: StudioStatePersisted;
 }
 
 /** Stable JSON for dirty detection (excludes playhead `currentTime` so playback does not flash Save). */
@@ -278,11 +284,11 @@ function computeProjectDigest(input: {
   spec: EditSpec;
   videoAssets: VideoAsset[];
   timelineZoom: number;
-  activeTab: 'timeline' | 'storyboard' | 'studio';
+  activeTab: 'timeline' | 'studio';
   inPoint: number | null;
   outPoint: number | null;
   aspectRatio: AspectRatioId;
-  studioGraph: StudioPersistedGraph | null;
+  studioState: StudioState;
 }): string {
   const assets = [...input.videoAssets]
     .map((a) => ({
@@ -292,9 +298,7 @@ function computeProjectDigest(input: {
       displayName: a.displayName ?? null,
     }))
     .sort((a, b) => a.path.localeCompare(b.path));
-  const studioSummary = input.studioGraph
-    ? JSON.stringify(stripStudioGraphForPersistence(input.studioGraph))
-    : null;
+  const studioSummary = JSON.stringify(stripStudioStateForPersistence(input.studioState));
   return JSON.stringify({
     spec: input.spec,
     videoAssets: assets,
@@ -303,7 +307,7 @@ function computeProjectDigest(input: {
     inPoint: input.inPoint,
     outPoint: input.outPoint,
     aspectRatio: input.aspectRatio,
-    studioGraphSummary: studioSummary,
+    studioStateSummary: studioSummary,
   });
 }
 
@@ -359,18 +363,10 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [isEditingTimecode, setIsEditingTimecode] = useState(false);
   const [timecodeInput, setTimecodeInput] = useState('');
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
-  const [activeTab, setActiveTab] = useState<'timeline' | 'storyboard' | 'studio'>('timeline');
+  const [activeTab, setActiveTab] = useState<'timeline' | 'studio'>('timeline');
   const [rightTab, setRightTab] = useState<'agent' | 'properties'>('agent');
   const [storyPlan, setStoryPlan] = useState<StoryPlan | null>(null);
-  const [storyboardFile, setStoryboardFile] = useState<{
-    path: string;
-    content: string;
-    mtimeMs: number;
-  } | null>(null);
-  const lastHydratedStoryboardRef = useRef<{ path: string; mtimeMs: number } | null>(null);
-  const storyboardFileRef = useRef(storyboardFile);
-  storyboardFileRef.current = storyboardFile;
-  const [agentMode, setAgentMode] = useState<'explore' | 'edit'>('explore');
+  const [agentMode, setAgentMode] = useState<'explore' | 'edit' | 'studio'>('explore');
   /** OpenCode native todos — streamed from main; ref kept in sync for AgentChat onDone snapshot. */
   const [agentStreamingTodos, setAgentStreamingTodos] = useState<AgentTodoItem[]>([]);
   const [agentLastTodos, setAgentLastTodos] = useState<AgentTodoItem[] | null>(null);
@@ -378,19 +374,16 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [inPoint, setInPoint] = useState<number | null>(null);
   const [outPoint, setOutPoint] = useState<number | null>(null);
   const [aspectRatio, setAspectRatio] = useState<AspectRatioId>('16:9');
-  /** Studio canvas — updated on debounced graph change; used for save + dirty digest. */
-  const [studioGraph, setStudioGraph] = useState<StudioPersistedGraph | null>(null);
-  /** Initial graph for Studio mount only (set on project load; avoids resetting RF when graph edits). */
-  const [studioGraphSnapshot, setStudioGraphSnapshot] = useState<StudioPersistedGraph | null>(null);
+  const [studioState, studioDispatch] = useReducer(studioReducer, createDefaultStudioState());
   const projectDigestInputsRef = useRef<{
     spec: EditSpec;
     videoAssets: VideoAsset[];
     timelineZoom: number;
-    activeTab: 'timeline' | 'storyboard' | 'studio';
+    activeTab: 'timeline' | 'studio';
     inPoint: number | null;
     outPoint: number | null;
     aspectRatio: AspectRatioId;
-    studioGraph: StudioPersistedGraph | null;
+    studioState: StudioState;
   }>({
     spec: initialSpec,
     videoAssets: initialVideoAssets,
@@ -399,7 +392,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     inPoint: null,
     outPoint: null,
     aspectRatio: '16:9',
-    studioGraph: null,
+    studioState: createDefaultStudioState(),
   });
   const [activityBanner, setActivityBanner] = useState<{ text: string; kind: 'info' | 'success' } | null>(null);
   const [copiedClip, setCopiedClip] = useState<{
@@ -443,6 +436,16 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     });
   }, []);
 
+  useEffect(() => {
+    const api = window.electronAPI?.studio as
+      | { onStudioContextUpdate?: (cb: (patch: unknown) => void) => () => void }
+      | undefined;
+    if (!api?.onStudioContextUpdate) return;
+    return api.onStudioContextUpdate((patch) => {
+      studioDispatch({ type: 'merge', patch: patch as StudioPatch });
+    });
+  }, []);
+
   const layoutPrefsInitial = useMemo(() => loadEditorLayoutFromGlobal(), []);
   const [timelineHeight, setTimelineHeight] = useState(layoutPrefsInitial.timelineHeight);
   const [chatWidth, setChatWidth] = useState(layoutPrefsInitial.chatWidth);
@@ -454,8 +457,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     setLastSavedAt(null);
     setProjectHydrationVersion(0);
     setAssetHydrationVersion(0);
-    setStudioGraph(null);
-    setStudioGraphSnapshot(null);
+    studioDispatch({ type: 'replace', state: createDefaultStudioState() });
   }, [workspaceFolder]);
 
   // Load saved project + workspace UI settings
@@ -496,11 +498,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       if (typeof saved.timelineZoom === 'number' && saved.timelineZoom >= 0.1) {
         setTimelineZoom(saved.timelineZoom);
       }
-      if (
-        saved.activeTab === 'timeline' ||
-        saved.activeTab === 'storyboard' ||
-        saved.activeTab === 'studio'
-      ) {
+      if (saved.activeTab === 'timeline' || saved.activeTab === 'studio') {
         setActiveTab(saved.activeTab);
       } else if (ws.defaultActiveTab) {
         setActiveTab(ws.defaultActiveTab);
@@ -510,12 +508,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       if (saved.aspectRatio && ['16:9', '9:16', '1:1'].includes(saved.aspectRatio)) {
         setAspectRatio(saved.aspectRatio as AspectRatioId);
       }
-      if (isValidPersistedGraph(saved.studioGraph)) {
-        setStudioGraph(saved.studioGraph);
-        setStudioGraphSnapshot(saved.studioGraph);
+      if (saved.studioState && isValidStudioState(saved.studioState)) {
+        const hydrated = hydrateStudioState(saved.studioState, (p) =>
+          window.electronAPI!.getFileUrl(p)
+        );
+        studioDispatch({ type: 'replace', state: hydrated });
       } else {
-        setStudioGraph(null);
-        setStudioGraphSnapshot(null);
+        studioDispatch({ type: 'replace', state: createDefaultStudioState() });
       }
       setProjectHydrationVersion((v) => v + 1);
     });
@@ -647,56 +646,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     return () => unsub?.();
   }, []);
 
-  const syncStoryboardFromWorkspace = useCallback(async () => {
-    if (!workspaceFolder) return;
-    const read = window.electronAPI?.workspace?.readStoryboardMarkdown;
-    if (!read) return;
-    const data = await read(workspaceFolder);
-    if (!data) {
-      setStoryboardFile(null);
-      return;
-    }
-    const prev = lastHydratedStoryboardRef.current;
-    setStoryboardFile(data);
-    if (prev && prev.path === data.path && prev.mtimeMs === data.mtimeMs) {
-      return;
-    }
-    const parsed = parseStoryPlanFromMarkdown(data.content);
-    if (!parsed) {
-      lastHydratedStoryboardRef.current = { path: data.path, mtimeMs: data.mtimeMs };
-      return;
-    }
-    lastHydratedStoryboardRef.current = { path: data.path, mtimeMs: data.mtimeMs };
-    setStoryPlan(parsed);
-    void window.electronAPI?.editor?.updateStoryPlan?.(parsed);
-  }, [workspaceFolder]);
-
-  useEffect(() => {
-    lastHydratedStoryboardRef.current = null;
-    setStoryboardFile(null);
-  }, [workspaceFolder]);
-
-  useEffect(() => {
-    if (activeTab !== 'storyboard' || !workspaceFolder) return;
-    let cancelled = false;
-    void (async () => {
-      const gp = window.electronAPI?.editor?.getStoryPlan;
-      if (gp) {
-        const plan = await gp();
-        if (cancelled) return;
-        if (plan && typeof plan === 'object' && 'segments' in plan) {
-          setStoryPlan(plan as StoryPlan);
-        }
-      }
-      await syncStoryboardFromWorkspace();
-    })();
-    const id = window.setInterval(() => void syncStoryboardFromWorkspace(), 2500);
-    return () => {
-      cancelled = true;
-      clearInterval(id);
-    };
-  }, [activeTab, workspaceFolder, syncStoryboardFromWorkspace]);
-
   useEffect(() => {
     if (selectedClipId || selectedTextClipId || selectedAudioClipId) {
       setRightTab('properties');
@@ -765,9 +714,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       inPoint,
       outPoint,
       aspectRatio,
-      studioGraph,
+      studioState,
     };
-  }, [spec, videoAssets, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, studioGraph]);
+  }, [spec, videoAssets, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, studioState]);
 
   const currentDigest = useMemo(
     () =>
@@ -779,9 +728,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         inPoint,
         outPoint,
         aspectRatio,
-        studioGraph,
+        studioState,
       }),
-    [spec, videoAssets, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, studioGraph]
+    [spec, videoAssets, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, studioState]
   );
 
   const hasUnsavedChanges =
@@ -815,9 +764,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         inPoint,
         outPoint,
         aspectRatio,
-        ...(studioGraph
-          ? { studioGraph: stripStudioGraphForPersistence(studioGraph) }
-          : {}),
+        studioState: stripStudioStateForPersistence(studioState),
       };
       const result = await window.electronAPI.editor.saveProject(workspaceFolder, state);
       if (result?.success) {
@@ -841,7 +788,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     inPoint,
     outPoint,
     aspectRatio,
-    studioGraph,
+    studioState,
     lastSavedDigest,
   ]);
 
@@ -2414,7 +2361,10 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     const trackId = videoTracks[0]?.id ?? 'track_video_0';
     let timelineStart = 0;
     const sourced = storyPlan.segments.filter(
-      (s) => s.clip && (s.clip.source === 'workspace' || s.clip.source === 'pexels') && s.clip.localPath
+      (s) =>
+        s.clip &&
+        (s.clip.source === 'workspace' || s.clip.source === 'pexels' || s.clip.source === 'youtube') &&
+        s.clip.localPath
     );
     for (let i = 0; i < sourced.length; i++) {
       const seg = sourced[i];
@@ -2443,9 +2393,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   }, [storyPlan, spec, handleAddClip, handleAddOverlay]);
 
   const handleClearPlan = useCallback(() => {
-    const sf = storyboardFileRef.current;
-    if (sf) lastHydratedStoryboardRef.current = { path: sf.path, mtimeMs: sf.mtimeMs };
-    else lastHydratedStoryboardRef.current = null;
     const empty: StoryPlan = {
       title: '',
       description: '',
@@ -2473,8 +2420,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       const res = await api.saveStoryPlanMarkdown({});
       if (res?.ok && res.path) {
         setActivityBanner({ text: `Saved plan: ${res.path}`, kind: 'success' });
-        lastHydratedStoryboardRef.current = null;
-        void syncStoryboardFromWorkspace();
       } else {
         setActivityBanner({ text: res?.error ?? 'Could not save plan.', kind: 'info' });
       }
@@ -2489,7 +2434,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       setActivityBanner(null);
       activityBannerTimeoutRef.current = null;
     }, 5000);
-  }, [syncStoryboardFromWorkspace]);
+  }, []);
 
   const handleAnalyzeScript = useCallback(
     (script: string, dryRun = false) => {
@@ -2499,7 +2444,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       const dryRunInstruction = dryRun
         ? '\n\nDRY RUN: Do NOT call download_download_video. For segments that would need Pexels, set clip.source="none" and add notes about what would be sourced. Call story_story_set_summary with needs_manual_sourcing for those segments.'
         : '\n\nFor Pexels downloads, use forStoryPlan=true so clips save to workspace/footage/auto/.';
-      const prompt = `Analyze this script and create segments. First call story_story_set_script with the script. Then break it into logical segments by topic and call story_story_set_segments. After that, source footage: for each segment, call search_search_local_assets first, then search_search_pexels if no match, then download_download_video (with forStoryPlan=true), and call story_story_update_segment with the clip. End with story_story_set_summary.${dryRunInstruction}\n\nScript:\n\n${script}`;
+      const prompt = `Analyze this script and create segments. First call story_story_set_script with the script. Then break it into logical segments by topic and call story_story_set_segments. After that, source footage: for each segment, call search_search_local_assets first, then search_search_pexels or search_search_youtube / search_search_youtube_transcript if no match, then download_download_video (with forStoryPlan=true), and call story_story_update_segment with the clip. End with story_story_set_summary (include downloadedFromYouTube).${dryRunInstruction}\n\nScript:\n\n${script}`;
       window.electronAPI.agent.send({
         prompt,
         sessionId,
@@ -2609,6 +2554,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
               if (typeof p.text === 'string' && typeof p.start === 'number' && typeof p.end === 'number') {
                 const mode = (p.mode as 'block' | 'word_timed') ?? 'block';
                 const words = p.words as Array<{ text: string; start: number; end: number }> | undefined;
+                const animation = p.animation as import('./types').TextClipAnimation | undefined;
                 handleAddTextClip({
                   trackId: p.trackId as string | undefined,
                   start: p.start,
@@ -2619,6 +2565,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   position: p.position as import('./types').TextPosition | undefined,
                   align: p.align as import('./types').TextAlign | undefined,
                   fontSize: p.fontSize as number | undefined,
+                  ...(animation ? { animation } : {}),
                 });
               }
               break;
@@ -3208,13 +3155,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           </button>
           <button
             type="button"
-            className={`editor-mode-tab ${activeTab === 'storyboard' ? 'active' : ''}`}
-            onClick={() => setActiveTab('storyboard')}
-          >
-            Storyboard
-          </button>
-          <button
-            type="button"
             className={`editor-mode-tab ${activeTab === 'studio' ? 'active' : ''}`}
             onClick={() => setActiveTab('studio')}
           >
@@ -3300,6 +3240,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const editorNavSlot = typeof document !== 'undefined' ? document.getElementById('editor-nav-slot') : null;
 
   return (
+    <StudioContextProvider
+      workspaceFolder={workspaceFolder}
+      state={studioState}
+      dispatch={studioDispatch}
+    >
     <div className="editor-layout">
       {activityBanner && (
         <div
@@ -3436,6 +3381,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                             currentTime={throttledCurrentTimeForChat}
                             agentMode={agentMode}
                             onAgentModeChange={setAgentMode}
+                            studioContext={studioState}
                             onWorkspaceMediaImport={handleLoadFromWorkspace}
                             streamingTodos={agentStreamingTodos}
                             setStreamingTodos={setAgentStreamingTodos}
@@ -3538,47 +3484,29 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             )}
           </PlaybackSync>
         </EditorProjectProvider>
-      ) : activeTab === 'storyboard' ? (
-        <div className="editor-storyboard-full">
-          <StoryboardView
-            storyPlan={storyPlan}
-            storyboardMarkdown={storyboardFile?.content ?? null}
-            storyboardMarkdownPath={storyboardFile?.path ?? null}
-            onRefreshStoryboardMarkdown={() => {
-              lastHydratedStoryboardRef.current = null;
-              void syncStoryboardFromWorkspace();
+      ) : (
+        <div className="editor-studio-full">
+          <StudioView
+            workspaceFolder={workspaceFolder}
+            spec={spec}
+            studioContext={studioState}
+            onApplyStudioToTimeline={(next) => {
+              pushAgentSnapshot();
+              commit(next);
             }}
-            onUpdateStoryPlan={(plan) => {
-              setStoryPlan(plan);
-              window.electronAPI?.editor?.updateStoryPlan?.(plan);
-            }}
-            onApplyPlan={applyPlanToTimeline}
-            onClearPlan={handleClearPlan}
-            onAnalyzeScript={handleAnalyzeScript}
-            onSaveStoryPlan={handleSaveStoryPlan}
+            onAspectRatioFromStudio={setAspectRatio}
+            chatWidth={chatWidth}
+            onChatResizeStart={handleChatResizeStart}
+            currentTime={currentTimeState}
+            agentMode={agentMode}
+            onAgentModeChange={setAgentMode}
             streamingTodos={agentStreamingTodos}
             setStreamingTodos={setAgentStreamingTodos}
             streamingTodosRef={agentStreamingTodosRef}
             onTodoTurnComplete={handleAgentTodoTurnComplete}
             onAgentTurnStart={handleAgentTurnStart}
             onAgentChatClear={handleAgentChatClear}
-            lastTodos={agentLastTodos}
-            workspaceFolder={workspaceFolder}
-            spec={spec}
-            currentTime={currentTimeState}
-            agentMode={agentMode}
-            onAgentModeChange={setAgentMode}
-            chatWidth={chatWidth}
-            onChatResizeStart={handleChatResizeStart}
-          />
-        </div>
-      ) : (
-        <div className="editor-studio-full">
-          <StudioCanvas
-            key={workspaceFolder ? `${workspaceFolder}-${projectHydrationVersion}` : 'no-ws-studio'}
-            workspaceFolder={workspaceFolder}
-            initialGraph={studioGraphSnapshot}
-            onGraphChange={setStudioGraph}
+            onWorkspaceMediaImport={handleLoadFromWorkspace}
           />
         </div>
       )}
@@ -3606,29 +3534,64 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         />
       )}
       {showSpecPanel && (
-        <div className="editor-spec-overlay">
-          <div className="editor-spec-overlay-content">
-            <SpecPanel spec={spec} onChange={commit} />
-            <RenderPanel
-              spec={spec}
-              progress={progress}
-              onRender={handleExportClick}
-              onCancel={handleCancelRender}
-            />
-            <button
-              type="button"
-              className="editor-spec-overlay-close"
-              onClick={() => setShowSpecPanel(false)}
-            >
-              <IconClose className="editor-spec-overlay-close-icon" />
-              Close
-            </button>
+        <div className="editor-spec-overlay" onClick={() => setShowSpecPanel(false)}>
+          <div
+            className="editor-spec-overlay-content editor-spec-overlay-content--spec"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="editor-spec-dialog-title"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <header className="editor-spec-overlay-header">
+              <div className="editor-spec-overlay-title-block">
+                <h2 id="editor-spec-dialog-title" className="editor-spec-overlay-title">
+                  Project spec
+                </h2>
+                <p className="editor-spec-overlay-subtitle">
+                  Composition summary, editable JSON, and export. Values reflect the current timeline and
+                  properties.
+                </p>
+              </div>
+              <button
+                type="button"
+                className="editor-spec-overlay-dismiss"
+                onClick={() => setShowSpecPanel(false)}
+                aria-label="Close"
+              >
+                <IconClose className="editor-spec-overlay-dismiss-icon" />
+              </button>
+            </header>
+            <div className="editor-spec-overlay-body">
+              <div className="editor-spec-overlay-panel editor-spec-overlay-panel--main">
+                <SpecPanel spec={spec} onChange={commit} />
+              </div>
+              <div className="editor-spec-overlay-panel editor-spec-overlay-panel--render">
+                <RenderPanel
+                  spec={spec}
+                  progress={progress}
+                  onRender={handleExportClick}
+                  onCancel={handleCancelRender}
+                />
+              </div>
+            </div>
+            <footer className="editor-spec-overlay-footer">
+              <button
+                type="button"
+                className="editor-spec-overlay-done"
+                onClick={() => setShowSpecPanel(false)}
+              >
+                Done
+              </button>
+            </footer>
           </div>
         </div>
       )}
       {showShortcutsHelp && (
         <div className="editor-spec-overlay" onClick={() => setShowShortcutsHelp(false)}>
-          <div className="editor-spec-overlay-content" onClick={(e) => e.stopPropagation()}>
+          <div
+            className="editor-spec-overlay-content editor-spec-overlay-content--shortcuts"
+            onClick={(e) => e.stopPropagation()}
+          >
             <h3 style={{ marginTop: 0 }}>Keyboard Shortcuts</h3>
             <pre className="editor-cursor-tool-call__expand-pre" style={{ whiteSpace: 'pre-wrap' }}>
 {`Space: Play/Pause
@@ -3666,5 +3629,6 @@ Cmd/Ctrl++ / Cmd/Ctrl+-: Zoom timeline
         <PerformanceOverlay renderCountRef={renderCountRef} />
       )}
     </div>
+    </StudioContextProvider>
   );
 };
