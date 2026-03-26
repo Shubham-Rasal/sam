@@ -485,6 +485,30 @@ function verifySchemaIntegrity(database: Database.Database): void {
         }
       }
     }
+
+    // Always ensure transcripts.source exists. This was originally inside the version < SCHEMA_VERSION
+    // branch below; DBs bumped to v8 before this ALTER ran never received the column (SQLITE_ERROR:
+    // table transcripts has no column named source).
+    {
+      const transcriptsTable = database
+        .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='transcripts'")
+        .get() as { name: string } | undefined;
+      if (transcriptsTable) {
+        const transcriptsCols = database.prepare('PRAGMA table_info(transcripts)').all() as Array<{ name: string }>;
+        const hasTranscriptSource = transcriptsCols.some((col) => col.name === 'source');
+        if (!hasTranscriptSource) {
+          try {
+            database.exec(`ALTER TABLE transcripts ADD COLUMN source TEXT NOT NULL DEFAULT 'gemini'`);
+            console.log('[Database] Added source column to transcripts table (schema repair)');
+          } catch (error: unknown) {
+            const msg = error instanceof Error ? error.message : String(error);
+            if (!msg.includes('duplicate column name')) {
+              console.error('[Database] Failed to add source column to transcripts:', error);
+            }
+          }
+        }
+      }
+    }
     
     // Update schema version if needed
     const versionRow = database.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1').get() as { version: number } | undefined;
@@ -527,20 +551,6 @@ function verifySchemaIntegrity(database: Database.Database): void {
           console.log('[Database] Created video_segments table in verifySchemaIntegrity');
         } catch (error) {
           console.error('[Database] Failed to create video_segments table:', error);
-        }
-      }
-
-      // Add source column to transcripts table (v7)
-      const transcriptsCols = database.prepare("PRAGMA table_info(transcripts)").all() as Array<{ name: string }>;
-      const hasTranscriptSource = transcriptsCols.some(col => col.name === 'source');
-      if (!hasTranscriptSource) {
-        try {
-          database.exec(`ALTER TABLE transcripts ADD COLUMN source TEXT NOT NULL DEFAULT 'gemini'`);
-          console.log('[Database] Added source column to transcripts table');
-        } catch (error: any) {
-          if (!error.message?.includes('duplicate column name')) {
-            console.error('[Database] Failed to add source column to transcripts:', error);
-          }
         }
       }
       
@@ -1038,6 +1048,79 @@ export function getSegmentsForAsset(assetId: number): VideoSegment[] {
 export function deleteSegmentsForAsset(assetId: number): void {
   const database = getDatabase();
   database.prepare('DELETE FROM video_segments WHERE asset_id = ?').run(assetId);
+}
+
+const VIDEO_SEGMENT_TIME_EPS = 1e-3;
+
+/**
+ * Delete one analyzed video segment and related captions (keyframes), embeddings, and
+ * transcript rows overlapping that time range. Remaining segments are renumbered 0..n-1
+ * by start time so indices stay contiguous for retry/search.
+ */
+export function deleteVideoSegmentForAsset(
+  assetId: number,
+  segmentIndex: number
+): { ok: true } | { ok: false; error: string } {
+  const database = getDatabase();
+  const row = database
+    .prepare('SELECT * FROM video_segments WHERE asset_id = ? AND segment_index = ?')
+    .get(assetId, segmentIndex) as VideoSegment | undefined;
+  if (!row) {
+    return { ok: false, error: 'Segment not found' };
+  }
+
+  const start = row.start_time;
+  const end = row.end_time;
+
+  const run = database.transaction(() => {
+    database
+      .prepare(
+        `DELETE FROM transcripts
+         WHERE asset_id = ?
+         AND NOT (end_time <= ? OR start_time >= ?)`
+      )
+      .run(assetId, start, end);
+
+    const captionIds = database
+      .prepare(
+        `SELECT id FROM captions WHERE asset_id = ? AND ABS(frame_time - ?) < ?`
+      )
+      .all(assetId, start, VIDEO_SEGMENT_TIME_EPS) as { id: number }[];
+
+    if (captionIds.length > 0) {
+      const placeholders = captionIds.map(() => '?').join(',');
+      database.prepare(`DELETE FROM captions WHERE id IN (${placeholders})`).run(
+        ...captionIds.map((c) => c.id)
+      );
+    }
+
+    database
+      .prepare('DELETE FROM video_segments WHERE asset_id = ? AND segment_index = ?')
+      .run(assetId, segmentIndex);
+
+    const remaining = database
+      .prepare(
+        'SELECT id FROM video_segments WHERE asset_id = ? ORDER BY start_time ASC'
+      )
+      .all(assetId) as { id: number }[];
+
+    for (let i = 0; i < remaining.length; i++) {
+      database
+        .prepare('UPDATE video_segments SET segment_index = ? WHERE id = ?')
+        .run(-(i + 1), remaining[i].id);
+    }
+    for (let i = 0; i < remaining.length; i++) {
+      database
+        .prepare('UPDATE video_segments SET segment_index = ? WHERE id = ?')
+        .run(i, remaining[i].id);
+    }
+
+    updateFTSIndex(assetId);
+  });
+
+  run();
+
+  return { ok: true };
 }
 
 /**
