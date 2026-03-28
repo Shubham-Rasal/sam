@@ -43,7 +43,7 @@ export default function Home() {
         </div>
 
         <h1 className="max-w-3xl text-center text-5xl font-bold tracking-tight text-white sm:text-6xl lg:text-[72px] lg:leading-[1.08]">
-          Edit video at the<br className="hidden sm:block" /> speed of thought.
+          Editor for noobs.
         </h1>
 
         <p className="mt-6 max-w-md text-center text-lg text-white/45">
@@ -54,20 +54,13 @@ export default function Home() {
             rel="noopener noreferrer"
             className="text-white/70 underline decoration-white/30 underline-offset-2 transition-colors hover:text-white hover:decoration-white/50"
           >
-            @bluequbit
+            me
           </a>{" "}
           on&nbsp;X for early access.
         </p>
 
-        <a
-          href="https://x.com/bluequbit"
-          target="_blank"
-          rel="noopener noreferrer"
-          className="mt-8 inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-[15px] font-semibold text-neutral-950 shadow-lg transition-all hover:bg-white/90 hover:shadow-white/10 active:scale-[0.98]"
-        >
-          <XIcon />
-          Message @bluequbit
-        </a>
+       
+         
 
         {/* Editor screenshot floating up from bottom */}
         <div className="mt-16 w-full max-w-6xl px-4 sm:px-8">
