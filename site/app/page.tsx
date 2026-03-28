@@ -47,17 +47,26 @@ export default function Home() {
         </h1>
 
         <p className="mt-6 max-w-md text-center text-lg text-white/45">
-          An AI-native video editor. DM on&nbsp;X to get early access.
+          An AI-native video editor. DM{" "}
+          <a
+            href="https://x.com/bluequbit"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-white/70 underline decoration-white/30 underline-offset-2 transition-colors hover:text-white hover:decoration-white/50"
+          >
+            @bluequbit
+          </a>{" "}
+          on&nbsp;X for early access.
         </p>
 
         <a
-          href="https://x.com"
+          href="https://x.com/bluequbit"
           target="_blank"
           rel="noopener noreferrer"
           className="mt-8 inline-flex items-center gap-2 rounded-full bg-white px-6 py-3 text-[15px] font-semibold text-neutral-950 shadow-lg transition-all hover:bg-white/90 hover:shadow-white/10 active:scale-[0.98]"
         >
           <XIcon />
-          DM for access
+          Message @bluequbit
         </a>
 
         {/* Editor screenshot floating up from bottom */}
