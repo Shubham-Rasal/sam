@@ -21,11 +21,11 @@ export const metadata: Metadata = {
     title: "SAM — AI-assisted video editor (public beta)",
     description:
       "Public beta: agentic editing, local workspace, Remotion preview. Not generally available; not open source.",
-    images: [{ url: "/images/sam/hero-editor.png", width: 1200, height: 675, alt: "SAM video editor" }],
+    images: [{ url: "/images/editor.png", width: 1920, height: 1080, alt: "SAM video editor" }],
   },
   twitter: {
     card: "summary_large_image",
-    images: ["/images/sam/hero-editor.png"],
+    images: ["/images/editor.png"],
   },
 };
 
