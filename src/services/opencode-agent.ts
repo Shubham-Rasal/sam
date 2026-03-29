@@ -6,6 +6,8 @@
 import path from 'node:path';
 import { startOpenCodeServer, getClient, stopOpenCodeServer } from './opencode-service';
 
+type OpenCodeClient = Awaited<ReturnType<typeof startOpenCodeServer>>['client'];
+
 type EventAny = { type: string; properties: Record<string, unknown> };
 
 export type SendToRenderer = (channel: string, data: unknown) => void;
@@ -48,6 +50,27 @@ function forwardMessagePartUpdated(ev: EventAny, sessionId: string, send: SendTo
   const partSessionId = part.sessionID as string | undefined;
   if (partSessionId !== sessionId) {
     log(`  ↳ Skipping part — different session (${partSessionId} vs ${sessionId})`);
+    // #region agent log
+    if (debugPartMismatchLogRemaining > 0) {
+      debugPartMismatchLogRemaining--;
+      fetch('http://127.0.0.1:7859/ingest/0d1043b0-c75e-4df2-ac0d-fbaea35a7f6d', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '8d8a1e' },
+        body: JSON.stringify({
+          sessionId: '8d8a1e',
+          location: 'opencode-agent.ts:forwardMessagePartUpdated:skip',
+          message: 'message.part.updated dropped — part session mismatch',
+          data: {
+            hypothesisId: 'H4',
+            partSessionId,
+            expectedSessionId: sessionId,
+            partType: part.type,
+          },
+          timestamp: Date.now(),
+        }),
+      }).catch(() => {});
+    }
+    // #endregion
     return;
   }
 
@@ -163,6 +186,8 @@ function forwardMessagePartUpdated(ev: EventAny, sessionId: string, send: SendTo
 
 let currentSessionId: string | null = null;
 let activeStream: AsyncGenerator<unknown> | null = null;
+/** Debug: cap forwardMessagePartUpdated mismatch logs per runAgent invocation. */
+let debugPartMismatchLogRemaining = 3;
 /** Set by `cancelAgent` so the renderer can show "stopped" vs completed. */
 let streamCancelledByUser = false;
 
@@ -183,6 +208,15 @@ type SessionListRow = {
   time?: { updated: number };
   title?: string;
 };
+
+/** Upper bound for IPC payload; UI truncates visually to the menu width. */
+const SESSION_LIST_LABEL_MAX = 2048;
+
+function normalizeSessionListLabel(text: string, maxLen: number): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (!t) return '';
+  return t.length <= maxLen ? t : t.slice(0, maxLen);
+}
 
 function log(msg: string, ...args: unknown[]) {
   console.log(`[Agent] ${msg}`, ...args);
@@ -235,6 +269,14 @@ function parseMessagesFromOpenCodeRaw(
   return messages;
 }
 
+async function firstUserQueryForSession(client: OpenCodeClient, sessionId: string): Promise<string | null> {
+  const msgRes = await client.session.messages({ path: { id: sessionId } });
+  const rawMessages = (msgRes.data as Parameters<typeof parseMessagesFromOpenCodeRaw>[0]) ?? [];
+  const messages = parseMessagesFromOpenCodeRaw(rawMessages);
+  const first = messages.find((m) => m.role === 'user' && m.text?.trim());
+  return first?.text?.trim() ?? null;
+}
+
 function filterSessionsForWorkspace(sessions: SessionListRow[], cwd: string): SessionListRow[] {
   const dirNorm = (p: string) => path.normalize(p).replace(/\/$/, '');
   const targetDir = dirNorm(cwd);
@@ -258,14 +300,27 @@ export async function listWorkspaceSessions(workspaceFolder: string | null): Pro
   const listRes = await client.session.list();
   const sessions = (listRes.data as SessionListRow[]) ?? [];
   const sorted = filterSessionsForWorkspace(sessions, cwd);
-  return sorted.map((s) => ({
-    id: s.id,
-    title:
-      typeof s.title === 'string' && s.title.trim()
-        ? s.title.trim()
-        : `Chat ${s.id.slice(0, 8)}`,
-    updatedAt: s.time?.updated ?? 0,
-  }));
+  return Promise.all(
+    sorted.map(async (s) => {
+      let title: string;
+      try {
+        const first = await firstUserQueryForSession(client, s.id);
+        if (first) {
+          title = normalizeSessionListLabel(first, SESSION_LIST_LABEL_MAX);
+        } else if (typeof s.title === 'string' && s.title.trim()) {
+          title = normalizeSessionListLabel(s.title.trim(), SESSION_LIST_LABEL_MAX);
+        } else {
+          title = `Chat ${s.id.slice(0, 8)}`;
+        }
+      } catch {
+        title =
+          typeof s.title === 'string' && s.title.trim()
+            ? normalizeSessionListLabel(s.title.trim(), SESSION_LIST_LABEL_MAX)
+            : `Chat ${s.id.slice(0, 8)}`;
+      }
+      return { id: s.id, title, updatedAt: s.time?.updated ?? 0 };
+    })
+  );
 }
 
 /** Switch active OpenCode session and load its messages (same thread model as OpenCode TUI). */
@@ -394,6 +449,26 @@ export async function runAgent(params: {
 
     const sid = ocSessionId;
 
+    // #region agent log
+    fetch('http://127.0.0.1:7859/ingest/0d1043b0-c75e-4df2-ac0d-fbaea35a7f6d', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '8d8a1e' },
+      body: JSON.stringify({
+        sessionId: '8d8a1e',
+        location: 'opencode-agent.ts:runAgent:sessionIds',
+        message: 'IPC sessionId vs OpenCode sid used for prompt/stream',
+        data: {
+          hypothesisId: 'H2',
+          paramSessionId: sessionId,
+          sid,
+          moduleCurrentSessionId: currentSessionId,
+          mismatch: sessionId !== sid,
+        },
+        timestamp: Date.now(),
+      }),
+    }).catch(() => {});
+    // #endregion
+
     // ── 3. Subscribe to SSE events BEFORE sending prompt ──────────────────
     log('Opening SSE event subscription...');
     let eventResult: { stream: AsyncGenerator<unknown> };
@@ -422,11 +497,40 @@ export async function runAgent(params: {
 
     // ── 5. Process event stream until session goes idle ────────────────────
     log('Entering event stream loop...');
+    debugPartMismatchLogRemaining = 3;
     let eventCount = 0;
+    let heartbeatCount = 0;
+    let deltaSessionMismatchLogs = 0;
+    const eventTypeCounts: Record<string, number> = {};
 
     for await (const raw of stream) {
       const ev = raw as EventAny;
       eventCount++;
+      eventTypeCounts[ev.type] = (eventTypeCounts[ev.type] ?? 0) + 1;
+      if (ev.type === 'server.heartbeat') {
+        heartbeatCount++;
+        if (heartbeatCount % 25 === 0) {
+          // #region agent log
+          fetch('http://127.0.0.1:7859/ingest/0d1043b0-c75e-4df2-ac0d-fbaea35a7f6d', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '8d8a1e' },
+            body: JSON.stringify({
+              sessionId: '8d8a1e',
+              location: 'opencode-agent.ts:eventLoop:heartbeat',
+              message: 'Still waiting — heartbeats only (session.idle not yet?)',
+              data: {
+                hypothesisId: 'H1',
+                heartbeatCount,
+                eventCount,
+                eventTypeCountsSample: { ...eventTypeCounts },
+                sid,
+              },
+              timestamp: Date.now(),
+            }),
+          }).catch(() => {});
+          // #endregion
+        }
+      }
 
       // Log every event type for debugging (skip noisy delta events)
       if (ev.type !== 'message.part.delta') {
@@ -437,7 +541,30 @@ export async function runAgent(params: {
       // Streaming deltas (text and reasoning)
       if (ev.type === 'message.part.delta') {
         const props = ev.properties as { sessionID?: string; field?: string; delta?: string };
-        if (props.sessionID !== sid) continue;
+        if (props.sessionID !== sid) {
+          // #region agent log
+          if (deltaSessionMismatchLogs < 4) {
+            deltaSessionMismatchLogs++;
+            fetch('http://127.0.0.1:7859/ingest/0d1043b0-c75e-4df2-ac0d-fbaea35a7f6d', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '8d8a1e' },
+              body: JSON.stringify({
+                sessionId: '8d8a1e',
+                location: 'opencode-agent.ts:message.part.delta:skip',
+                message: 'Delta dropped — sessionID mismatch',
+                data: {
+                  hypothesisId: 'H2',
+                  propsSessionID: props.sessionID,
+                  sid,
+                  field: props.field,
+                },
+                timestamp: Date.now(),
+              }),
+            }).catch(() => {});
+          }
+          // #endregion
+          continue;
+        }
         if (props.delta) {
           if (props.field === 'text') {
             send('agent:stream:delta', { kind: 'text', delta: props.delta });
@@ -507,6 +634,24 @@ export async function runAgent(params: {
         const props = ev.properties as { sessionID: string };
         if (props.sessionID !== sid) continue;
         log(`Session idle — done. Processed ${eventCount} events total`);
+        // #region agent log
+        fetch('http://127.0.0.1:7859/ingest/0d1043b0-c75e-4df2-ac0d-fbaea35a7f6d', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '8d8a1e' },
+          body: JSON.stringify({
+            sessionId: '8d8a1e',
+            location: 'opencode-agent.ts:session.idle',
+            message: 'session.idle received — loop will exit',
+            data: {
+              hypothesisId: 'H1',
+              eventCount,
+              heartbeatCount,
+              eventTypeCounts,
+            },
+            timestamp: Date.now(),
+          }),
+        }).catch(() => {});
+        // #endregion
         break;
 
       } else if (ev.type === 'session.error') {
@@ -529,6 +674,23 @@ export async function runAgent(params: {
         const props = ev.properties as { sessionID: string; status: { type: string } };
         if (props.sessionID === sid) {
           log(`  ↳ Session status: ${props.status?.type}`);
+          // #region agent log
+          fetch('http://127.0.0.1:7859/ingest/0d1043b0-c75e-4df2-ac0d-fbaea35a7f6d', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', 'X-Debug-Session-Id': '8d8a1e' },
+            body: JSON.stringify({
+              sessionId: '8d8a1e',
+              location: 'opencode-agent.ts:session.status',
+              message: 'OpenCode session.status (not forwarded to UI today)',
+              data: {
+                hypothesisId: 'H3',
+                statusType: props.status?.type,
+                sid,
+              },
+              timestamp: Date.now(),
+            }),
+          }).catch(() => {});
+          // #endregion
         }
       } else if (ev.type === 'session.compacted') {
         const props = ev.properties as { sessionID?: string };

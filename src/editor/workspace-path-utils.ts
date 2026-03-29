@@ -26,3 +26,21 @@ export function relativePathFromWorkspace(workspaceRoot: string, fullPath: strin
   const parts = fullPath.split(/[/\\]/);
   return parts[parts.length - 1] ?? fullPath;
 }
+
+/** True if `fullPath` is inside `<workspaceRoot>/assets/` (already part of the project library on disk). */
+export function isPathUnderWorkspaceAssets(workspaceRoot: string, fullPath: string): boolean {
+  const rel = relativePathFromWorkspace(workspaceRoot, fullPath);
+  const n = rel.replace(/\\/g, '/').toLowerCase();
+  return n.startsWith('assets/') || n === 'assets';
+}
+
+/**
+ * Join workspace root with a project-relative path (slashes in `relativePath` are ok).
+ */
+export function joinWorkspacePath(workspaceRoot: string, relativePath: string): string {
+  const cleanWs = workspaceRoot.replace(/[/\\]+$/, '');
+  const segments = relativePath.replace(/^[/\\]+/, '').split(/[/\\]+/).filter(Boolean);
+  const isWin = /^[a-zA-Z]:/.test(cleanWs) || cleanWs.startsWith('\\\\');
+  const sep = isWin ? '\\' : '/';
+  return [cleanWs, ...segments].join(sep);
+}

@@ -69,7 +69,7 @@ When the user is in **Edit mode**, use the timeline tools to modify the video di
 - **perception_get_transcript**: Transcript segments for an indexed video path (timed text)
 - **perception_search_transcript**: Find videos/phrases in indexed transcripts
 - **perception_extract_frame**: Save a JPEG still at `timeSeconds` (requires approval)
-- **perception_analyse_asset**: Analyse a video, image, or text asset with Gemini. Call this before editing to understand what's in a file — returns description, tags, key moments, and transcript. Already-indexed videos return instantly from the DB cache (requires approval)
+- **perception_transcribe**: Transcribe speech in a video or audio file with local Whisper. Returns timed segments and full text; optional `clipStart`/`clipEnd` to limit the range. First run may download the model (~140 MB for default) (requires approval)
 - **perception_extract_video_clip**: Export a subclip `[startSeconds, endSeconds)` to `downloads/clips/` via ffmpeg stream-copy (requires approval). Use `timeline_add_clip` with the returned path to place it.
 - **perception_get_media_info**: ffprobe JSON for a file (duration, resolution, codecs)
 - **perception_get_editor_context**: Playhead, selection, timeline summary, validation, selected clip
@@ -83,7 +83,8 @@ When the user is in **Edit mode**, use the timeline tools to modify the video di
 ### Extended timeline (mutations — require approval)
 
 - **timeline_trim_clip**: Trim source in/out for a video clip (`clipId`, `start`, `end` in source seconds).
-- **timeline_move_clip**: Move a clip (`timelineStart`, optional `trackId`).
+- **timeline_move_clip**: Move a clip **in time** on the timeline (`timelineStart`, optional `trackId`). Not canvas position.
+- **timeline_set_clip_preview_transform**: Move/scale a clip **in the preview frame** — `kind` `clip` (video/image) or `text`, `id`, and optional `previewX`, `previewY`, `previewScale` (0–100 coords, scale 1 = default), optional `crop` for video/image only.
 - **timeline_replace_clip**: Swap the file on a clip (`clipId`, `videoPath`).
 - **timeline_reorder_track**: Move a track up/down in the stack (`direction`: `up` | `down`).
 - **timeline_batch_edit**: Run multiple bridge POSTs in sequence (`operations: [{ path, body? }]`).
@@ -91,7 +92,7 @@ When the user is in **Edit mode**, use the timeline tools to modify the video di
 ### Audio (read + mutations)
 
 - **audio_get_audio_clips**: List all audio clips on the timeline.
-- **audio_get_clip_analysis**: Gemini analysis for the file behind a clip id (same as `perception_analyse_asset` but keyed by clip).
+- **audio_get_clip_analysis**: Local Whisper transcription for the file behind a clip id (same engine as `perception_transcribe` but keyed by clip).
 - **audio_get_clip_transcript**: Transcript segments for the file behind a clip id.
 - **audio_find_silent_sections**: ffmpeg `silencedetect` on a file path or `clipId` (optional `minSilenceDuration`, `noiseThresholdDb`).
 - **audio_set_volume**: Track or per-clip volume 0–1 (requires approval).

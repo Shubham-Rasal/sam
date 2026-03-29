@@ -242,6 +242,10 @@ try {
         ipcRenderer.invoke('project:getAssets', workspaceId) as Promise<
           import('./database/schema').Asset[]
         >,
+      removeAsset: (workspaceId: number, workspaceFolder: string, assetPath: string) =>
+        ipcRenderer.invoke('project:removeAsset', { workspaceId, workspaceFolder, assetPath }) as Promise<
+          { success: true } | { success: false; error: string }
+        >,
     },
 
     updateAssetDisplayName: (payload: { assetId: number; displayName: string | null }) =>
@@ -386,6 +390,7 @@ try {
         clipCount?: number;
         approxDurationSec?: number;
         specHash?: string;
+        trackId?: string;
       }) => ipcRenderer.invoke('agent:apply_edit_result', payload),
       onPlanUpdate: (callback: (data: unknown) => void) => {
         const handler = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data);
@@ -475,8 +480,16 @@ try {
       selectImageFile: () =>
         ipcRenderer.invoke('editor:selectImageFile'),
 
-      render: (spec: unknown, outputPath: string, options?: { width?: number; height?: number }) =>
-        ipcRenderer.invoke('editor:render', spec, outputPath, options),
+      importProjectFont: (workspaceFolder: string | null) =>
+        ipcRenderer.invoke('editor:importProjectFont', workspaceFolder) as Promise<{
+          entry: { id: string; label: string; fontFamilyName: string; relativePath: string };
+        } | null>,
+
+      render: (
+        spec: unknown,
+        outputPath: string,
+        options?: { width?: number; height?: number; workspaceFolder?: string }
+      ) => ipcRenderer.invoke('editor:render', spec, outputPath, options),
 
       cancelRender: () =>
         ipcRenderer.invoke('editor:cancelRender'),
@@ -490,6 +503,9 @@ try {
 
       saveProject: (workspaceFolder: string | null, state: unknown) =>
         ipcRenderer.invoke('editor:saveProject', workspaceFolder, state),
+
+      saveProjectAssets: (workspaceFolder: string | null, videoAssets: unknown) =>
+        ipcRenderer.invoke('editor:saveProjectAssets', workspaceFolder, videoAssets),
 
       loadProject: (workspaceFolder: string | null) =>
         ipcRenderer.invoke('editor:loadProject', workspaceFolder),

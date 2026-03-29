@@ -91,6 +91,17 @@ export const CAPTION_STYLE_LABELS: Record<CaptionStyle, string> = {
   comic: 'Comic',
 };
 
+/** Font file registered on the project (stored under `.sam/fonts/`). */
+export interface ProjectFontEntry {
+  id: string;
+  /** UI label (usually the original file name without extension). */
+  label: string;
+  /** Stable CSS font-family name used in @font-face and styles. */
+  fontFamilyName: string;
+  /** Path relative to workspace root (forward slashes). */
+  relativePath: string;
+}
+
 export interface Caption {
   id: string;
   text: string;
@@ -102,6 +113,8 @@ export interface Caption {
   y?: number;
   fontSize?: number;
   captionStyle?: CaptionStyle;
+  /** Built-in stack id, or id of a {@link ProjectFontEntry}. Omit for style preset default. */
+  fontFamilyId?: string;
 }
 
 export interface Overlay {
@@ -116,6 +129,7 @@ export interface Overlay {
   y?: number;
   fontSize?: number;
   captionStyle?: CaptionStyle;
+  fontFamilyId?: string;
 }
 
 /** Word-level timing for word_timed mode */
@@ -136,6 +150,31 @@ export interface TextClipAnimation {
   exitDurationFrames?: number;
 }
 
+export const TEXT_ANIMATION_LABELS: Record<TextAnimationType, string> = {
+  fade: 'Fade',
+  'slide-up': 'Slide up',
+  'slide-down': 'Slide down',
+  scale: 'Scale',
+  typewriter: 'Typewriter',
+};
+
+/** Stable order for inspector / menus. */
+export const TEXT_ANIMATION_ORDER: TextAnimationType[] = [
+  'fade',
+  'slide-up',
+  'slide-down',
+  'scale',
+  'typewriter',
+];
+
+/** Crop insets as percentages (shared by video clips and text layers). */
+export interface ClipCrop {
+  left?: number;
+  right?: number;
+  top?: number;
+  bottom?: number;
+}
+
 export interface TextClip {
   id: string;
   trackId: string;
@@ -144,20 +183,33 @@ export interface TextClip {
   mode: 'block' | 'word_timed';
   text: string;
   words?: TimedWord[];
-  position?: TextPosition;
+  /** Horizontal alignment of text inside the layer (left / center / right). */
   align?: TextAlign;
-  x?: number;
-  y?: number;
   fontSize?: number;
   captionStyle?: CaptionStyle;
   /** Hex or CSS color; overrides preset text color when set */
   textColor?: string;
   /** Hex or CSS color; overrides background / highlight when set */
   highlightColor?: string;
-  /** Preview/export: uniform scale around anchor (1 = default). Same idea as video clip previewScale. */
+  /** Same as video clip: center of the text layer in the frame (0–100). */
+  previewX?: number;
+  /** Same as video clip: center of the text layer in the frame (0–100). */
+  previewY?: number;
+  /** Uniform scale around center (1 = default). Same as video `previewScale`. */
   previewScale?: number;
+  /** Crop insets as % of the layer box; same semantics as video clips. */
+  crop?: ClipCrop;
   /** Optional Remotion-style entrance/exit in preview. */
   animation?: TextClipAnimation;
+  /** Built-in stack id, or id of a {@link ProjectFontEntry}. Omit for style preset default. */
+  fontFamilyId?: string;
+  // --- Legacy layout (migrated to previewX/Y in normalizeSpec) ---
+  /** @deprecated Use previewX / previewY */
+  position?: TextPosition;
+  /** @deprecated Use previewX / previewY */
+  x?: number;
+  /** @deprecated Use previewX / previewY */
+  y?: number;
 }
 
 export interface AudioClip {
@@ -205,13 +257,6 @@ export interface DefaultTransition {
   durationSeconds?: number;
 }
 
-export interface ClipCrop {
-  left?: number;
-  right?: number;
-  top?: number;
-  bottom?: number;
-}
-
 export interface Clip {
   id: string;
   trackId: string;
@@ -245,6 +290,8 @@ export interface EditSpec {
   textClips?: TextClip[];
   audioClips?: AudioClip[];
   defaultTransition?: DefaultTransition;
+  /** Imported font files available to text clips (preview + FFmpeg export). */
+  projectFonts?: ProjectFontEntry[];
 }
 
 export type RenderStatus =

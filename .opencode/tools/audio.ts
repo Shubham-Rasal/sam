@@ -25,7 +25,7 @@ export const get_audio_clips = tool({
 
 export const get_clip_analysis = tool({
   description:
-    'Run Gemini asset analysis for the media file referenced by a timeline clip id (video or audio). Uses library cache when available.',
+    'Run local Whisper transcription on the media file referenced by a timeline clip id (video or audio). Same engine as perception_transcribe.',
   args: {
     clipId: tool.schema.string().describe('Video or audio clip id'),
   },

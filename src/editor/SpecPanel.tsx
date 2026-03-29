@@ -66,6 +66,14 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
     };
   }, [spec]);
 
+  /** No clips, audio, text, captions, or overlays — timeline is visually empty. */
+  const hasNoTimelineContent =
+    spec.clips.length === 0 &&
+    (spec.audioClips?.length ?? 0) === 0 &&
+    (spec.textClips?.length ?? 0) === 0 &&
+    spec.captions.length === 0 &&
+    spec.overlays.length === 0;
+
   useEffect(() => {
     setText(JSON.stringify(spec, null, 2));
   }, [spec]);
@@ -166,22 +174,38 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
                 </ul>
               </div>
 
-              {(spec.tracks?.length ?? 0) > 0 && (
-                <section className="editor-spec-section">
-                  <h4>Tracks</h4>
-                  <ul className="editor-spec-item-list">
-                    {(spec.tracks ?? []).map((t) => (
-                      <li key={t.id} className="editor-spec-item editor-spec-item--track">
-                        <div className="editor-spec-item-row">
-                          <span className="editor-spec-item-title">{t.name ?? t.id}</span>
-                          <span className="editor-spec-chip editor-spec-chip--muted">{t.type}</span>
-                        </div>
-                        <p className="editor-spec-item-note">ID: {t.id}</p>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
+              {hasNoTimelineContent ? (
+                <p className="editor-spec-empty editor-spec-empty--composition">
+                  Timeline is empty. The JSON spec still includes default tracks and editor settings (below) — that is
+                  normal until you add media.
+                </p>
+              ) : null}
+
+              {(spec.tracks?.length ?? 0) > 0 &&
+                (hasNoTimelineContent ? (
+                  <section className="editor-spec-section">
+                    <h4>Tracks</h4>
+                    <p className="editor-spec-meta editor-spec-meta--block">
+                      {summary.trackCount} default tracks ({summary.nVideo} video · {summary.nAudio} audio ·{' '}
+                      {summary.nText} text) — no clips on the timeline yet.
+                    </p>
+                  </section>
+                ) : (
+                  <section className="editor-spec-section">
+                    <h4>Tracks</h4>
+                    <ul className="editor-spec-item-list">
+                      {(spec.tracks ?? []).map((t) => (
+                        <li key={t.id} className="editor-spec-item editor-spec-item--track">
+                          <div className="editor-spec-item-row">
+                            <span className="editor-spec-item-title">{t.name ?? t.id}</span>
+                            <span className="editor-spec-chip editor-spec-chip--muted">{t.type}</span>
+                          </div>
+                          <p className="editor-spec-item-note">ID: {t.id}</p>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ))}
 
               <section className="editor-spec-section">
                 <h4>Video &amp; image clips ({spec.clips.length})</h4>
@@ -296,11 +320,9 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
                 </section>
               )}
 
-              <section className="editor-spec-section">
-                <h4>Captions ({spec.captions.length})</h4>
-                {spec.captions.length === 0 ? (
-                  <p className="editor-spec-empty">No caption blocks.</p>
-                ) : (
+              {spec.captions.length > 0 ? (
+                <section className="editor-spec-section">
+                  <h4>Captions ({spec.captions.length})</h4>
                   <ul className="editor-spec-item-list">
                     {spec.captions.map((c) => (
                       <li key={c.id} className="editor-spec-item">
@@ -329,14 +351,12 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
                       </li>
                     ))}
                   </ul>
-                )}
-              </section>
+                </section>
+              ) : null}
 
-              <section className="editor-spec-section">
-                <h4>Overlays ({spec.overlays.length})</h4>
-                {spec.overlays.length === 0 ? (
-                  <p className="editor-spec-empty">No graphic overlays.</p>
-                ) : (
+              {spec.overlays.length > 0 ? (
+                <section className="editor-spec-section">
+                  <h4>Overlays ({spec.overlays.length})</h4>
                   <ul className="editor-spec-item-list">
                     {spec.overlays.map((o) => (
                       <li key={o.id} className="editor-spec-item">
@@ -366,14 +386,16 @@ export const SpecPanel: React.FC<SpecPanelProps> = ({ spec, onChange }) => {
                       </li>
                     ))}
                   </ul>
-                )}
-              </section>
+                </section>
+              ) : null}
 
               {spec.defaultTransition && (
                 <section className="editor-spec-section">
-                  <h4>Default transition</h4>
+                  <h4>{hasNoTimelineContent ? 'Editor defaults' : 'Default transition'}</h4>
                   <p className="editor-spec-meta editor-spec-meta--block">
-                    {spec.defaultTransition.type} · {spec.defaultTransition.durationSeconds ?? 0.5}s
+                    {hasNoTimelineContent
+                      ? `Default clip transition: ${spec.defaultTransition.type} · ${spec.defaultTransition.durationSeconds ?? 0.5}s (applies when you add clips)`
+                      : `${spec.defaultTransition.type} · ${spec.defaultTransition.durationSeconds ?? 0.5}s`}
                   </p>
                 </section>
               )}

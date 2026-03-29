@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   AbsoluteFill,
   Sequence,
@@ -18,6 +18,7 @@ import { flip } from '@remotion/transitions/flip';
 import { iris } from '@remotion/transitions/iris';
 import { clockWipe } from '@remotion/transitions/clock-wipe';
 import type { Clip, ClipTransition, ColorGrade, EditSpec, TextClip, TransitionType } from '../types';
+import { buildProjectFontFaceRules } from '../project-fonts';
 import {
   getVideoTracksCompositionOrder,
   getClipsForTrack,
@@ -27,7 +28,10 @@ import {
   getEditSpecDurationFrames,
 } from '../spec-utils';
 import { isImageClip } from '../media-utils';
-import { getTextClipContainerStyle, getTextClipTypographyStyle } from '../text-clip-layout';
+import { parseBracketKaraokeText } from '../bracket-karaoke';
+import { BracketKaraokeWordRow, KaraokeWordRow } from '../KaraokeWordRow';
+import { getTextClipInnerLayoutStyle, getTextClipTypographyStyle } from '../text-clip-layout';
+import { PreviewFrame } from '../preview-frame';
 
 const FPS = 30;
 const ADJ_EPS = 1e-3;
@@ -70,6 +74,20 @@ function colorGradeToFilter(cg: ColorGrade | undefined): string | undefined {
   const saturation = cg.saturation ?? 1;
   const b = Math.max(0, 1 + brightness);
   return `brightness(${b}) contrast(${contrast}) saturate(${saturation})`;
+}
+
+/** Same layout as DraggableVideoOverlay: center %, scale, crop insets. */
+function ClipPreviewFrame({ clip, children }: { clip: Clip; children: React.ReactNode }) {
+  return (
+    <PreviewFrame
+      previewX={clip.previewX}
+      previewY={clip.previewY}
+      previewScale={clip.previewScale}
+      crop={clip.crop}
+    >
+      {children}
+    </PreviewFrame>
+  );
 }
 
 function transitionPresentationForType(
@@ -135,12 +153,12 @@ const ClipVideoInner: React.FC<ClipVideoInnerProps> = ({ clip, width, height, mu
     />
   );
   if (!filter) {
-    return <>{media}</>;
+    return <ClipPreviewFrame clip={clip}>{media}</ClipPreviewFrame>;
   }
   return (
-    <AbsoluteFill style={{ filter }}>
-      {media}
-    </AbsoluteFill>
+    <ClipPreviewFrame clip={clip}>
+      <AbsoluteFill style={{ filter }}>{media}</AbsoluteFill>
+    </ClipPreviewFrame>
   );
 };
 
@@ -294,53 +312,64 @@ function renderVideoTrackClips(
   return out;
 }
 
-/** Binary search for word at currentTime; words assumed sorted by start */
-function findWordAtTime(
-  words: Array<{ start: number; end: number; text: string }>,
-  currentTime: number
-): { start: number; end: number; text: string } | undefined {
-  if (words.length === 0) return undefined;
-  let lo = 0;
-  let hi = words.length - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >> 1;
-    const w = words[mid]!;
-    if (currentTime < w.start) hi = mid - 1;
-    else if (currentTime >= w.end) lo = mid + 1;
-    else return w;
-  }
-  return undefined;
-}
-
-function WordTimedText({ clip, containerStyle, textStyle }: { clip: TextClip; containerStyle: React.CSSProperties; textStyle: React.CSSProperties }) {
+function WordTimedText({
+  clip,
+  textStyle,
+  durationInFrames,
+}: {
+  clip: TextClip;
+  textStyle: React.CSSProperties;
+  durationInFrames: number;
+}) {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const currentTime = clip.start + frame / fps;
   const words = clip.words ?? [];
-  const activeWord = findWordAtTime(words, currentTime);
-  const displayText = activeWord?.text ?? (words[0]?.text ?? clip.text);
+  if (!words.length) {
+    return <div style={textStyle}>{clip.text}</div>;
+  }
+
+  const anim = clip.animation;
+  const fullLine = words.map((w) => w.text).join(' ');
+  const enter =
+    anim?.type === 'typewriter' && anim.durationFrames > 0
+      ? Math.min(anim.durationFrames, durationInFrames)
+      : 0;
+
+  if (enter > 0 && frame < enter) {
+    const t = interpolate(frame, [0, Math.max(1, enter) - 1], [0, 1], {
+      extrapolateLeft: 'clamp',
+      extrapolateRight: 'clamp',
+    });
+    const len = Math.max(0, Math.floor(t * fullLine.length));
+    return <div style={textStyle}>{fullLine.slice(0, len)}</div>;
+  }
+
   return (
-    <AbsoluteFill style={containerStyle}>
-      <div style={textStyle}>{displayText}</div>
-    </AbsoluteFill>
+    <KaraokeWordRow
+      words={words}
+      textStyle={textStyle}
+      align={clip.align ?? 'center'}
+      absoluteCurrentTime={currentTime}
+    />
   );
 }
 
 function AnimatedTextContent({
   clip,
   durationInFrames,
-  containerStyle,
+  innerStyle,
   children,
 }: {
   clip: TextClip;
   durationInFrames: number;
-  containerStyle: React.CSSProperties;
+  innerStyle: React.CSSProperties;
   children: React.ReactNode;
 }) {
   const frame = useCurrentFrame();
   const anim = clip.animation;
   if (!anim || anim.durationFrames <= 0) {
-    return <AbsoluteFill style={containerStyle}>{children}</AbsoluteFill>;
+    return <AbsoluteFill style={innerStyle}>{children}</AbsoluteFill>;
   }
 
   const enter = Math.min(anim.durationFrames, durationInFrames);
@@ -409,7 +438,7 @@ function AnimatedTextContent({
   }
 
   return (
-    <AbsoluteFill style={{ ...containerStyle, opacity, transform }}>
+    <AbsoluteFill style={{ ...innerStyle, opacity, transform }}>
       {children}
     </AbsoluteFill>
   );
@@ -417,12 +446,10 @@ function AnimatedTextContent({
 
 function TypewriterBlockText({
   clip,
-  containerStyle,
   textStyle,
   durationInFrames,
 }: {
   clip: TextClip;
-  containerStyle: React.CSSProperties;
   textStyle: React.CSSProperties;
   durationInFrames: number;
 }) {
@@ -431,11 +458,7 @@ function TypewriterBlockText({
   const enter = anim ? Math.min(anim.durationFrames, durationInFrames) : 0;
   const full = clip.text ?? '';
   if (!anim || anim.type !== 'typewriter' || enter <= 0) {
-    return (
-      <AbsoluteFill style={containerStyle}>
-        <div style={textStyle}>{full}</div>
-      </AbsoluteFill>
-    );
+    return <div style={textStyle}>{full}</div>;
   }
   const t = interpolate(frame, [0, Math.max(1, enter) - 1], [0, 1], {
     extrapolateLeft: 'clamp',
@@ -443,40 +466,53 @@ function TypewriterBlockText({
   });
   const len = Math.max(0, Math.floor(t * full.length));
   const shown = full.slice(0, len);
-  return (
-    <AbsoluteFill style={containerStyle}>
-      <div style={textStyle}>{shown}</div>
-    </AbsoluteFill>
+  return <div style={textStyle}>{shown}</div>;
+}
+
+function ProjectFontFaces({
+  workspaceFolder,
+  spec,
+}: {
+  workspaceFolder?: string | null;
+  spec: EditSpec;
+}) {
+  const css = useMemo(
+    () => buildProjectFontFaceRules(workspaceFolder ?? undefined, spec.projectFonts),
+    [workspaceFolder, spec.projectFonts]
   );
+  if (!css) return null;
+  return <style dangerouslySetInnerHTML={{ __html: css }} />;
 }
 
 function TextClipLayer({
   tc,
-  width,
   durationInFrames,
+  spec,
 }: {
   tc: TextClip;
-  width: number;
   durationInFrames: number;
+  spec: EditSpec;
 }) {
-  const containerStyle = getTextClipContainerStyle(tc, width);
-  const textStyle = getTextClipTypographyStyle(tc);
+  const innerStyle = getTextClipInnerLayoutStyle(tc);
+  const textStyle = getTextClipTypographyStyle(tc, spec);
   const anim = tc.animation;
 
-  if (tc.mode === 'word_timed' && tc.words?.length) {
-    return (
-      <AnimatedTextContent clip={tc} durationInFrames={durationInFrames} containerStyle={containerStyle}>
-        <WordTimedText clip={tc} containerStyle={{}} textStyle={textStyle} />
-      </AnimatedTextContent>
-    );
-  }
+  const wrapFrame = (node: React.ReactNode) => (
+    <PreviewFrame
+      previewX={tc.previewX}
+      previewY={tc.previewY}
+      previewScale={tc.previewScale}
+      crop={tc.crop}
+    >
+      {node}
+    </PreviewFrame>
+  );
 
-  if (anim?.type === 'typewriter') {
-    return (
-      <AnimatedTextContent clip={tc} durationInFrames={durationInFrames} containerStyle={containerStyle}>
-        <TypewriterBlockText
+  if (tc.mode === 'word_timed' && tc.words?.length) {
+    return wrapFrame(
+      <AnimatedTextContent clip={tc} durationInFrames={durationInFrames} innerStyle={innerStyle}>
+        <WordTimedText
           clip={tc}
-          containerStyle={{}}
           textStyle={textStyle}
           durationInFrames={durationInFrames}
         />
@@ -484,28 +520,59 @@ function TextClipLayer({
     );
   }
 
-  const block = (
-    <AbsoluteFill style={containerStyle}>
+  if (anim?.type === 'typewriter') {
+    return wrapFrame(
+      <AnimatedTextContent clip={tc} durationInFrames={durationInFrames} innerStyle={innerStyle}>
+        <TypewriterBlockText clip={tc} textStyle={textStyle} durationInFrames={durationInFrames} />
+      </AnimatedTextContent>
+    );
+  }
+
+  const bracketParsed = tc.mode === 'block' ? parseBracketKaraokeText(tc.text) : null;
+  if (bracketParsed) {
+    const row = (
+      <BracketKaraokeWordRow
+        words={bracketParsed.words}
+        highlightStart={bracketParsed.highlightStart}
+        highlightEnd={bracketParsed.highlightEnd}
+        textStyle={textStyle}
+        align={tc.align ?? 'center'}
+      />
+    );
+    if (!anim) {
+      return wrapFrame(<AbsoluteFill style={innerStyle}>{row}</AbsoluteFill>);
+    }
+    return wrapFrame(
+      <AnimatedTextContent clip={tc} durationInFrames={durationInFrames} innerStyle={innerStyle}>
+        {row}
+      </AnimatedTextContent>
+    );
+  }
+
+  const plain = (
+    <AbsoluteFill style={innerStyle}>
       <div style={textStyle}>{tc.text}</div>
     </AbsoluteFill>
   );
 
   if (!anim) {
-    return block;
+    return wrapFrame(plain);
   }
 
-  return (
-    <AnimatedTextContent clip={tc} durationInFrames={durationInFrames} containerStyle={containerStyle}>
-      {block}
+  return wrapFrame(
+    <AnimatedTextContent clip={tc} durationInFrames={durationInFrames} innerStyle={innerStyle}>
+      <div style={textStyle}>{tc.text}</div>
     </AnimatedTextContent>
   );
 }
 
 interface MainCompositionProps {
   spec: EditSpec;
+  /** Workspace root for loading `.sam/fonts` in preview. */
+  workspaceFolder?: string | null;
 }
 
-export const MainComposition: React.FC<MainCompositionProps> = ({ spec }) => {
+export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspaceFolder }) => {
   const { width, height } = useVideoConfig();
   const videoTracks = getVideoTracksCompositionOrder(spec);
   const audioClips = spec.audioClips ?? [];
@@ -521,6 +588,7 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec }) => {
 
   return (
     <AbsoluteFill style={{ backgroundColor: '#000' }}>
+      <ProjectFontFaces workspaceFolder={workspaceFolder} spec={spec} />
       {videoContent}
 
       {(() => {
@@ -574,7 +642,7 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec }) => {
               durationInFrames={durationInFrames}
               name={`TextClip ${tc.id}`}
             >
-              <TextClipLayer tc={tc} width={width} durationInFrames={durationInFrames} />
+              <TextClipLayer tc={tc} durationInFrames={durationInFrames} spec={spec} />
             </Sequence>
           );
         })

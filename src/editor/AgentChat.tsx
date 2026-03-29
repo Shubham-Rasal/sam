@@ -902,20 +902,24 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
       setImportBusy(true);
       try {
         const res = await wsApi.importMediaFiles(workspaceFolder, sourcePaths);
-        if (res.success && res.imported.length > 0) {
-          const n = res.imported.length;
-          const v = res.imported.filter((i) => i.type === 'video').length;
+        const items = res?.imported ?? [];
+        if (res?.success && items.length > 0) {
+          const n = items.length;
+          const v = items.filter((i) => i.type === 'video').length;
           const imgs = n - v;
           const parts: string[] = [];
           if (v) parts.push(`${v} video${v === 1 ? '' : 's'}`);
           if (imgs) parts.push(`${imgs} image${imgs === 1 ? '' : 's'}`);
           showImportNotice(`Added ${parts.join(' & ')} to the library.`);
           onWorkspaceMediaImport?.();
-        } else if (!res.success) {
-          showImportNotice(res.error ?? 'Import failed.');
+        } else if (!res?.success) {
+          showImportNotice(res?.error ?? 'Import failed.');
         } else {
           showImportNotice('No supported media files (images or video).');
         }
+      } catch (err) {
+        console.warn('[AgentChat] importMediaFiles:', err);
+        showImportNotice(err instanceof Error ? err.message : 'Import failed.');
       } finally {
         setImportBusy(false);
       }
@@ -1012,10 +1016,11 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
                         type="button"
                         role="option"
                         aria-selected={activeSessionId === s.id}
-                        className={`editor-cursor-chat-dropdown-item ${activeSessionId === s.id ? 'current' : ''}`}
+                        title={s.title}
+                        className={`editor-cursor-chat-dropdown-item editor-cursor-chat-dropdown-item--session ${activeSessionId === s.id ? 'current' : ''}`}
                         onClick={() => void handleSelectOpenCodeSession(s.id)}
                       >
-                        {s.title}
+                        <span className="editor-cursor-chat-session-title">{s.title}</span>
                         {s.updatedAt > 0 && (
                           <span className="editor-cursor-chat-dropdown-hint">
                             {new Date(s.updatedAt).toLocaleString(undefined, {

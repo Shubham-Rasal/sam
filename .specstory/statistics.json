@@ -1,0 +1,94 @@
+{
+  "sessions": {
+    "2d92bfb8-c1f3-45c6-b69f-bb4dfeb20c0d": {
+      "user_message_count": 1,
+      "agent_message_count": 4,
+      "start_timestamp": "2026-03-21T14:57:13.050Z",
+      "end_timestamp": "2026-03-21T15:01:42.032Z",
+      "markdown_size_bytes": 3631,
+      "provider": "gemini-cli",
+      "last_updated": "2026-03-25T05:02:47Z"
+    },
+    "3da8557b-300d-468b-b043-a50bd20fdc84": {
+      "user_message_count": 1,
+      "agent_message_count": 4,
+      "start_timestamp": "2026-03-21T14:51:11.525Z",
+      "end_timestamp": "2026-03-21T14:53:09.704Z",
+      "markdown_size_bytes": 4260,
+      "provider": "gemini-cli",
+      "last_updated": "2026-03-25T05:02:47Z"
+    },
+    "5fb012cb-8d2c-4ad2-a08c-3c9c722800c9": {
+      "user_message_count": 1,
+      "agent_message_count": 4,
+      "start_timestamp": "2026-03-21T14:53:24.160Z",
+      "end_timestamp": "2026-03-21T14:56:31.639Z",
+      "markdown_size_bytes": 5352,
+      "provider": "gemini-cli",
+      "last_updated": "2026-03-25T05:02:47Z"
+    },
+    "66df4d06-8d26-4170-849a-40c90696b7f0": {
+      "user_message_count": 1,
+      "agent_message_count": 4,
+      "start_timestamp": "2026-03-21T10:27:18.498Z",
+      "end_timestamp": "2026-03-21T10:27:52.859Z",
+      "markdown_size_bytes": 5020,
+      "provider": "gemini-cli",
+      "last_updated": "2026-03-25T05:02:47Z"
+    },
+    "9a289f7c-d3a5-457b-9c06-57afdb2bb27e": {
+      "user_message_count": 1,
+      "agent_message_count": 5,
+      "start_timestamp": "2026-03-21T14:53:23.175Z",
+      "end_timestamp": "2026-03-21T14:53:46.172Z",
+      "markdown_size_bytes": 4785,
+      "provider": "gemini-cli",
+      "last_updated": "2026-03-25T05:02:47Z"
+    },
+    "ad33b863-03a3-48cf-b045-1494f1802a31": {
+      "user_message_count": 1,
+      "agent_message_count": 4,
+      "start_timestamp": "2026-03-21T10:28:22.002Z",
+      "end_timestamp": "2026-03-21T10:29:26.454Z",
+      "markdown_size_bytes": 5844,
+      "provider": "gemini-cli",
+      "last_updated": "2026-03-25T05:02:47Z"
+    },
+    "ae939841-7dcc-4d14-b9ad-6f360174437a": {
+      "user_message_count": 1,
+      "agent_message_count": 3,
+      "start_timestamp": "2026-03-21T10:25:57.581Z",
+      "end_timestamp": "2026-03-21T10:26:47.874Z",
+      "markdown_size_bytes": 4534,
+      "provider": "gemini-cli",
+      "last_updated": "2026-03-25T05:02:47Z"
+    },
+    "c0774037-6139-4262-b1b3-02e8f605a56f": {
+      "user_message_count": 1,
+      "agent_message_count": 4,
+      "start_timestamp": "2026-03-20T06:34:41.928Z",
+      "end_timestamp": "2026-03-20T06:35:37.352Z",
+      "markdown_size_bytes": 6160,
+      "provider": "gemini-cli",
+      "last_updated": "2026-03-25T05:02:47Z"
+    },
+    "c65b01df-3ea6-4a6d-b526-4e7e659cd012": {
+      "user_message_count": 1,
+      "agent_message_count": 4,
+      "start_timestamp": "2026-03-21T10:30:05.109Z",
+      "end_timestamp": "2026-03-21T10:30:40.085Z",
+      "markdown_size_bytes": 3933,
+      "provider": "gemini-cli",
+      "last_updated": "2026-03-25T05:02:47Z"
+    },
+    "d71b3639-9779-43f8-8f83-ee1675ea4f41": {
+      "user_message_count": 1,
+      "agent_message_count": 2,
+      "start_timestamp": "2026-03-21T14:50:51.439Z",
+      "end_timestamp": "2026-03-21T14:50:59.551Z",
+      "markdown_size_bytes": 3258,
+      "provider": "gemini-cli",
+      "last_updated": "2026-03-25T05:02:47Z"
+    }
+  }
+}

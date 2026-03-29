@@ -5,15 +5,19 @@
 import path from 'node:path';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
-import { dialog } from 'electron';
+import { app } from 'electron';
 import {
   upsertWorkspace,
   addAssetToProject,
   getPendingAssetsForWorkspace,
+  getProjectAssetByWorkspaceAndPath,
+  deleteProjectAssetById,
   type AssetMediaType,
   type Workspace,
 } from '../database';
+import { removeFromQueue } from './analysis-queue';
 import { enqueue, type QueueEntry } from './analysis-queue';
+import { normalizeWorkspaceFolderPath } from '../shared/workspace-path';
 
 function sanitizeProjectDirName(name: string): string {
   return name
@@ -42,20 +46,12 @@ export interface CreateProjectResult {
 }
 
 /**
- * Creates `<parentDir>/<name>/`, `assets/` subfolder, `.sam/` with placeholder project state, registers workspace.
+ * Creates `<parentDir>/<sanitizedName>/`, `assets/` subfolder, `.sam/` with placeholder project state, registers workspace.
+ * When `parentDir` is omitted, uses the user Documents folder (Electron `app.getPath('documents')`).
  */
 export async function createProject(name: string, parentDir?: string | null): Promise<CreateProjectResult> {
-  let parent = parentDir?.trim() || null;
-  if (!parent) {
-    const r = await dialog.showOpenDialog({
-      title: 'Choose location for new project',
-      properties: ['openDirectory', 'createDirectory'],
-    });
-    if (r.canceled || r.filePaths.length === 0) {
-      throw new Error('No folder selected');
-    }
-    parent = r.filePaths[0]!;
-  }
+  const trimmedParent = parentDir?.trim();
+  const parent = trimmedParent || app.getPath('documents');
 
   const safeName = sanitizeProjectDirName(name);
   const folderPath = path.join(parent, safeName);
@@ -95,7 +91,7 @@ export async function addAssetsToProject(
   workspaceFolder: string,
   sourcePaths: string[]
 ): Promise<{ imported: ImportedAsset[]; errors: string[] }> {
-  const wsFolder = path.resolve(workspaceFolder);
+  const wsFolder = normalizeWorkspaceFolderPath(workspaceFolder);
   const assetsDir = path.join(wsFolder, 'assets');
   await fs.mkdir(assetsDir, { recursive: true });
 
@@ -146,6 +142,47 @@ export async function addAssetsToProject(
   }
 
   return { imported, errors };
+}
+
+function isPathUnderProjectAssets(workspaceFolder: string, filePath: string): boolean {
+  const ws = path.resolve(normalizeWorkspaceFolderPath(workspaceFolder));
+  const assetsDir = path.join(ws, 'assets');
+  const resolved = path.resolve(filePath);
+  const rel = path.relative(assetsDir, resolved);
+  return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+}
+
+/**
+ * Remove a file from the project library: unlink under `assets/`, dequeue analysis, delete DB row.
+ */
+export async function removeAssetFromProject(
+  workspaceId: number,
+  workspaceFolder: string,
+  assetPath: string
+): Promise<{ success: true } | { success: false; error: string }> {
+  if (!workspaceId || !workspaceFolder || !assetPath || typeof assetPath !== 'string') {
+    return { success: false, error: 'Invalid arguments' };
+  }
+  const asset = getProjectAssetByWorkspaceAndPath(workspaceId, assetPath);
+  if (!asset) {
+    return { success: false, error: 'Asset not found in this project' };
+  }
+  if (!isPathUnderProjectAssets(workspaceFolder, asset.path)) {
+    return { success: false, error: 'File must be inside the project assets folder' };
+  }
+  removeFromQueue(asset.path);
+  try {
+    await fs.unlink(asset.path);
+  } catch (e) {
+    const err = e as NodeJS.ErrnoException;
+    if (err.code !== 'ENOENT') {
+      return { success: false, error: err.message ?? 'Could not delete file' };
+    }
+  }
+  if (!deleteProjectAssetById(asset.id, workspaceId)) {
+    return { success: false, error: 'Could not update project database' };
+  }
+  return { success: true };
 }
 
 function queueEntryForAsset(assetPath: string, type: AssetMediaType, workspaceId: number, contextPrompt: string | null): QueueEntry {

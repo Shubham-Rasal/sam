@@ -1,5 +1,6 @@
 import type { EditSpec, Track, Clip, AudioClip, TextClip, Caption, Overlay } from './types';
 import { isImageMediaPath } from './media-utils';
+import { migrateTextClipToPreviewLayout } from './text-clip-layout';
 
 export const DEFAULT_VIDEO_TRACK_ID = 'track_video_0';
 export const DEFAULT_AUDIO_TRACK_ID = 'track_audio_0';
@@ -64,6 +65,7 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
     y: c.y,
     fontSize: c.fontSize,
     captionStyle: c.captionStyle,
+    fontFamilyId: c.fontFamilyId,
   }));
   const migratedFromOverlays: TextClip[] = overlaysToMigrate.map((o: Overlay) => ({
     id: o.id,
@@ -78,6 +80,7 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
     y: o.y,
     fontSize: o.fontSize,
     captionStyle: o.captionStyle,
+    fontFamilyId: o.fontFamilyId,
   }));
   const allTextClips = [...migratedFromCaptions, ...migratedFromOverlays, ...textClips];
 
@@ -115,13 +118,13 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
     };
   });
 
-  // Migrate textClips: add trackId if missing
+  // Migrate textClips: add trackId if missing; picture layout (previewX/Y) from legacy fields
   const migratedTextClips: TextClip[] = allTextClips.map((tc) => {
     const legacy = tc as TextClip & { trackId?: string };
-    return {
+    return migrateTextClipToPreviewLayout({
       ...tc,
       trackId: legacy.trackId ?? firstTextTrackId,
-    };
+    });
   });
 
   return {
@@ -219,17 +222,69 @@ export function isTrackMuted(spec: EditSpec, trackId: string): boolean {
   return getTrack(spec, trackId)?.muted === true;
 }
 
+export type DeleteTrackResult = { ok: true; spec: EditSpec } | { ok: false; reason: string };
+
+/** True if the track exists, is unlocked, and is not the last track of its type. */
+export function canDeleteTrack(spec: EditSpec, trackId: string): boolean {
+  const track = getTrack(spec, trackId);
+  if (!track || track.locked) return false;
+  if (track.type === 'video') return getVideoTracks(spec).length > 1;
+  if (track.type === 'audio') return getAudioTracks(spec).length > 1;
+  return getTextTracks(spec).length > 1;
+}
+
 /**
- * When video clips are removed, keep their linked audio as standalone timeline audio
- * (clear `linkedClipId`) instead of deleting the audio or leaving a dangling link.
+ * Remove a track and all clips on it. Video: also removes audio clips linked to removed video clips.
+ * Keeps at least one video, audio, and text track.
+ */
+export function deleteTrackFromSpec(spec: EditSpec, trackId: string): DeleteTrackResult {
+  const track = getTrack(spec, trackId);
+  if (!track) return { ok: false, reason: 'Track not found' };
+  if (track.locked) return { ok: false, reason: 'Unlock the track first' };
+  if (track.type === 'video' && getVideoTracks(spec).length <= 1) {
+    return { ok: false, reason: 'Cannot delete the last video track' };
+  }
+  if (track.type === 'audio' && getAudioTracks(spec).length <= 1) {
+    return { ok: false, reason: 'Cannot delete the last audio track' };
+  }
+  if (track.type === 'text' && getTextTracks(spec).length <= 1) {
+    return { ok: false, reason: 'Cannot delete the last text track' };
+  }
+
+  const tracks = (spec.tracks ?? []).filter((t) => t.id !== trackId);
+  let clips = [...(spec.clips ?? [])];
+  let audioClips = [...(spec.audioClips ?? [])];
+  let textClips = [...(spec.textClips ?? [])];
+
+  if (track.type === 'video') {
+    const removedVideoIds = new Set(
+      clips.filter((c) => c.trackId === trackId).map((c) => c.id)
+    );
+    clips = clips.filter((c) => c.trackId !== trackId);
+    audioClips = audioClips.filter(
+      (a) => !(a.linkedClipId && removedVideoIds.has(a.linkedClipId))
+    );
+  } else if (track.type === 'audio') {
+    audioClips = audioClips.filter((a) => a.trackId !== trackId);
+  } else {
+    textClips = textClips.filter((tc) => tc.trackId !== trackId);
+  }
+
+  return { ok: true, spec: { ...spec, tracks, clips, audioClips, textClips } };
+}
+
+/**
+ * When video clips are removed, drop audio rows that were paired with those clips
+ * (`linkedClipId`). Prevents deleted media paths from staying in the saved spec.
+ * To keep only the audio, unlink first (see `unlinkAudioForVideoClip`).
  */
 export function unlinkAudioFromDeletedClips(
   audioClips: AudioClip[] | undefined,
   removedClipIds: Set<string>
 ): AudioClip[] | undefined {
   if (!audioClips?.length || removedClipIds.size === 0) return audioClips;
-  return audioClips.map((a) =>
-    a.linkedClipId && removedClipIds.has(a.linkedClipId) ? { ...a, linkedClipId: undefined } : a
+  return audioClips.filter(
+    (a) => !(a.linkedClipId && removedClipIds.has(a.linkedClipId))
   );
 }
 

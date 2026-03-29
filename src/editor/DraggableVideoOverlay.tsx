@@ -13,10 +13,14 @@ const MIN_SRC_DURATION = 0.08;
 const HANDLE = 11;
 const EDGE_TRIM = 14;
 const MIN_VISIBLE_PCT = 5;
+/** Match MainComposition timing tolerance so the overlay stays interactive at clip edges. */
+const TIME_COVER_EPS = 1e-3;
 
 function clipCoversTime(clip: Clip, t: number): boolean {
   const dur = getClipTimelineDurationSec(clip);
-  return t >= clip.timelineStart && t < clip.timelineStart + dur - 1e-6;
+  const start = clip.timelineStart;
+  const end = start + dur;
+  return t >= start - TIME_COVER_EPS && t <= end + TIME_COVER_EPS;
 }
 
 /** Topmost video clip at time (same stacking as MainComposition). */
@@ -55,6 +59,8 @@ interface DraggableVideoOverlayProps {
   selectedClipId: string | null;
   onSelectClip: (clipId: string | null) => void;
   onClipChange: (clipId: string, updates: Partial<Clip>) => void;
+  /** Hide move/crop/scale chrome while a text clip is selected (avoids overlapping overlays). */
+  hideSelectionChrome?: boolean;
 }
 
 export const DraggableVideoOverlay: React.FC<DraggableVideoOverlayProps> = ({
@@ -64,6 +70,7 @@ export const DraggableVideoOverlay: React.FC<DraggableVideoOverlayProps> = ({
   selectedClipId,
   onSelectClip,
   onClipChange,
+  hideSelectionChrome,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const [drag, setDrag] = useState<DragState | null>(null);
@@ -223,7 +230,7 @@ export const DraggableVideoOverlay: React.FC<DraggableVideoOverlayProps> = ({
         aria-hidden
       />
 
-      {selectedClip && selectedVisible && (
+      {selectedClip && selectedVisible && !hideSelectionChrome && (
         <div
           className="editor-draggable-video-selection"
           style={{

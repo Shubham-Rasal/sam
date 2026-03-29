@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { PlayerRef } from '@remotion/player';
-import type { EditSpec, Track } from './types';
-import { IconEye, IconEyeOff, IconLock, IconVolume2, IconVolumeX } from './EditorIcons';
+import type { EditSpec, Track, TrackType } from './types';
+import { IconEye, IconEyeOff, IconLock, IconTrash, IconVolume2, IconVolumeX } from './EditorIcons';
 import {
   getVideoTracks,
   getAudioTracks,
@@ -11,6 +11,7 @@ import {
   getOrCreateAudioTrackForVideoTrack,
   unlinkAudioFromDeletedClips,
   isTrackLocked,
+  canDeleteTrack as specCanDeleteTrack,
 } from './spec-utils';
 import { getAudioClipWaveformTrimSeconds, isImageClip } from './media-utils';
 import { AudioWaveform } from './AudioWaveform';
@@ -45,13 +46,13 @@ function resolveDroppedAssetPath(e: React.DragEvent): string | null {
 function ClipVideoThumbnail({
   src,
   seekTo,
-  scrollRoot,
+  scrollRootElement,
   className,
   style,
 }: {
   src: string;
   seekTo: number;
-  scrollRoot?: React.RefObject<HTMLDivElement | null>;
+  scrollRootElement?: HTMLElement | null;
   className?: string;
   style?: React.CSSProperties;
 }) {
@@ -64,11 +65,11 @@ function ClipVideoThumbnail({
     if (!el) return;
     const obs = new IntersectionObserver(
       ([entry]) => setIsVisible(entry?.isIntersecting ?? false),
-      { root: scrollRoot?.current ?? null, rootMargin: '100px', threshold: 0 }
+      { root: scrollRootElement ?? null, rootMargin: '100px', threshold: 0 }
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [scrollRoot]);
+  }, [scrollRootElement]);
 
   useEffect(() => {
     if (!isVisible) return;
@@ -104,14 +105,14 @@ function ClipVideoPreviewStrip({
   sourceStartSec,
   sourceEndSec,
   pixelsPerSecond,
-  scrollRoot,
+  scrollRootElement,
   clipWidthPx,
 }: {
   src: string;
   sourceStartSec: number;
   sourceEndSec: number;
   pixelsPerSecond: number;
-  scrollRoot?: React.RefObject<HTMLDivElement | null>;
+  scrollRootElement?: HTMLElement | null;
   /** Timeline width of the clip in px — caps tile count for long sources. */
   clipWidthPx: number;
 }) {
@@ -136,7 +137,7 @@ function ClipVideoPreviewStrip({
             style={{ width: tileWidth }}
             src={src}
             seekTo={seekTo}
-            scrollRoot={scrollRoot}
+            scrollRootElement={scrollRootElement}
           />
         );
       })}
@@ -159,6 +160,8 @@ function TrackLabel({
   onToggleHidden,
   onToggleMute,
   onToggleLock,
+  onDeleteTrack,
+  trackDeletable,
 }: {
   kind: 'video' | 'audio' | 'text';
   index: number;
@@ -172,6 +175,10 @@ function TrackLabel({
   onToggleHidden?: () => void;
   onToggleMute?: () => void;
   onToggleLock?: () => void;
+  /** Remove this track row (video / text). */
+  onDeleteTrack?: () => void;
+  /** False when last track of this type or locked. */
+  trackDeletable?: boolean;
 }) {
   const stop = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -214,6 +221,28 @@ function TrackLabel({
             >
               <IconLock />
             </button>
+            {onDeleteTrack ? (
+              <button
+                type="button"
+                className="editor-track-label-control-btn editor-track-label-control-btn--danger"
+                disabled={locked || trackDeletable === false}
+                title={
+                  locked
+                    ? 'Unlock the track to delete it'
+                    : trackDeletable === false
+                      ? 'Cannot delete the last track of this type'
+                      : 'Delete track'
+                }
+                onClick={(e) => {
+                  stop(e);
+                  if (locked || trackDeletable === false) return;
+                  onDeleteTrack();
+                }}
+                aria-label="Delete track"
+              >
+                <IconTrash />
+              </button>
+            ) : null}
           </>
         ) : (
           <>
@@ -239,6 +268,28 @@ function TrackLabel({
             >
               <IconLock />
             </button>
+            {onDeleteTrack ? (
+              <button
+                type="button"
+                className="editor-track-label-control-btn editor-track-label-control-btn--danger"
+                disabled={locked || trackDeletable === false}
+                title={
+                  locked
+                    ? 'Unlock the track to delete it'
+                    : trackDeletable === false
+                      ? 'Cannot delete the last track of this type'
+                      : 'Delete track'
+                }
+                onClick={(e) => {
+                  stop(e);
+                  if (locked || trackDeletable === false) return;
+                  onDeleteTrack();
+                }}
+                aria-label="Delete track"
+              >
+                <IconTrash />
+              </button>
+            ) : null}
           </>
         )}
       </div>
@@ -303,7 +354,9 @@ export interface TimelineProps {
   selectedTrackId?: string | null;
   onSelectTextClip?: (textClipId: string | null) => void;
   onSelectTrack?: (trackId: string | null) => void;
-  onAddVideoTrack?: () => void;
+  onAddTrack?: (type: TrackType) => void;
+  /** Remove track and all clips on it (at least one video / audio / text track remains). */
+  onDeleteTrack?: (trackId: string) => void;
   currentTime?: number;
   onSeek?: (time: number) => void;
   onPlayheadDragStart?: () => void;
@@ -354,7 +407,8 @@ const TimelineInner: React.FC<TimelineProps> = ({
   selectedTrackId = null,
   onSelectTextClip,
   onSelectTrack,
-  onAddVideoTrack,
+  onAddTrack,
+  onDeleteTrack,
   currentTime = 0,
   onSeek,
   onPlayheadDragStart,
@@ -381,8 +435,24 @@ const TimelineInner: React.FC<TimelineProps> = ({
     [spec, onChange]
   );
 
+  const [addTrackMenuOpen, setAddTrackMenuOpen] = useState(false);
+  const addTrackBtnRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!addTrackMenuOpen) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (addTrackBtnRef.current && !addTrackBtnRef.current.contains(e.target as Node)) {
+        setAddTrackMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [addTrackMenuOpen]);
+
   const rulerRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  /** Scrollport node for IntersectionObserver roots (ref.current does not trigger re-subscribe). */
+  const [scrollPortEl, setScrollPortEl] = useState<HTMLDivElement | null>(null);
   const labelsScrollRef = useRef<HTMLDivElement>(null);
   const playheadRef = useRef<HTMLDivElement>(null);
   const scrollSyncLockRef = useRef(false);
@@ -1205,15 +1275,32 @@ const TimelineInner: React.FC<TimelineProps> = ({
         <div className="editor-timeline-container">
           <div className="editor-timeline-labels">
             <div className="editor-timeline-ruler-spacer">
-              {onAddVideoTrack && (
-                <button
-                  type="button"
-                  className="editor-track-add-btn editor-track-add-btn--top"
-                  onClick={onAddVideoTrack}
-                  title="Add video track"
-                >
-                  + Track
-                </button>
+              {onAddTrack && (
+                <div className="editor-track-add-wrap" ref={addTrackBtnRef}>
+                  <button
+                    type="button"
+                    className="editor-track-add-btn editor-track-add-btn--top"
+                    onClick={() => setAddTrackMenuOpen((o) => !o)}
+                    title="Add track"
+                  >
+                    + Track
+                  </button>
+                  {addTrackMenuOpen && (
+                    <div className="editor-track-type-menu">
+                      {(['video', 'audio', 'text'] as TrackType[]).map((t) => (
+                        <button
+                          key={t}
+                          type="button"
+                          className="editor-track-type-item"
+                          onClick={() => { onAddTrack(t); setAddTrackMenuOpen(false); }}
+                        >
+                          {t === 'video' ? '🎬' : t === 'audio' ? '🎵' : '📝'}{' '}
+                          {t.charAt(0).toUpperCase() + t.slice(1)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               )}
             </div>
             <div
@@ -1231,6 +1318,8 @@ const TimelineInner: React.FC<TimelineProps> = ({
                   locked={t.locked}
                   onToggleHidden={() => patchTrack(t.id, { hidden: !t.hidden })}
                   onToggleLock={() => patchTrack(t.id, { locked: !t.locked })}
+                  onDeleteTrack={onDeleteTrack ? () => onDeleteTrack(t.id) : undefined}
+                  trackDeletable={specCanDeleteTrack(spec, t.id)}
                 />
               ))}
               {audioTracks.map((t, idx) => (
@@ -1243,6 +1332,8 @@ const TimelineInner: React.FC<TimelineProps> = ({
                   locked={t.locked}
                   onToggleMute={() => patchTrack(t.id, { muted: !t.muted })}
                   onToggleLock={() => patchTrack(t.id, { locked: !t.locked })}
+                  onDeleteTrack={onDeleteTrack ? () => onDeleteTrack(t.id) : undefined}
+                  trackDeletable={specCanDeleteTrack(spec, t.id)}
                 />
               ))}
               {textTracks.map((t, idx) => (
@@ -1255,6 +1346,8 @@ const TimelineInner: React.FC<TimelineProps> = ({
                   locked={t.locked}
                   onToggleHidden={() => patchTrack(t.id, { hidden: !t.hidden })}
                   onToggleLock={() => patchTrack(t.id, { locked: !t.locked })}
+                  onDeleteTrack={onDeleteTrack ? () => onDeleteTrack(t.id) : undefined}
+                  trackDeletable={specCanDeleteTrack(spec, t.id)}
                 />
               ))}
             </div>
@@ -1263,6 +1356,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
             ref={(el) => {
               (scrollRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
               if (scrollContainerRef) (scrollContainerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+              setScrollPortEl(el);
             }}
             className="editor-timeline-scroll"
             onScroll={syncLabelsFromScroll}
@@ -1432,15 +1526,32 @@ const TimelineInner: React.FC<TimelineProps> = ({
       <div className="editor-timeline-container">
         <div className="editor-timeline-labels">
           <div className="editor-timeline-ruler-spacer">
-            {onAddVideoTrack && (
-              <button
-                type="button"
-                className="editor-track-add-btn editor-track-add-btn--top"
-                onClick={onAddVideoTrack}
-                title="Add video track"
-              >
-                + Track
-              </button>
+            {onAddTrack && (
+              <div className="editor-track-add-wrap" ref={addTrackBtnRef}>
+                <button
+                  type="button"
+                  className="editor-track-add-btn editor-track-add-btn--top"
+                  onClick={() => setAddTrackMenuOpen((o) => !o)}
+                  title="Add track"
+                >
+                  + Track
+                </button>
+                {addTrackMenuOpen && (
+                  <div className="editor-track-type-menu">
+                    {(['video', 'audio', 'text'] as TrackType[]).map((t) => (
+                      <button
+                        key={t}
+                        type="button"
+                        className="editor-track-type-item"
+                        onClick={() => { onAddTrack(t); setAddTrackMenuOpen(false); }}
+                      >
+                        {t === 'video' ? '🎬' : t === 'audio' ? '🎵' : '📝'}{' '}
+                        {t.charAt(0).toUpperCase() + t.slice(1)}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
             )}
           </div>
           <div
@@ -1461,6 +1572,8 @@ const TimelineInner: React.FC<TimelineProps> = ({
               locked={track.locked}
               onToggleHidden={() => patchTrack(track.id, { hidden: !track.hidden })}
               onToggleLock={() => patchTrack(track.id, { locked: !track.locked })}
+              onDeleteTrack={onDeleteTrack ? () => onDeleteTrack(track.id) : undefined}
+              trackDeletable={specCanDeleteTrack(spec, track.id)}
             />
           ))}
           {getAudioTracks(spec).map((track, idx) => {
@@ -1531,6 +1644,28 @@ const TimelineInner: React.FC<TimelineProps> = ({
                   >
                     <IconLock />
                   </button>
+                  {onDeleteTrack ? (
+                    <button
+                      type="button"
+                      className="editor-track-label-control-btn editor-track-label-control-btn--danger"
+                      disabled={locked || !specCanDeleteTrack(spec, track.id)}
+                      title={
+                        locked
+                          ? 'Unlock the track to delete it'
+                          : !specCanDeleteTrack(spec, track.id)
+                            ? 'Cannot delete the last track of this type'
+                            : 'Delete track'
+                      }
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (locked || !specCanDeleteTrack(spec, track.id)) return;
+                        onDeleteTrack(track.id);
+                      }}
+                      aria-label="Delete track"
+                    >
+                      <IconTrash />
+                    </button>
+                  ) : null}
                 </div>
               </div>
             );
@@ -1548,6 +1683,8 @@ const TimelineInner: React.FC<TimelineProps> = ({
               locked={track.locked}
               onToggleHidden={() => patchTrack(track.id, { hidden: !track.hidden })}
               onToggleLock={() => patchTrack(track.id, { locked: !track.locked })}
+              onDeleteTrack={onDeleteTrack ? () => onDeleteTrack(track.id) : undefined}
+              trackDeletable={specCanDeleteTrack(spec, track.id)}
             />
           ))}
           </div>
@@ -1556,6 +1693,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
           ref={(el) => {
             (scrollRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
             if (scrollContainerRef) (scrollContainerRef as React.MutableRefObject<HTMLDivElement | null>).current = el;
+            setScrollPortEl(el);
           }}
           className="editor-timeline-scroll"
           onScroll={syncLabelsFromScroll}
@@ -1720,7 +1858,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
                                     sourceStartSec={start}
                                     sourceEndSec={end}
                                     pixelsPerSecond={pixelsPerSecond}
-                                    scrollRoot={scrollRef}
+                                    scrollRootElement={scrollPortEl}
                                     clipWidthPx={widthPx}
                                   />
                                 </div>
@@ -1826,7 +1964,8 @@ const TimelineInner: React.FC<TimelineProps> = ({
                         trimStartSec={trimStartSec}
                         trimEndSecExclusive={trimEndSecExclusive}
                         className="editor-timeline-audio-waveform"
-                        scrollRoot={scrollRef}
+                        scrollRootElement={scrollPortEl}
+                        layoutWidthPx={widthPx}
                       />
                     )}
                     <span className="editor-timeline-audio-label">

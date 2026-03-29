@@ -43,7 +43,7 @@ export default function Home() {
         </div>
 
         <h1 className="max-w-3xl text-center text-5xl font-bold tracking-tight text-white sm:text-6xl lg:text-[72px] lg:leading-[1.08]">
-          Editor for noobs.
+          Video editor for noobs.
         </h1>
 
         <p className="mt-6 max-w-md text-center text-lg text-white/45">

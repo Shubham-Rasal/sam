@@ -23,6 +23,39 @@ export function getAudioClipWaveformTrimSeconds(clip: AudioClip): {
   };
 }
 
+/**
+ * Split a standalone audio clip at a timeline time `splitAt` (seconds).
+ * Updates `trimBefore` / `trimAfter` so source duration matches timeline duration (required by
+ * {@link MainComposition} and waveforms); omitting this leaves both halves pointing at the full
+ * source and causes overlapping playback and duplicated waveforms.
+ */
+export function splitAudioClipAtTimeline(audio: AudioClip, splitAt: number): [AudioClip, AudioClip] | null {
+  if (splitAt <= audio.start || splitAt >= audio.end) return null;
+  const id1 = `id_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  const id2 = `id_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+  const trimBefore0 = audio.trimBefore ?? 0;
+  const timelineDur = audio.end - audio.start;
+  const trimAfter0 = audio.trimAfter ?? trimBefore0 + timelineDur;
+  const splitAtSource = trimBefore0 + (splitAt - audio.start);
+  const first: AudioClip = {
+    ...audio,
+    id: id1,
+    end: splitAt,
+    trimBefore: trimBefore0,
+    trimAfter: splitAtSource,
+    linkedClipId: undefined,
+  };
+  const second: AudioClip = {
+    ...audio,
+    id: id2,
+    start: splitAt,
+    trimBefore: splitAtSource,
+    trimAfter: trimAfter0,
+    linkedClipId: undefined,
+  };
+  return [first, second];
+}
+
 /** Raster images suitable for timeline + FFmpeg (no SVG – needs separate pipeline). */
 const IMAGE_EXT = /\.(png|jpe?g|gif|webp|bmp|avif)$/i;
 
@@ -65,4 +98,9 @@ export function getClipTimelineDurationSec(clip: Clip): number {
 /** End time on the timeline (seconds). */
 export function getClipTimelineEndSec(clip: Clip): number {
   return clip.timelineStart + getClipTimelineDurationSec(clip);
+}
+
+/** Compare absolute media paths across OS slash styles and casing. */
+export function mediaPathsEqual(a: string, b: string): boolean {
+  return a.replace(/\\/g, '/').toLowerCase() === b.replace(/\\/g, '/').toLowerCase();
 }

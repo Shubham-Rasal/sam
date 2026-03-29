@@ -12,6 +12,8 @@ const FPS = 30;
 
 interface PlayerPanelProps {
   spec: EditSpec;
+  /** Required for custom @font-face in the composition. */
+  workspaceFolder?: string | null;
   selectedClipId?: string | null;
   onSelectClip?: (clipId: string | null) => void;
   onClipChange?: (clipId: string, updates: Partial<Clip>) => void;
@@ -25,6 +27,7 @@ interface PlayerPanelProps {
 
 const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
   spec,
+  workspaceFolder = null,
   selectedClipId,
   onSelectClip,
   onClipChange,
@@ -43,7 +46,7 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
     () => getMainCompositionDuration(spec),
     [spec]
   );
-  const inputProps = useMemo(() => ({ spec }), [spec]);
+  const inputProps = useMemo(() => ({ spec, workspaceFolder }), [spec, workspaceFolder]);
 
   const hasRenderableContent =
     spec.clips.length > 0 ||
@@ -76,20 +79,28 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
           aspectRatio: `${compositionWidth} / ${compositionHeight}`,
         }}
       >
-        <Player
-          ref={playerRef}
-          component={MainComposition as React.ComponentType<{ spec: EditSpec }>}
-          inputProps={inputProps}
-          durationInFrames={durationInFrames}
-          compositionWidth={compositionWidth}
-          compositionHeight={compositionHeight}
-          fps={FPS}
-          style={{
-            width: '100%',
-            height: '100%',
-            display: 'block',
-          }}
-        />
+        {/* Pass pointer events through to DraggableVideoOverlay — Remotion's canvas/video layer otherwise steals hits */}
+        <div className="editor-player-surface">
+          <Player
+            ref={playerRef}
+            component={
+              MainComposition as React.ComponentType<{
+                spec: EditSpec;
+                workspaceFolder?: string | null;
+              }>
+            }
+            inputProps={inputProps}
+            durationInFrames={durationInFrames}
+            compositionWidth={compositionWidth}
+            compositionHeight={compositionHeight}
+            fps={FPS}
+            style={{
+              width: '100%',
+              height: '100%',
+              display: 'block',
+            }}
+          />
+        </div>
         {showVideoOverlay && (
           <DraggableVideoOverlay
             spec={spec}
@@ -99,13 +110,13 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
             selectedClipId={selectedClipId ?? null}
             onSelectClip={onSelectClip}
             onClipChange={onClipChange}
+            hideSelectionChrome={selectedTextClipId != null}
           />
         )}
         {showCaptionOverlay && (
           <DraggableCaptionOverlay
             spec={spec}
             currentTime={currentTime}
-            width={compositionWidth}
             onTextClipChange={onTextClipChange ?? (() => {})}
             onSelectTextClip={onSelectTextClip}
             selectedTextClipId={selectedTextClipId}

@@ -1,8 +1,9 @@
 import type { CSSProperties } from 'react';
-import type { TextClip, TextAlign, TextPosition } from './types';
+import type { EditSpec, TextClip, TextAlign, TextPosition } from './types';
 import { getCaptionStyleProps } from './caption-styles';
+import { resolveTextClipFontFamilyCss } from './project-fonts';
 
-/** Preset layout → anchor point (% of composition), same as interactive overlay. */
+/** Preset layout → anchor point (% of composition), used when migrating legacy clips. */
 export function presetToPercent(
   position: TextPosition,
   align: TextAlign
@@ -20,8 +21,8 @@ export function presetToPercent(
   return { x: xMap[align], y: yMap[position] };
 }
 
-/** Resolved anchor for preview + editor overlay (must match MainComposition). */
-export function getTextClipAnchorPercent(tc: TextClip): { x: number; y: number } {
+/** Legacy anchor from position / align / x / y only (no previewX / previewY). */
+export function legacyTextClipAnchorPercent(tc: TextClip): { x: number; y: number } {
   const position = tc.position ?? 'bottom';
   const align = tc.align ?? 'center';
   if (tc.x != null && tc.y != null) {
@@ -36,83 +37,60 @@ export function getTextClipAnchorPercent(tc: TextClip): { x: number; y: number }
   return presetToPercent(position, align);
 }
 
-/** Match MainComposition / Remotion: usable width inside horizontal padding. */
-export function getTextClipMaxWidthPx(compositionWidth: number): number {
-  return Math.max(120, compositionWidth - 80);
+/** Resolved anchor for editor overlay and migration (prefers previewX / previewY). */
+export function getTextClipAnchorPercent(tc: TextClip): { x: number; y: number } {
+  if (tc.previewX != null && tc.previewY != null) {
+    return { x: tc.previewX, y: tc.previewY };
+  }
+  return legacyTextClipAnchorPercent(tc);
+}
+
+/** Ensures picture-style fields; derives previewX/Y from legacy layout when missing. */
+export function migrateTextClipToPreviewLayout(tc: TextClip): TextClip {
+  const has =
+    tc.previewX != null &&
+    tc.previewY != null &&
+    Number.isFinite(tc.previewX) &&
+    Number.isFinite(tc.previewY);
+  const sc = tc.previewScale != null && tc.previewScale > 0 ? tc.previewScale : 1;
+  if (has) {
+    return { ...tc, previewScale: sc };
+  }
+  const anchor = legacyTextClipAnchorPercent(tc);
+  return { ...tc, previewX: anchor.x, previewY: anchor.y, previewScale: sc };
 }
 
 /**
- * Same layout as MainComposition text layers (flex presets or absolute custom anchor).
- * Must stay in sync with Remotion output.
+ * Inner flex layout inside {@link PreviewFrame} (typography + horizontal align only).
+ * Frame position, scale, and crop come from PreviewFrame like video clips.
  */
-export function getTextClipContainerStyle(tc: TextClip, width: number): CSSProperties {
-  const position = tc.position ?? 'center';
+export function getTextClipInnerLayoutStyle(tc: TextClip): CSSProperties {
   const align = tc.align ?? 'center';
-  const justifyContent =
-    position === 'top' ? 'flex-start' : position === 'center' ? 'center' : 'flex-end';
   const alignItems =
     align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
-
-  const style: CSSProperties = {
-    justifyContent,
+  return {
+    display: 'flex',
+    flexDirection: 'column',
+    justifyContent: 'center',
     alignItems,
-    paddingTop: position === 'top' ? 80 : 0,
-    paddingBottom: position === 'bottom' ? 80 : 0,
     paddingLeft: 40,
     paddingRight: 40,
-    maxWidth: width - 80,
-  };
-
-  if (tc.x != null && tc.y != null) {
-    const scale = tc.previewScale != null && tc.previewScale > 0 ? tc.previewScale : 1;
-    return {
-      ...style,
-      justifyContent: 'center',
-      alignItems: 'center',
-      paddingTop: 0,
-      paddingBottom: 0,
-      paddingLeft: 0,
-      paddingRight: 0,
-      position: 'absolute',
-      left: `${tc.x}%`,
-      top: `${tc.y}%`,
-      transform: `translate(-50%, -50%) scale(${scale})`,
-      transformOrigin: 'center center',
-    };
-  }
-  return style;
-}
-
-/**
- * Wrapper around caption text: centered at (x,y) in the frame, like video preview positioning.
- * Use inside a full-size parent (e.g. AbsoluteFill).
- */
-export function getTextClipAnchorWrapperStyle(
-  tc: TextClip,
-  compositionWidth: number
-): CSSProperties {
-  const { x, y } = getTextClipAnchorPercent(tc);
-  const scale = tc.previewScale != null && tc.previewScale > 0 ? tc.previewScale : 1;
-  return {
-    position: 'absolute',
-    left: `${x}%`,
-    top: `${y}%`,
-    transform: `translate(-50%, -50%) scale(${scale})`,
-    transformOrigin: 'center center',
-    maxWidth: getTextClipMaxWidthPx(compositionWidth),
-    width: 'max-content',
-    boxSizing: 'border-box' as const,
+    maxWidth: '100%',
+    width: '100%',
+    height: '100%',
+    boxSizing: 'border-box',
   };
 }
 
 /** Typography + caption preset; must match MainComposition text rendering. */
-export function getTextClipTypographyStyle(tc: TextClip): CSSProperties {
+export function getTextClipTypographyStyle(tc: TextClip, spec?: EditSpec): CSSProperties {
   const fontSize = tc.fontSize ?? 48;
   const basePadding = '8px 16px';
+  const fontOverride = resolveTextClipFontFamilyCss(tc, spec);
   const styleProps = getCaptionStyleProps(tc.captionStyle, basePadding, {
     textColor: tc.textColor,
     highlightColor: tc.highlightColor,
-  });
+  }, fontOverride);
   const base: CSSProperties = {
     ...styleProps,
     fontSize,

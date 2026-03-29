@@ -1,7 +1,6 @@
 import 'dotenv/config';
 import { app, BrowserWindow, dialog, ipcMain, protocol, session, Menu, shell, nativeImage } from 'electron';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import fs from 'node:fs/promises';
 import fsSync from 'node:fs';
 import os from 'node:os';
@@ -11,6 +10,37 @@ import started from 'electron-squirrel-startup';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStaticPath from 'ffmpeg-static';
 import { getWaveformPeaksCached } from './services/waveform-peaks';
+
+/** 1×1 black PNG — avoids lavfi `color=` input (some ffmpeg builds lack libavdevice/lavfi). */
+const BLACK_PNG_ONE_PIXEL = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64'
+);
+
+async function writeSilentWavStereoS16le(
+  outPath: string,
+  durationSec: number,
+  sampleRate: number
+): Promise<void> {
+  const numChannels = 2;
+  const numSamples = Math.max(1, Math.ceil(durationSec * sampleRate));
+  const dataSize = numSamples * numChannels * 2;
+  const buf = Buffer.alloc(44 + dataSize);
+  buf.write('RIFF', 0);
+  buf.writeUInt32LE(36 + dataSize, 4);
+  buf.write('WAVE', 8);
+  buf.write('fmt ', 12);
+  buf.writeUInt32LE(16, 16);
+  buf.writeUInt16LE(1, 20);
+  buf.writeUInt16LE(numChannels, 22);
+  buf.writeUInt32LE(sampleRate, 24);
+  buf.writeUInt32LE(sampleRate * numChannels * 2, 28);
+  buf.writeUInt16LE(numChannels * 2, 32);
+  buf.writeUInt16LE(16, 34);
+  buf.write('data', 36);
+  buf.writeUInt32LE(dataSize, 40);
+  await fs.writeFile(outPath, buf);
+}
 
 /**
  * Icons for window / taskbar / dock. Packaged builds use `extraResource` assets;
@@ -132,7 +162,13 @@ import {
   type Workspace,
   type AssetMediaType,
 } from './database';
-import { createProject, addAssetsToProject, indexProject, classifyMediaType } from './services/project-service';
+import {
+  createProject,
+  addAssetsToProject,
+  indexProject,
+  classifyMediaType,
+  removeAssetFromProject,
+} from './services/project-service';
 import { randomUUID } from 'node:crypto';
 import {
   parsePromptToJson,
@@ -169,6 +205,7 @@ import {
   setOpenCodeModel,
 } from './services/opencode-service';
 import { downloadFromPexels } from './services/download-service';
+import { stripBracketKaraokeMarkup } from './editor/bracket-karaoke';
 import { isImageMediaPath } from './editor/media-utils';
 import {
   getMediaDurationSec,
@@ -179,6 +216,7 @@ import {
   downloadWhisperModel,
   DEFAULT_MODEL_NAME,
 } from './services/local-transcription-service';
+import { transcribeMediaFileRange } from './services/transcribe-media-range';
 import {
   clearQueue as clearAnalysisQueue,
   enqueue as enqueueAnalysis,
@@ -189,20 +227,8 @@ import {
   startProcessingIfNeeded,
   type QueueProgressCallback,
 } from './services/analysis-queue';
-
-/** Match renderer / DB paths with Electron `file://` URLs and resolve to an absolute filesystem path. */
-function normalizeWorkspaceFolderPath(input: string): string {
-  const t = input.trim();
-  if (!t) return t;
-  if (/^file:/i.test(t)) {
-    try {
-      return fileURLToPath(t);
-    } catch {
-      return path.resolve(t.replace(/^file:\/\//i, '/'));
-    }
-  }
-  return path.resolve(t);
-}
+import { normalizeWorkspaceFolderPath } from './shared/workspace-path';
+import type { ProjectFontEntry } from './editor/types';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
 if (started) {
@@ -400,7 +426,8 @@ function registerIpcHandlers() {
       win.webContents.send('video:understanding:progress', p);
     }
   });
-  // Do NOT auto-start processing on restart — user must click "Resume" to resume
+  // Resume any jobs restored from disk (React editor has no "Resume analysis" control; legacy renderer still can call video:resumeAnalysisQueue).
+  startProcessingIfNeeded();
 
   ipcMain.handle('dialog:selectFolder', async () => {
     try {
@@ -633,7 +660,7 @@ function registerIpcHandlers() {
   );
 
   function isPathInsideWorkspace(workspaceFolder: string, filePath: string): boolean {
-    const ws = path.resolve(workspaceFolder);
+    const ws = path.resolve(normalizeWorkspaceFolderPath(workspaceFolder));
     const fp = path.resolve(filePath);
     const rel = path.relative(ws, fp);
     return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
@@ -693,14 +720,17 @@ function registerIpcHandlers() {
         if (!Array.isArray(sourcePaths) || sourcePaths.length === 0) {
           return { success: false, error: 'No files selected', imported: [] };
         }
-        const wsFolder = path.resolve(workspaceFolder);
-        const dirStat = await fs.stat(wsFolder).catch(() => null);
+        const rootFolder = normalizeWorkspaceFolderPath(workspaceFolder);
+        if (!rootFolder) {
+          return { success: false, error: 'No workspace folder', imported: [] };
+        }
+        const dirStat = await fs.stat(rootFolder).catch(() => null);
         if (!dirStat?.isDirectory()) {
           return { success: false, error: 'Workspace folder not found', imported: [] };
         }
 
-        const ws = upsertWorkspace(workspaceFolder);
-        const importsDir = path.join(wsFolder, 'imports');
+        const ws = upsertWorkspace(rootFolder);
+        const importsDir = path.join(rootFolder, 'imports');
         await fs.mkdir(importsDir, { recursive: true });
 
         const win = BrowserWindow.getAllWindows()[0];
@@ -726,7 +756,7 @@ function registerIpcHandlers() {
           if (!mediaType) continue;
 
           const base = path.basename(src);
-          const insideWs = isPathInsideWorkspace(workspaceFolder, src);
+          const insideWs = isPathInsideWorkspace(rootFolder, src);
 
           let destPath: string;
           if (insideWs) {
@@ -755,7 +785,7 @@ function registerIpcHandlers() {
             type: mediaType,
           });
 
-          const workspace = getWorkspaceByPath(workspaceFolder);
+          const workspace = getWorkspaceByPath(rootFolder);
           const contextPrompt = workspace?.context_prompt ?? null;
           const kind =
             mediaType === 'video'
@@ -868,6 +898,28 @@ function registerIpcHandlers() {
   });
 
   ipcMain.handle(
+    'project:removeAsset',
+    async (
+      _event,
+      payload: { workspaceId: number; workspaceFolder: string; assetPath: string }
+    ) => {
+      try {
+        const { workspaceId, workspaceFolder, assetPath } = payload ?? {};
+        if (!workspaceId || !workspaceFolder || !assetPath) {
+          return { success: false as const, error: 'Invalid payload' };
+        }
+        return await removeAssetFromProject(workspaceId, workspaceFolder, assetPath);
+      } catch (e) {
+        console.error('[project:removeAsset]', e);
+        return {
+          success: false as const,
+          error: e instanceof Error ? e.message : String(e),
+        };
+      }
+    }
+  );
+
+  ipcMain.handle(
     'assets:updateDisplayName',
     (_event, payload: { assetId: number; displayName: string | null }) => {
       try {
@@ -924,42 +976,6 @@ function registerIpcHandlers() {
   // ---------------------------------------------------------------------------
   // Local Whisper model management IPC
   // ---------------------------------------------------------------------------
-  async function transcribeMediaFileRange(
-    videoPath: string,
-    clipStart: number,
-    clipEnd: number | undefined,
-    modelName: string | undefined,
-    onModelDownloadProgress?: (downloaded: number, total: number | null) => void
-  ): Promise<Array<{ text: string; start: number; end: number }>> {
-    const duration = (clipEnd ?? 0) > clipStart ? (clipEnd! - clipStart) : undefined;
-    const tempDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sam-whisper-'));
-    const wavPath = path.join(tempDir, 'clip.wav');
-    try {
-      await new Promise<void>((resolve, reject) => {
-        let cmd = ffmpeg(videoPath).inputOptions(['-ss', String(clipStart)]);
-        if (duration != null) cmd = cmd.inputOptions(['-t', String(duration)]);
-        cmd
-          .outputOptions(['-vn', '-ac', '1', '-ar', '16000', '-f', 'wav'])
-          .output(wavPath)
-          .on('end', () => resolve())
-          .on('error', (err) => reject(err))
-          .run();
-      });
-
-      const { transcribeAudioLocal, ensureWhisperModel } = await import('./services/local-transcription-service');
-      const name = modelName ?? DEFAULT_MODEL_NAME;
-      await ensureWhisperModel(name, onModelDownloadProgress);
-      const result = await transcribeAudioLocal(wavPath, clipStart, { modelName: name });
-
-      return result.segments.map((s) => ({
-        text: s.text,
-        start: s.start,
-        end: s.end,
-      }));
-    } finally {
-      await fs.rm(tempDir, { recursive: true, force: true }).catch(() => undefined);
-    }
-  }
 
   ipcMain.handle('whisper:getModelStatus', (_e, modelName?: string) => {
     return getWhisperModelStatus(modelName ?? DEFAULT_MODEL_NAME);
@@ -1795,6 +1811,48 @@ function registerIpcHandlers() {
     }
   });
 
+  ipcMain.handle(
+    'editor:importProjectFont',
+    async (_event, workspaceFolder: string | null): Promise<{ entry: ProjectFontEntry } | null> => {
+      try {
+        if (!workspaceFolder || typeof workspaceFolder !== 'string') {
+          return null;
+        }
+        const result = await dialog.showOpenDialog({
+          title: 'Import font',
+          properties: ['openFile'],
+          filters: [
+            { name: 'Fonts', extensions: ['ttf', 'otf', 'woff', 'woff2'] },
+            { name: 'All Files', extensions: ['*'] },
+          ],
+        });
+        if (result.canceled || !result.filePaths[0]) return null;
+        const sourcePath = result.filePaths[0];
+        const ws = normalizeWorkspaceFolderPath(workspaceFolder);
+        const fontsDir = path.join(ws, '.sam', 'fonts');
+        await fs.mkdir(fontsDir, { recursive: true });
+        const ext = path.extname(sourcePath) || '.ttf';
+        const id = `font_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
+        const baseLabel = path.basename(sourcePath, ext).replace(/[^\w.-]+/g, '_') || 'font';
+        const destName = `${baseLabel}-${id.slice(-6)}${ext}`;
+        const destAbs = path.join(fontsDir, destName);
+        await fs.copyFile(sourcePath, destAbs);
+        const relativePath = path.relative(ws, destAbs).replace(/\\/g, '/');
+        const fontFamilyName = `SamFont_${id.replace(/[^a-zA-Z0-9_]/g, '_')}`;
+        const entry: ProjectFontEntry = {
+          id,
+          label: path.basename(sourcePath, ext),
+          fontFamilyName,
+          relativePath,
+        };
+        return { entry };
+      } catch (error) {
+        console.error('Error in editor:importProjectFont:', error);
+        return null;
+      }
+    }
+  );
+
   const PROJECT_FILE = '.sam/project.json';
 
   ipcMain.handle('editor:saveProject', async (_event, workspaceFolder: string | null, state: unknown) => {
@@ -1815,6 +1873,41 @@ function registerIpcHandlers() {
       return { success: false, error: String(error) };
     }
   });
+
+  /** Merge `videoAssets` into existing project.json without touching timeline (spec) or other fields. */
+  ipcMain.handle(
+    'editor:saveProjectAssets',
+    async (_event, workspaceFolder: string | null, videoAssets: unknown) => {
+      try {
+        if (!workspaceFolder || typeof workspaceFolder !== 'string') {
+          return { success: false as const, error: 'No workspace folder' };
+        }
+        const projectDir = path.join(workspaceFolder, '.sam');
+        await fs.mkdir(projectDir, { recursive: true });
+        const projectPath = path.join(projectDir, 'project.json');
+        let existing: Record<string, unknown> = {};
+        try {
+          const data = await fs.readFile(projectPath, 'utf-8');
+          existing = JSON.parse(data) as Record<string, unknown>;
+        } catch {
+          existing = { version: 1 };
+        }
+        existing.videoAssets = videoAssets;
+        existing.savedAt = new Date().toISOString();
+        if (typeof existing.version !== 'number') {
+          existing.version = 1;
+        }
+        const json = JSON.stringify(existing, null, 2);
+        const tmpPath = path.join(projectDir, `project.json.${process.pid}.${Date.now()}.tmp`);
+        await fs.writeFile(tmpPath, json, 'utf-8');
+        await fs.rename(tmpPath, projectPath);
+        return { success: true as const };
+      } catch (error) {
+        console.error('Error saving project assets:', error);
+        return { success: false as const, error: String(error) };
+      }
+    }
+  );
 
   ipcMain.handle('editor:loadProject', async (_event, workspaceFolder: string | null) => {
     try {
@@ -1859,19 +1952,6 @@ function registerIpcHandlers() {
     return Math.max(maxEnd, 0.001);
   }
 
-  function getDrawtextXY(
-    item: { position?: string; align?: string; fontSize?: number }
-  ): { x: string; y: string; fontsize: number } {
-    const pos = item.position ?? 'bottom';
-    const align = item.align ?? 'center';
-    const fontsize = item.fontSize ?? 24;
-    const x =
-      align === 'left' ? '40' : align === 'right' ? 'w-text_w-40' : '(w-text_w)/2';
-    const y =
-      pos === 'top' ? '80' : pos === 'center' ? '(h-text_h)/2' : 'h-80';
-    return { x, y, fontsize };
-  }
-
   type TextExportItem = {
     text: string;
     start: number;
@@ -1880,11 +1960,61 @@ function registerIpcHandlers() {
     align?: string;
     fontSize?: number;
     captionStyle?: string;
+    fontFamilyId?: string;
+    /** Picture layout (same as editor preview); when set, legacy position is ignored. */
+    previewX?: number;
+    previewY?: number;
+    previewScale?: number;
   };
+
+  function getDrawtextXY(item: TextExportItem): { x: string; y: string; fontsize: number } {
+    const align = item.align ?? 'center';
+    const baseSize = item.fontSize ?? 24;
+    const scale = item.previewScale != null && item.previewScale > 0 ? item.previewScale : 1;
+    const fontsize = Math.max(8, Math.round(baseSize * scale));
+
+    if (item.previewX != null && item.previewY != null) {
+      const px = item.previewX;
+      const py = item.previewY;
+      const pad = `(40*w/1920)`;
+      let x: string;
+      if (align === 'center') {
+        x = `(${px}*w/100-text_w/2)`;
+      } else if (align === 'left') {
+        x = `(${px}*w/100-w/2+${pad})`;
+      } else {
+        x = `(${px}*w/100+w/2-text_w-${pad})`;
+      }
+      const y = `(${py}*h/100-text_h/2)`;
+      return { x, y, fontsize };
+    }
+
+    const pos = item.position ?? 'bottom';
+    const x =
+      align === 'left' ? '40' : align === 'right' ? 'w-text_w-40' : '(w-text_w)/2';
+    const y =
+      pos === 'top' ? '80' : pos === 'center' ? '(h-text_h)/2' : 'h-80';
+    return { x, y, fontsize };
+  }
 
   const drawtextFontPath = getDrawtextFontPath();
 
-  function getDrawtextStyleOpts(style?: string): string {
+  function resolveDrawtextFontFilePath(
+    workspaceFolder: string | undefined,
+    projectFonts: Array<{ id: string; relativePath: string }> | undefined,
+    fontFamilyId: string | undefined
+  ): string | undefined {
+    if (!workspaceFolder || !fontFamilyId || !projectFonts?.length) return undefined;
+    if (fontFamilyId.startsWith('__builtin_')) return undefined;
+    const entry = projectFonts.find((f) => f.id === fontFamilyId);
+    if (!entry) return undefined;
+    const ws = normalizeWorkspaceFolderPath(workspaceFolder);
+    const full = path.join(ws, entry.relativePath.replace(/\//g, path.sep));
+    if (!fsSync.existsSync(full)) return undefined;
+    return full;
+  }
+
+  function getDrawtextStyleOpts(style?: string, fontFilePath?: string): string {
     let opts: string;
     switch (style) {
       case 'bubble':
@@ -1924,16 +2054,35 @@ function registerIpcHandlers() {
       default:
         opts = 'box=1:boxcolor=black@0.8:boxborderw=5:fontcolor=white';
     }
-    if (drawtextFontPath) {
-      const escaped = drawtextFontPath.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "'\\''");
+    const fontPath = fontFilePath || drawtextFontPath;
+    if (fontPath) {
+      const escaped = fontPath.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace(/'/g, "'\\''");
       opts = `fontfile='${escaped}':${opts}`;
     }
     return opts;
   }
 
   function buildTextExportItems(s: {
-    captions?: Array<{ text: string; start: number; end: number; position?: string; align?: string; fontSize?: number; captionStyle?: string }>;
-    overlays?: Array<{ text: string; start: number; end: number; position?: string; align?: string; fontSize?: number; captionStyle?: string }>;
+    captions?: Array<{
+      text: string;
+      start: number;
+      end: number;
+      position?: string;
+      align?: string;
+      fontSize?: number;
+      captionStyle?: string;
+      fontFamilyId?: string;
+    }>;
+    overlays?: Array<{
+      text: string;
+      start: number;
+      end: number;
+      position?: string;
+      align?: string;
+      fontSize?: number;
+      captionStyle?: string;
+      fontFamilyId?: string;
+    }>;
     textClips?: Array<{
       text: string;
       start: number;
@@ -1944,29 +2093,35 @@ function registerIpcHandlers() {
       align?: string;
       fontSize?: number;
       captionStyle?: string;
+      fontFamilyId?: string;
+      previewX?: number;
+      previewY?: number;
+      previewScale?: number;
     }>;
   }): TextExportItem[] {
     const items: TextExportItem[] = [];
     for (const c of s.captions ?? []) {
       items.push({
-        text: c.text,
+        text: stripBracketKaraokeMarkup(c.text),
         start: c.start,
         end: c.end,
         position: c.position,
         align: c.align,
         fontSize: c.fontSize,
         captionStyle: c.captionStyle,
+        fontFamilyId: c.fontFamilyId,
       });
     }
     for (const o of s.overlays ?? []) {
       items.push({
-        text: o.text,
+        text: stripBracketKaraokeMarkup(o.text),
         start: o.start,
         end: o.end,
         position: o.position,
         align: o.align,
         fontSize: o.fontSize,
         captionStyle: o.captionStyle,
+        fontFamilyId: o.fontFamilyId,
       });
     }
     for (const tc of s.textClips ?? []) {
@@ -1980,17 +2135,25 @@ function registerIpcHandlers() {
             align: tc.align,
             fontSize: tc.fontSize,
             captionStyle: tc.captionStyle,
+            fontFamilyId: tc.fontFamilyId,
+            previewX: tc.previewX,
+            previewY: tc.previewY,
+            previewScale: tc.previewScale,
           });
         }
       } else {
         items.push({
-          text: tc.text,
+          text: stripBracketKaraokeMarkup(tc.text),
           start: tc.start,
           end: tc.end,
           position: tc.position,
           align: tc.align,
           fontSize: tc.fontSize,
           captionStyle: tc.captionStyle,
+          fontFamilyId: tc.fontFamilyId,
+          previewX: tc.previewX,
+          previewY: tc.previewY,
+          previewScale: tc.previewScale,
         });
       }
     }
@@ -2019,7 +2182,7 @@ function registerIpcHandlers() {
         audioClips?: Array<{ audioPath: string; start: number; end: number; trimBefore?: number; trimAfter?: number; trackId?: string }>;
       },
       outputPath: string,
-      options?: { width?: number; height?: number }
+      options?: { width?: number; height?: number; workspaceFolder?: string }
     ) => {
       const sendProgress = (data: {
         status: string;
@@ -2053,6 +2216,14 @@ function registerIpcHandlers() {
         const OUTPUT_HEIGHT = options?.height ?? 720;
         const OUTPUT_FPS = 30;
 
+        const textExportCtx = {
+          workspaceFolder:
+            options && typeof (options as { workspaceFolder?: string }).workspaceFolder === 'string'
+              ? (options as { workspaceFolder: string }).workspaceFolder
+              : undefined,
+          projectFonts: (spec as { projectFonts?: Array<{ id: string; relativePath: string }> }).projectFonts,
+        };
+
         // Use first video track's clips sorted by timelineStart (multi-track overlay not yet supported in ffmpeg path)
         const videoTracks = (spec.tracks ?? []).filter((t: { type?: string }) => t.type === 'video');
         const firstTrackId = videoTracks[0]?.id;
@@ -2067,14 +2238,16 @@ function registerIpcHandlers() {
         const isTextOrAudioOnly = clipsToRender.length === 0;
         const totalDuration = getRenderDuration(spec);
 
-        const runFfmpegTextOrAudioOnly = (): Promise<void> => {
+        const runFfmpegTextOrAudioOnly = async (): Promise<void> => {
           const textItems = buildTextExportItems(spec);
           const audioClips = (spec.audioClips ?? []).sort(
             (a: { start: number }, b: { start: number }) => a.start - b.start
           );
           const parts: string[] = [];
           parts.push(
-            `[0:v]format=yuv420p,fps=${OUTPUT_FPS}[v0]`
+            `[0:v]scale=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:force_original_aspect_ratio=decrease,` +
+              `pad=${OUTPUT_WIDTH}:${OUTPUT_HEIGHT}:(ow-iw)/2:(oh-ih)/2,` +
+              `format=yuv420p,fps=${OUTPUT_FPS}[v0]`
           );
           if (audioClips.length > 0) {
             const aParts = audioClips.map(
@@ -2103,7 +2276,14 @@ function registerIpcHandlers() {
             const enable = `between(t\\,${item.start}\\,${item.end})`;
             const { x, y, fontsize } = getDrawtextXY(item);
             const nextLabel = i < textItems.length - 1 ? `vt${i}` : 'vfinal';
-            const styleOpts = getDrawtextStyleOpts(item.captionStyle);
+            const styleOpts = getDrawtextStyleOpts(
+              item.captionStyle,
+              resolveDrawtextFontFilePath(
+                textExportCtx.workspaceFolder,
+                textExportCtx.projectFonts,
+                item.fontFamilyId
+              )
+            );
             parts.push(
               `[${lastLabel}]drawtext=text='${escaped}':fontsize=${fontsize}:${styleOpts}:x=${x}:y=${y}:enable='${enable}'[${nextLabel}]`
             );
@@ -2111,53 +2291,73 @@ function registerIpcHandlers() {
           });
           const videoMapLabel = textItems.length > 0 ? '[vfinal]' : '[v0]';
           const filterComplex = parts.join(';');
-          return new Promise((resolve, reject) => {
-            let cmd = ffmpeg();
-            cmd = cmd
-              .input(`color=black:s=${OUTPUT_WIDTH}x${OUTPUT_HEIGHT}:d=${totalDuration}`)
-              .inputOptions(['-f', 'lavfi']);
-            if (audioClips.length > 0) {
-              audioClips.forEach((ac: { audioPath: string }) => {
-                cmd = cmd.input(ac.audioPath);
-              });
-            } else {
-              cmd = cmd
-                .input(`anullsrc=r=48000:cl=stereo:d=${totalDuration}`)
-                .inputOptions(['-f', 'lavfi']);
-            }
-            cmd = cmd
-              .outputOptions([
-                '-filter_complex',
-                filterComplex,
-                '-map',
-                videoMapLabel,
-                '-map',
-                '[aout]',
-                ...getVideoEncoderOutputOptions(),
-                '-r',
+
+          const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'sam-render-audio-'));
+          const blackPngPath = path.join(tmpDir, 'black.png');
+          const silentWavPath = path.join(tmpDir, 'silent.wav');
+          await fs.writeFile(blackPngPath, BLACK_PNG_ONE_PIXEL);
+          await writeSilentWavStereoS16le(silentWavPath, totalDuration, 48000);
+
+          try {
+            await new Promise<void>((resolve, reject) => {
+              let cmd = ffmpeg();
+              cmd = cmd.input(blackPngPath).inputOptions([
+                '-loop',
+                '1',
+                '-framerate',
                 String(OUTPUT_FPS),
-                '-c:a',
-                'aac',
-                '-b:a',
-                '192k',
-                '-movflags',
-                '+faststart',
-              ])
-              .output(outputPath)
-              .on('start', () => sendProgress({ status: 'ffmpeg_processing', progress: 5, message: 'Encoding...' }))
-              .on('progress', (p) => sendProgress({ status: 'ffmpeg_processing', progress: Math.min(95, p.percent ?? 50), message: p.currentFrames ? `Frame ${p.currentFrames}` : 'Encoding...' }))
-              .on('end', () => {
-                sendProgress({ status: 'completed', progress: 100, outputPath, message: 'Done' });
-                currentFfmpegProcess = null;
-                resolve();
-              })
-              .on('error', (err) => {
-                currentFfmpegProcess = null;
-                reject(err);
-              });
-            currentFfmpegProcess = cmd;
-            cmd.run();
-          });
+                '-t',
+                String(totalDuration),
+              ]);
+              if (audioClips.length > 0) {
+                audioClips.forEach((ac: { audioPath: string }) => {
+                  cmd = cmd.input(ac.audioPath);
+                });
+              } else {
+                cmd = cmd.input(silentWavPath);
+              }
+              cmd = cmd
+                .outputOptions([
+                  '-filter_complex',
+                  filterComplex,
+                  '-map',
+                  videoMapLabel,
+                  '-map',
+                  '[aout]',
+                  ...getVideoEncoderOutputOptions(),
+                  '-r',
+                  String(OUTPUT_FPS),
+                  '-c:a',
+                  'aac',
+                  '-b:a',
+                  '192k',
+                  '-movflags',
+                  '+faststart',
+                ])
+                .output(outputPath)
+                .on('start', () => sendProgress({ status: 'ffmpeg_processing', progress: 5, message: 'Encoding...' }))
+                .on('progress', (p) =>
+                  sendProgress({
+                    status: 'ffmpeg_processing',
+                    progress: Math.min(95, p.percent ?? 50),
+                    message: p.frames ? `Frame ${p.frames}` : 'Encoding...',
+                  })
+                )
+                .on('end', () => {
+                  sendProgress({ status: 'completed', progress: 100, outputPath, message: 'Done' });
+                  currentFfmpegProcess = null;
+                  resolve();
+                })
+                .on('error', (err) => {
+                  currentFfmpegProcess = null;
+                  reject(err);
+                });
+              currentFfmpegProcess = cmd;
+              cmd.run();
+            });
+          } finally {
+            await fs.rm(tmpDir, { recursive: true }).catch(() => undefined);
+          }
         };
 
         type RenderClip = {
@@ -2239,7 +2439,14 @@ function registerIpcHandlers() {
           const enable = `between(t\\,${item.start}\\,${item.end})`;
             const { x, y, fontsize } = getDrawtextXY(item);
           const nextLabel = i < textItems.length - 1 ? `vt${i}` : 'vfinal';
-          const styleOpts = getDrawtextStyleOpts(item.captionStyle);
+          const styleOpts = getDrawtextStyleOpts(
+            item.captionStyle,
+            resolveDrawtextFontFilePath(
+              textExportCtx.workspaceFolder,
+              textExportCtx.projectFonts,
+              item.fontFamilyId
+            )
+          );
           filterParts.push(
             `[${lastLabel}]drawtext=text='${escaped}':fontsize=${fontsize}:${styleOpts}:x=${x}:y=${y}:enable='${enable}'[${nextLabel}]`
           );
@@ -2358,7 +2565,14 @@ function registerIpcHandlers() {
             const enable = `between(t\\,${item.start}\\,${item.end})`;
             const { x, y, fontsize } = getDrawtextXY(item);
             const nextLabel = i < textItems.length - 1 ? `vt${i}` : 'vfinal';
-            const styleOpts = getDrawtextStyleOpts(item.captionStyle);
+            const styleOpts = getDrawtextStyleOpts(
+              item.captionStyle,
+              resolveDrawtextFontFilePath(
+                textExportCtx.workspaceFolder,
+                textExportCtx.projectFonts,
+                item.fontFamilyId
+              )
+            );
             videoOnlyFilterParts.push(
               `[${lastLabel}]drawtext=text='${escaped}':fontsize=${fontsize}:${styleOpts}:x=${x}:y=${y}:enable='${enable}'[${nextLabel}]`
             );

@@ -287,7 +287,7 @@ export const trim_clip = tool({
 
 export const move_clip = tool({
   description:
-    'Move a clip on the timeline. Optionally change track. Requires approval.',
+    'Move a clip **along the timeline** (when it plays): `timelineStart` and optional `trackId`. Does **not** change where the clip appears in the preview frame (canvas). For x/y position and scale in the frame, use `set_clip_preview_transform`. Requires approval.',
   args: {
     clipId: tool.schema.string().describe('Clip ID'),
     timelineStart: tool.schema.number().describe('New timeline start (seconds)'),
@@ -297,6 +297,49 @@ export const move_clip = tool({
     return bridgeFetch('/api/move-clip', {
       method: 'POST',
       body: JSON.stringify(args),
+    });
+  },
+});
+
+export const set_clip_preview_transform = tool({
+  description:
+    'Position and scale a clip **in the preview frame** (canvas): horizontal/vertical center and zoom. Works for **video clips, still images** (`kind: clip`, id from `spec.clips`) and **text clips** (`kind: text`, id from `spec.textClips`). Coordinates are `previewX` / `previewY` from 0–100 (50 = center). `previewScale` is uniform scale (1 = default). Optional `crop` applies to video/image only. This is not timeline timing — use `move_clip` for `timelineStart`.',
+  args: {
+    kind: tool.schema
+      .enum(['clip', 'text'])
+      .describe(
+        '`clip`: video or image clip in `spec.clips`. `text`: text clip in `spec.textClips`.'
+      ),
+    id: tool.schema.string().describe('Video/image clip id, or text clip id when kind is text'),
+    previewX: tool.schema.number().optional().describe('Horizontal center of layer in frame, 0–100 (50 = middle)'),
+    previewY: tool.schema.number().optional().describe('Vertical center of layer in frame, 0–100 (50 = middle)'),
+    previewScale: tool.schema.number().optional().describe('Uniform scale around center (1 = full layout box)'),
+    crop: tool.schema
+      .object({})
+      .passthrough()
+      .optional()
+      .describe('Video/image only: partial crop insets as % of frame (ClipCrop: top, right, bottom, left)'),
+  },
+  async execute(args) {
+    const updates: Record<string, unknown> = {};
+    if (args.previewX !== undefined) updates.previewX = args.previewX;
+    if (args.previewY !== undefined) updates.previewY = args.previewY;
+    if (args.previewScale !== undefined) updates.previewScale = args.previewScale;
+    if (args.kind === 'clip' && args.crop !== undefined) updates.crop = args.crop;
+    if (Object.keys(updates).length === 0) {
+      throw new Error(
+        'set_clip_preview_transform: set at least one of previewX, previewY, previewScale, or crop (crop for clip only)'
+      );
+    }
+    if (args.kind === 'clip') {
+      return bridgeFetch('/api/update-clip', {
+        method: 'POST',
+        body: JSON.stringify({ clipId: args.id, updates }),
+      });
+    }
+    return bridgeFetch('/api/update-text-clip', {
+      method: 'POST',
+      body: JSON.stringify({ textClipId: args.id, updates }),
     });
   },
 });
@@ -329,6 +372,95 @@ export const reorder_track = tool({
     return bridgeFetch('/api/reorder-track', {
       method: 'POST',
       body: JSON.stringify(args),
+    });
+  },
+});
+
+export const update_clip = tool({
+  description:
+    'Update a video or image clip with partial fields: timelineStart, trackId, start/end (source trim), speed, mediaType, previewX, previewY, previewScale, crop, colorGrade, outTransition. For **canvas** position/scale only, prefer `set_clip_preview_transform`. Prefer `trim_clip` / `move_clip` for source trim and timeline position.',
+  args: {
+    clipId: tool.schema.string().describe('Video or image clip id'),
+    updates: tool.schema
+      .object({})
+      .passthrough()
+      .describe(
+        'Partial Clip fields: timelineStart, trackId, start, end, speed, mediaType, previewX, previewY, previewScale, crop, colorGrade, outTransition'
+      ),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/update-clip', {
+      method: 'POST',
+      body: JSON.stringify({ clipId: args.clipId, updates: args.updates }),
+    });
+  },
+});
+
+export const update_audio_clip = tool({
+  description:
+    'Update an audio clip: timeline start/end, volume, fades, trimBefore/trimAfter, linkedClipId, trackId.',
+  args: {
+    audioClipId: tool.schema.string().describe('Audio clip id'),
+    updates: tool.schema
+      .object({})
+      .passthrough()
+      .describe(
+        'Partial AudioClip: start, end, volume, fadeInDuration, fadeOutDuration, trimBefore, trimAfter, linkedClipId, trackId'
+      ),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/update-audio-clip', {
+      method: 'POST',
+      body: JSON.stringify({ audioClipId: args.audioClipId, updates: args.updates }),
+    });
+  },
+});
+
+export const add_track = tool({
+  description:
+    'Create a new empty video, audio, or text track. Response JSON includes trackId when ok. Call get_timeline_state after to see tracks.',
+  args: {
+    type: tool.schema
+      .enum(['video', 'audio', 'text'])
+      .describe('Track type to create'),
+    name: tool.schema.string().optional().describe('Optional display name; default is "Video N" / "Audio N" / "Text N"'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/add-track', {
+      method: 'POST',
+      body: JSON.stringify({ type: args.type, name: args.name }),
+    });
+  },
+});
+
+export const delete_track = tool({
+  description:
+    'Delete a track (same rules as the UI: cannot delete last video/audio/text track; locked tracks blocked). Clips on the track are removed.',
+  args: {
+    trackId: tool.schema.string().describe('Track id from spec.tracks'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/delete-track', {
+      method: 'POST',
+      body: JSON.stringify({ trackId: args.trackId }),
+    });
+  },
+});
+
+export const update_track = tool({
+  description:
+    'Partial update to a track: name, hidden, locked, muted, volume (audio).',
+  args: {
+    trackId: tool.schema.string().describe('Track id'),
+    updates: tool.schema
+      .object({})
+      .passthrough()
+      .describe('Partial Track: name, hidden, locked, muted, volume'),
+  },
+  async execute(args) {
+    return bridgeFetch('/api/update-track', {
+      method: 'POST',
+      body: JSON.stringify({ trackId: args.trackId, updates: args.updates }),
     });
   },
 });

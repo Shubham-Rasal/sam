@@ -10,8 +10,9 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { ipcMain } from 'electron';
 import type { BrowserWindow } from 'electron';
-import { hybridSearch, getAssetByPath, getSegmentsForAsset, getTranscriptsForAsset } from '../database';
-import { analyseAssetDirect, type AssetAnalysis } from './gemini-service';
+import { hybridSearch, getAssetByPath, getTranscriptsForAsset } from '../database';
+import { transcribeMediaFileRange } from './transcribe-media-range';
+import { getMediaDurationSec } from './video-understanding-service';
 import { generateEmbedding } from './embedding-service';
 import {
   downloadFromPexels,
@@ -197,6 +198,8 @@ export type AgentEditResultMetrics = {
   clipCount: number;
   approxDurationSec: number;
   specHash: string;
+  /** Present when the edit created a track (e.g. add_track). */
+  trackId?: string;
 };
 
 const pendingAgentEdits = new Map<
@@ -224,6 +227,7 @@ export function registerAgentEditResultHandler(): void {
           clipCount: payload.clipCount,
           approxDurationSec: payload.approxDurationSec,
           specHash: payload.specHash,
+          ...(payload.trackId != null ? { trackId: payload.trackId } : {}),
         });
       } else {
         p.reject(new Error(payload.error ?? 'Edit failed'));
@@ -566,78 +570,37 @@ async function handleFindSilentSections(
   return JSON.stringify({ path: mediaPath, minSilenceDurationSec: d, noiseDb: noise, sections });
 }
 
-function buildCachedVideoAnalysis(filePath: string): AssetAnalysis | null {
-  const asset = getAssetByPath(filePath);
-  if (!asset || asset.type !== 'video') return null;
-  const segments = getSegmentsForAsset(asset.id);
-  if (segments.length === 0) return null;
-
-  const descriptions = segments.map((s) => s.description).filter(Boolean) as string[];
-  const description = descriptions.join('\n\n') || 'Indexed video';
-
-  const tagSet = new Set<string>();
-  for (const s of segments) {
-    if (s.tags_json) {
-      try {
-        const arr = JSON.parse(s.tags_json) as unknown;
-        if (Array.isArray(arr)) {
-          for (const t of arr) {
-            if (typeof t === 'string') tagSet.add(t);
-          }
-        }
-      } catch {
-        /* ignore */
-      }
-    }
-  }
-
-  const key_moments: Array<{ offset: number; description: string }> = [];
-  for (const s of segments) {
-    if (!s.key_moments_json) continue;
-    try {
-      const km = JSON.parse(s.key_moments_json) as Array<{ offset: number; description: string }>;
-      if (!Array.isArray(km)) continue;
-      for (const m of km) {
-        if (
-          m &&
-          typeof m.offset === 'number' &&
-          typeof m.description === 'string'
-        ) {
-          key_moments.push({
-            offset: s.start_time + m.offset,
-            description: m.description,
-          });
-        }
-      }
-    } catch {
-      /* ignore */
-    }
-  }
-
-  const transcripts = getTranscriptsForAsset(asset.id);
-  const transcript =
-    transcripts.length > 0 ? transcripts.map((t) => t.text).join(' ').trim() || null : null;
-
-  return {
-    assetType: 'video',
-    description,
-    tags: [...tagSet],
-    key_moments,
-    transcript,
-  };
-}
-
-async function handleAnalyseAsset(filePath: string, contextPrompt?: string): Promise<string> {
+async function handleTranscribe(
+  filePath: string,
+  opts?: { clipStart?: number; clipEnd?: number; modelName?: string }
+): Promise<string> {
   if (!filePath) throw new Error('path required');
   if (!fs.existsSync(filePath)) throw new Error(`File not found: ${filePath}`);
 
-  const cached = buildCachedVideoAnalysis(filePath);
-  if (cached) {
-    return JSON.stringify({ path: filePath, cached: true, ...cached });
+  const clipStart = Number.isFinite(opts?.clipStart) ? Math.max(0, opts!.clipStart!) : 0;
+  let clipEnd = opts?.clipEnd;
+  if (clipEnd === undefined) {
+    const dur = await getMediaDurationSec(filePath);
+    if (dur != null && dur > 0) clipEnd = dur;
   }
 
-  const analysis = await analyseAssetDirect(filePath, contextPrompt);
-  return JSON.stringify({ path: filePath, cached: false, ...analysis });
+  const segments = await transcribeMediaFileRange(
+    filePath,
+    clipStart,
+    clipEnd,
+    opts?.modelName,
+    undefined
+  );
+  const fullText = segments.map((s) => s.text).join(' ').trim();
+  return JSON.stringify({
+    path: filePath,
+    engine: 'local_whisper',
+    clipStart,
+    clipEnd: clipEnd ?? null,
+    segmentCount: segments.length,
+    segments,
+    fullText,
+  });
 }
 
 async function handleGetTranscript(videoPath: string): Promise<string> {
@@ -813,8 +776,9 @@ export function startBridge(win: BrowserWindow): void {
           return;
         }
         try {
-          const body = await handleAnalyseAsset(resolved.path);
-          setJson(body);
+          const body = await handleTranscribe(resolved.path);
+          const parsed = JSON.parse(body) as Record<string, unknown>;
+          setJson(JSON.stringify({ ...parsed, clipKind: resolved.kind }));
         } catch (e) {
           setJson(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }), 500);
         }
@@ -1151,13 +1115,26 @@ export function startBridge(win: BrowserWindow): void {
         return;
       }
 
-      // POST /api/analyse-asset  { path, contextPrompt? }
-      if (pathname === '/api/analyse-asset' && req.method === 'POST') {
+      // POST /api/transcribe  { path, clipStart?, clipEnd?, modelName? }
+      if (pathname === '/api/transcribe' && req.method === 'POST') {
         let body = '';
         for await (const chunk of req) body += chunk;
-        const parsed = JSON.parse(body) as { path?: string; contextPrompt?: string };
-        const result = await handleAnalyseAsset(parsed.path ?? '', parsed.contextPrompt);
-        setJson(result);
+        try {
+          const parsed = JSON.parse(body) as {
+            path?: string;
+            clipStart?: number;
+            clipEnd?: number;
+            modelName?: string;
+          };
+          const result = await handleTranscribe(parsed.path ?? '', {
+            clipStart: parsed.clipStart,
+            clipEnd: parsed.clipEnd,
+            modelName: parsed.modelName,
+          });
+          setJson(result);
+        } catch (e) {
+          setJson(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }), 500);
+        }
         return;
       }
 

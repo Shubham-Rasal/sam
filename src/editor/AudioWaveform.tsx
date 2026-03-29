@@ -6,6 +6,8 @@ const MAX_CONCURRENT_DECODES = 2;
 const WAVEFORM_SAMPLES_PER_SECOND = 30;
 const TARGET_BAR_WIDTH_PX = 2;
 const BAR_GAP_PX = 1;
+/** Avoid pathological paint cost when zoomed in on long clips (still plenty of detail). */
+const MAX_WAVEFORM_DISPLAY_BARS = 12000;
 
 /** Renderer must not load entire media files into RAM for peak extraction. */
 const MAX_RENDERER_AUDIO_BYTES = 45 * 1024 * 1024;
@@ -68,14 +70,29 @@ function sanitizeNormalizedPeaks(input: number[], count: number): number[] {
   });
 }
 
-function resampleWaveform(data: number[], targetBars: number): number[] {
+/**
+ * Resamples peak data to `targetBars` columns. When zoomed in, `targetBars` can be much larger than
+ * `data.length`; the naive index step `data.length / targetBars` is below 1, so `floor(i * step)`
+ * repeats the same source index for many bars (blocky / “duplicated” waveform). Upsampling uses
+ * linear interpolation across the full peak array instead.
+ */
+export function resampleWaveform(data: number[], targetBars: number): number[] {
   if (data.length === 0 || targetBars <= 0) return [];
   if (data.length <= targetBars) {
+    if (data.length === 1) {
+      const v = data[0] ?? 0;
+      return Array.from({ length: targetBars }, () => v);
+    }
+    const maxIdx = data.length - 1;
     const result: number[] = [];
-    const step = data.length / targetBars;
     for (let i = 0; i < targetBars; i++) {
-      const index = Math.min(Math.floor(i * step), data.length - 1);
-      result.push(data[index] ?? 0);
+      const pos =
+        targetBars === 1 ? maxIdx / 2 : (i / (targetBars - 1)) * maxIdx;
+      const lo = Math.floor(pos);
+      const hi = Math.min(lo + 1, maxIdx);
+      const t = pos - lo;
+      const v = (data[lo] ?? 0) * (1 - t) + (data[hi] ?? 0) * t;
+      result.push(v);
     }
     return result;
   }
@@ -243,7 +260,14 @@ export interface AudioWaveformProps {
   /** Exclusive end in source file (seconds), same as Remotion Audio trim. */
   trimEndSecExclusive: number;
   className?: string;
-  scrollRoot?: React.RefObject<HTMLElement | null>;
+  /** Horizontal timeline scrollport — IntersectionObserver root (pass element, not ref). */
+  scrollRootElement?: HTMLElement | null;
+  /**
+   * Timeline clip width in CSS px (same as the parent clip’s width). When zoom changes, this
+   * updates every frame while ResizeObserver often does not fire for absolutely positioned
+   * waveform layers inside the clip, leaving the canvas at the old size.
+   */
+  layoutWidthPx?: number;
 }
 
 export function AudioWaveform({
@@ -252,7 +276,8 @@ export function AudioWaveform({
   trimStartSec,
   trimEndSecExclusive,
   className,
-  scrollRoot,
+  scrollRootElement,
+  layoutWidthPx,
 }: AudioWaveformProps) {
   const [heights, setHeights] = useState<number[] | null>(null);
   const [error, setError] = useState(false);
@@ -265,11 +290,11 @@ export function AudioWaveform({
     if (!el) return;
     const obs = new IntersectionObserver(
       ([entry]) => setIsVisible(entry?.isIntersecting ?? false),
-      { root: scrollRoot?.current ?? null, rootMargin: '80px', threshold: 0 }
+      { root: scrollRootElement ?? null, rootMargin: '80px', threshold: 0 }
     );
     obs.observe(el);
     return () => obs.disconnect();
-  }, [scrollRoot]);
+  }, [scrollRootElement]);
 
   useEffect(() => {
     if (!isVisible) return;
@@ -308,9 +333,16 @@ export function AudioWaveform({
 
     const paint = () => {
       const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
-      const wCss = Math.max(1, Math.floor(container.clientWidth));
-      const hCss = Math.max(1, Math.floor(container.clientHeight));
-      const targetBars = Math.max(1, Math.floor(wCss / (TARGET_BAR_WIDTH_PX + BAR_GAP_PX)));
+      const measuredW = Math.floor(container.clientWidth);
+      const measuredH = Math.floor(container.clientHeight);
+      const fromLayoutW =
+        layoutWidthPx != null ? Math.max(1, Math.floor(layoutWidthPx) - 12) : 0;
+      const wCss = Math.max(1, measuredW > 0 ? measuredW : fromLayoutW || 1);
+      const hCss = Math.max(1, measuredH > 0 ? measuredH : 44);
+      const targetBars = Math.min(
+        MAX_WAVEFORM_DISPLAY_BARS,
+        Math.max(1, Math.floor(wCss / (TARGET_BAR_WIDTH_PX + BAR_GAP_PX)))
+      );
       const peaks = resampleWaveform(heights, targetBars);
       const n = peaks.length;
       if (n === 0) return;
@@ -347,18 +379,28 @@ export function AudioWaveform({
     const ro = new ResizeObserver(() => paint());
     ro.observe(container);
     paint();
-    const t = window.setTimeout(paint, 0);
+    const raf = requestAnimationFrame(() => paint());
     return () => {
-      clearTimeout(t);
+      cancelAnimationFrame(raf);
       ro.disconnect();
     };
-  }, [heights]);
+  }, [heights, layoutWidthPx]);
 
   if (error) return null;
+  if (heights && heights.length === 0) return null;
 
-  if (!heights) {
-    return (
-      <div ref={containerRef} className={className} aria-hidden>
+  return (
+    <div
+      ref={containerRef}
+      className={className}
+      aria-hidden
+      title={heights && heights.length ? 'Audio level (peaks)' : undefined}
+    >
+      {/*
+        Single stable container: loading + canvas must swap inside the same node so
+        IntersectionObserver stays attached to the visible element after decode completes.
+      */}
+      {!heights && (
         <svg
           className="editor-timeline-audio-waveform-svg editor-timeline-audio-waveform-svg--loading"
           viewBox="0 0 100 100"
@@ -366,20 +408,10 @@ export function AudioWaveform({
         >
           <rect x="0" y="42" width="100" height="16" rx="2" fill="rgba(255,255,255,0.08)" />
         </svg>
-      </div>
-    );
-  }
-
-  if (heights.length === 0) return null;
-
-  return (
-    <div ref={containerRef} className={className} aria-hidden title="Audio level (peaks)">
-      {/*
-        Canvas (not SVG strokes): pixel-accurate bar width vs clip width. Same idea as WaveSurfer /
-        BBC Peaks canvas layers — SVG non-uniform scaling + a low bar cap made long wide clips look
-        like solid blocks.
-      */}
-      <canvas ref={canvasRef} className="editor-timeline-audio-waveform-canvas" />
+      )}
+      {heights && heights.length > 0 && (
+        <canvas ref={canvasRef} className="editor-timeline-audio-waveform-canvas" />
+      )}
     </div>
   );
 }

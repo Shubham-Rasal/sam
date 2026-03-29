@@ -29,6 +29,11 @@ export const BRIDGE_EDIT_ROUTES: Record<string, string> = {
   '/api/set-clip-speed': 'set_clip_speed',
   '/api/set-audio-fade': 'set_audio_fade',
   '/api/trim-audio-clip': 'trim_audio_clip',
+  '/api/update-clip': 'update_clip',
+  '/api/update-audio-clip': 'update_audio_clip',
+  '/api/add-track': 'add_track',
+  '/api/delete-track': 'delete_track',
+  '/api/update-track': 'update_track',
 };
 
 export const BRIDGE_EDIT_TYPES = new Set(Object.values(BRIDGE_EDIT_ROUTES));
@@ -203,6 +208,30 @@ export function validateBridgeEditBody(
     }
     if (params.trimAfter !== undefined && typeof params.trimAfter !== 'number') {
       return { ok: false, error: 'trim_audio_clip: trimAfter must be a number' };
+    }
+  }
+  if (editType === 'update_clip') {
+    if (typeof params.clipId !== 'string' || !isRecord(params.updates)) {
+      return { ok: false, error: 'update_clip requires clipId and updates object' };
+    }
+  }
+  if (editType === 'update_audio_clip') {
+    if (typeof params.audioClipId !== 'string' || !isRecord(params.updates)) {
+      return { ok: false, error: 'update_audio_clip requires audioClipId and updates object' };
+    }
+  }
+  if (editType === 'add_track') {
+    const tt = params.type;
+    if (tt !== 'video' && tt !== 'audio' && tt !== 'text') {
+      return { ok: false, error: 'add_track requires type: video | audio | text' };
+    }
+  }
+  if (editType === 'delete_track' && typeof params.trackId !== 'string') {
+    return { ok: false, error: 'delete_track requires trackId: string' };
+  }
+  if (editType === 'update_track') {
+    if (typeof params.trackId !== 'string' || !isRecord(params.updates)) {
+      return { ok: false, error: 'update_track requires trackId and updates object' };
     }
   }
   return { ok: true, type: editType, params };

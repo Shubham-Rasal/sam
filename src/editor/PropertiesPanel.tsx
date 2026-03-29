@@ -1,6 +1,14 @@
 import React, { useEffect, useState } from 'react';
-import type { EditSpec, TextClip, Clip, AudioClip, TransitionType, AspectRatioId } from './types';
+import type { EditSpec, ProjectFontEntry, TextClip, Clip, AudioClip, TransitionType, AspectRatioId } from './types';
 import { CaptionOverlayInspector } from './CaptionOverlayInspector';
+import {
+  clamp,
+  toPixels,
+  toPercent,
+  ClipPropertyRow,
+  InspectorSection,
+} from './inspector-fields';
+import { PREVIEW_FRAME_HEIGHT, PREVIEW_FRAME_WIDTH } from './preview-constants';
 
 interface PropertiesPanelProps {
   spec: EditSpec;
@@ -16,6 +24,8 @@ interface PropertiesPanelProps {
   onImportSubtitles?: (videoPath: string) => Promise<void>;
   /** Local Whisper: transcribe the selected clip’s audio and add text clips on a new track. */
   onTranscribeClip?: (clip: Clip) => Promise<void>;
+  workspaceFolder?: string | null;
+  onProjectFontImported?: (entry: ProjectFontEntry) => void;
 }
 
 const TRANSITION_OPTIONS: TransitionType[] = [
@@ -36,15 +46,8 @@ const TRANSITION_OPTIONS: TransitionType[] = [
   'flip',
 ];
 
-const PREVIEW_FRAME_WIDTH = 1920;
-const PREVIEW_FRAME_HEIGHT = 1080;
-
 type ClipInspectorTab = 'picture' | 'effect' | 'transition';
 
-const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
-
-const toPixels = (percent: number, size: number) => Math.round((percent / 100) * size);
-const toPercent = (pixels: number, size: number) => clamp((pixels / size) * 100, 0, 100);
 const toCropPercent = (value: number) => clamp(value, 0, 45);
 
 interface InspectorShellProps {
@@ -63,86 +66,6 @@ const InspectorShell: React.FC<InspectorShellProps> = ({ title, subtitle, childr
   </div>
 );
 
-interface InspectorSectionProps {
-  title: string;
-  action?: React.ReactNode;
-  children: React.ReactNode;
-}
-
-const InspectorSection: React.FC<InspectorSectionProps> = ({ title, action, children }) => (
-  <section className="editor-inspector-group">
-    <div className="editor-inspector-group-header">
-      <h5 className="editor-inspector-group-title">{title}</h5>
-      {action}
-    </div>
-    <div className="editor-inspector-group-body">{children}</div>
-  </section>
-);
-
-interface ClipPropertyRowProps {
-  label: string;
-  value: number | string;
-  unit?: string;
-  step?: number;
-  min?: number;
-  max?: number;
-  decimals?: number;
-  disabled?: boolean;
-  onChange?: (next: number) => void;
-}
-
-const ClipPropertyRow: React.FC<ClipPropertyRowProps> = ({
-  label,
-  value,
-  unit,
-  step = 1,
-  min,
-  max,
-  decimals = 0,
-  disabled = false,
-  onChange,
-}) => {
-  const numeric = typeof value === 'number';
-  const displayValue =
-    typeof value === 'number' ? value.toFixed(decimals) : value;
-
-  return (
-    <div className={`editor-property-row ${disabled ? 'is-disabled' : ''}`}>
-      <div className="editor-property-row-label">{label}</div>
-      <div className="editor-property-row-control">
-        <div className="editor-property-input-shell">
-          <input
-            type={numeric ? 'number' : 'text'}
-            className="editor-property-input"
-            value={displayValue}
-            min={min}
-            max={max}
-            step={step}
-            disabled={disabled || !onChange || !numeric}
-            onChange={(e) => {
-              if (!numeric || !onChange) return;
-              const next = parseFloat(e.target.value);
-              if (!Number.isNaN(next)) onChange(next);
-            }}
-          />
-          {unit ? <span className="editor-property-unit">{unit}</span> : null}
-        </div>
-        <div className="editor-property-actions" aria-hidden="true">
-          <button type="button" className="editor-property-action-btn" disabled>
-            ‹
-          </button>
-          <button type="button" className="editor-property-action-btn editor-property-action-btn-diamond" disabled>
-            <span className="editor-property-diamond" />
-          </button>
-          <button type="button" className="editor-property-action-btn" disabled>
-            ›
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-};
-
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   spec,
   aspectRatio,
@@ -155,6 +78,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   onAudioClipChangeById,
   onImportSubtitles,
   onTranscribeClip,
+  workspaceFolder = null,
+  onProjectFontImported,
 }) => {
   const [importingSubtitles, setImportingSubtitles] = useState(false);
   const [transcribing, setTranscribing] = useState(false);
@@ -183,6 +108,8 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
           onChange={onChange}
           spec={spec}
           aspectRatio={aspectRatio}
+          workspaceFolder={workspaceFolder}
+          onProjectFontImported={onProjectFontImported}
         />
       </div>
     );

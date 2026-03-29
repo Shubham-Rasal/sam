@@ -54,21 +54,34 @@ export const extract_frame = tool({
   },
 });
 
-export const analyse_asset = tool({
+export const transcribe = tool({
   description:
-    'Analyse a video, image, or text file with Gemini. Returns description, tags, key moments, and transcript (for video). ' +
-    'Use to understand workspace assets before editing. If the video is already indexed, returns cached results instantly.',
+    'Transcribe speech in a video or audio file using local Whisper (whisper.cpp). Returns timed segments and full text. ' +
+    'Optional time range limits how much is processed (defaults to the full file). First run may download the Whisper model.',
   args: {
-    path: tool.schema.string().describe('Absolute path to the video, image, or text file'),
-    contextPrompt: tool.schema
+    path: tool.schema.string().describe('Absolute path to a video or audio file'),
+    clipStart: tool.schema
+      .number()
+      .optional()
+      .describe('Start time in seconds within the file (default 0)'),
+    clipEnd: tool.schema
+      .number()
+      .optional()
+      .describe('End time in seconds (exclusive); omit to transcribe to end of file'),
+    modelName: tool.schema
       .string()
       .optional()
-      .describe('Optional extra context or question for Gemini (e.g. "focus on the product demo section")'),
+      .describe('Whisper GGML model name (e.g. ggml-base.en); omit for default'),
   },
   async execute(args) {
-    return bridgeFetch('/api/analyse-asset', {
+    return bridgeFetch('/api/transcribe', {
       method: 'POST',
-      body: JSON.stringify({ path: args.path, contextPrompt: args.contextPrompt }),
+      body: JSON.stringify({
+        path: args.path,
+        clipStart: args.clipStart,
+        clipEnd: args.clipEnd,
+        modelName: args.modelName,
+      }),
     });
   },
 });

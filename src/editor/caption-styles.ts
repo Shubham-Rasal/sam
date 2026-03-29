@@ -192,9 +192,15 @@ function applyCaptionOverrides(
 
 export function getCaptionStyleProps(
   style: CaptionStyle | undefined,
-  basePadding: string = '8px 16px',
-  options?: CaptionStyleOptions
+  basePadding = '8px 16px',
+  options?: CaptionStyleOptions,
+  /** When set, replaces the preset’s `fontFamily` (custom / built-in stacks). */
+  fontFamilyOverride?: string
 ): CaptionStyleProps {
   const base = baseCaptionStyleProps(style, basePadding);
-  return applyCaptionOverrides(base, style, options);
+  const withOpts = applyCaptionOverrides(base, style, options);
+  if (fontFamilyOverride) {
+    return { ...withOpts, fontFamily: fontFamilyOverride };
+  }
+  return withOpts;
 }

@@ -128,6 +128,11 @@ declare global {
           workspaceFolder: string
         ) => Promise<{ success: boolean; error?: string; enqueued: number }>;
         getAssets: (workspaceId: number) => Promise<ProjectAssetRow[]>;
+        removeAsset: (
+          workspaceId: number,
+          workspaceFolder: string,
+          assetPath: string
+        ) => Promise<{ success: true } | { success: false; error: string }>;
       };
       updateAssetDisplayName?: (payload: {
         assetId: number;
@@ -146,7 +151,7 @@ declare global {
         render: (
           spec: import('./editor/types').EditSpec,
           outputPath: string,
-          options?: { width?: number; height?: number }
+          options?: { width?: number; height?: number; workspaceFolder?: string }
         ) => Promise<void>;
         cancelRender: () => void;
         onProgress: (callback: (data: import('./editor/types').RenderProgress) => void) => () => void;
@@ -154,7 +159,14 @@ declare global {
         showItemInFolder: (filePath: string) => Promise<void>;
         selectAudioFile: () => Promise<string | null>;
         selectImageFile: () => Promise<string | null>;
+        importProjectFont?: (
+          workspaceFolder: string | null
+        ) => Promise<{ entry: import('./editor/types').ProjectFontEntry } | null>;
         saveProject?: (workspaceFolder: string | null, state: unknown) => Promise<{ success: boolean; error?: string }>;
+        saveProjectAssets?: (
+          workspaceFolder: string | null,
+          videoAssets: unknown
+        ) => Promise<{ success: boolean; error?: string }>;
         loadProject?: (workspaceFolder: string | null) => Promise<unknown>;
         getStoryPlan?: () => Promise<unknown>;
         updateStoryPlan?: (plan: unknown) => Promise<{ ok: boolean }>;
@@ -273,6 +285,7 @@ declare global {
           clipCount?: number;
           approxDurationSec?: number;
           specHash?: string;
+          trackId?: string;
         }) => Promise<void>;
         onPlanUpdate?: (callback: (data: unknown) => void) => () => void;
       };
@@ -355,7 +368,6 @@ class SamApp {
   private featuredFile: MediaFile | null = null;
   private featuredSeekToSeconds: number | null = null;
   private searchQuery = '';
-  private activeTab: 'assets' | 'editor' = 'assets';
   /** Active tab inside the asset detail dialog */
   private assetDetailTab: 'original' | 'segments' | 'tags' | 'transcripts' | 'analysis' = 'original';
   private workspaces: Workspace[] = [];
@@ -379,6 +391,9 @@ class SamApp {
   /** When false, the analysis queue popover is open. Default closed (compact trigger only). */
   private queuePanelCollapsed = true;
 
+  /** Next `render()` of the main app adds a one-shot enter animation (after home exit transition). */
+  private animateWorkspaceEnterNext = false;
+
   // Search timestamp matches (for expand-timeline UI)
   private timestampSearchResults: Array<{ path: string; matches: Array<unknown> }> = [];
   /** Per-segment search results (assetPath -> matches) */
@@ -399,6 +414,278 @@ class SamApp {
 
   /** Tag chips for VideoEditor ClipBin (path -> tags). */
   private editorAssetTags: Record<string, { tags?: string[] }> = {};
+
+  /** `e.target` can be a Text node (no `closest`) — use this before any `.closest()` in global handlers. */
+  private resolveEventTargetElement(e: Event): Element | null {
+    const t = e.target;
+    if (t instanceof Element) return t;
+    if (t instanceof Text) return t.parentElement;
+    if (t instanceof Node && t.parentElement) return t.parentElement;
+    return null;
+  }
+
+  /** Dismiss queue popover on outside press (pointerdown reaches reliably when click is swallowed). */
+  private readonly handleQueuePointerDownCapture = (e: PointerEvent): void => {
+    if (this.queuePanelCollapsed) return;
+    const el = this.resolveEventTargetElement(e);
+    if (!el) return;
+    if (el.closest('.analysis-queue-anchor')) return;
+    this.queuePanelCollapsed = true;
+    queueMicrotask(() => {
+      const anchor = document.querySelector('.analysis-queue-anchor');
+      if (anchor) this.applyQueuePanelOpenState(anchor);
+    });
+  };
+
+  /** Stable refs so we can remove listeners — avoids duplicate handlers when `attachEventListeners` runs repeatedly. */
+  private readonly handleGlobalDocumentClick = (e: MouseEvent): void => {
+    const el = this.resolveEventTargetElement(e);
+    if (!el) return;
+    if (el.closest('.expand-timeline-btn')) return;
+
+    const queueToggle = el.closest('[data-action="toggle-queue-panel"]');
+    if (queueToggle) {
+      e.preventDefault();
+      e.stopPropagation();
+      this.queuePanelCollapsed = !this.queuePanelCollapsed;
+      queueMicrotask(() => {
+        const anchor = document.querySelector('.analysis-queue-anchor');
+        if (!anchor) return;
+        this.applyQueuePanelOpenState(anchor);
+        if (!this.queuePanelCollapsed) {
+          window.setTimeout(() => {
+            void this.refreshQueueStatus().then(() => {
+              if (!this.currentWorkspace) return;
+              const a = document.querySelector('.analysis-queue-anchor');
+              if (a) this.patchQueuePanelContents(a);
+            });
+          }, 0);
+        }
+      });
+      return;
+    }
+
+    const inQueueAnchor = el.closest('.analysis-queue-anchor');
+    if (!inQueueAnchor && !this.queuePanelCollapsed) {
+      this.queuePanelCollapsed = true;
+      queueMicrotask(() => {
+        const anchor = document.querySelector('.analysis-queue-anchor');
+        if (anchor) this.applyQueuePanelOpenState(anchor);
+      });
+      return;
+    }
+
+    const assetDetailSeekBtn = el.closest('[data-action="asset-detail-seek"]');
+    if (assetDetailSeekBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const seekTo = parseFloat(assetDetailSeekBtn.getAttribute('data-seek') ?? '0');
+      this.assetDetailTab = 'original';
+      this.syncAssetDetailTabUi();
+      this.seekAssetDetailVideo(seekTo);
+      return;
+    }
+
+    const assetDetailDeleteSeg = el.closest('[data-action="asset-detail-delete-segment"]');
+    if (assetDetailDeleteSeg) {
+      e.preventDefault();
+      e.stopPropagation();
+      const path = assetDetailDeleteSeg.getAttribute('data-path');
+      const segIdxStr = assetDetailDeleteSeg.getAttribute('data-segment-index');
+      const api = window.electronAPI.videoUnderstanding?.deleteSegment;
+      if (!path || !api) return;
+      const segIdx = segIdxStr != null ? parseInt(segIdxStr, 10) : NaN;
+      if (!Number.isFinite(segIdx) || segIdx < 0) return;
+      if (
+        !confirm(
+          'Remove this analysed segment from the library? Descriptions, tags in search, and transcript lines for this time range will be removed.'
+        )
+      ) {
+        return;
+      }
+      void api(path, segIdx).then((res) => {
+        if (res.ok) {
+          this.showNotification('Segment removed');
+          void window.electronAPI.getUnderstandingStatuses?.([path]).then((st) => {
+            if (st && path in st) {
+              this.understandingStatuses[path] = st[path];
+            }
+          });
+          this.hydrateAssetDetailModal();
+          this.render();
+          this.attachEventListeners();
+        } else {
+          const errMsg = 'error' in res ? res.error : 'Could not delete segment';
+          this.showNotification(errMsg);
+        }
+      });
+      return;
+    }
+
+    const genTranscriptBtn = el.closest('[data-action="generate-transcript"]');
+    if (genTranscriptBtn && genTranscriptBtn instanceof HTMLButtonElement) {
+      e.preventDefault();
+      e.stopPropagation();
+      void this.handleGenerateTranscript(genTranscriptBtn);
+      return;
+    }
+
+    const actionBtn = el.closest('.table-action-btn, .analyze-btn');
+    if (actionBtn) {
+      e.stopPropagation();
+      const action = actionBtn.getAttribute('data-action');
+      const filePath = actionBtn.getAttribute('data-path');
+      if (filePath) {
+        const file = this.mediaFiles.find((f) => f.path === filePath);
+        if (file && action === 'preview') {
+          this.openAssetMetadata(file);
+        }
+        if (file && action === 'analyze' && window.electronAPI.videoUnderstanding) {
+          window.electronAPI.videoUnderstanding.enqueue(filePath, {
+            workspaceFolder: this.currentFolder,
+            workspaceId: this.currentWorkspace?.id,
+          });
+          this.understandingStatuses[filePath] = { hasUnderstanding: false, segmentCount: 0, processingStatus: 'processing' };
+          this.showNotification(`"${file.name}" added to analysis queue`);
+          this.refreshQueueStatus().then(() => {
+            this.render();
+            this.attachEventListeners();
+          });
+          this.render();
+          this.attachEventListeners();
+        }
+      }
+      return;
+    }
+
+    const seekSegmentBtn = el.closest('[data-action="seek-segment"]');
+    if (seekSegmentBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const filePath = seekSegmentBtn.getAttribute('data-path');
+      const frameTime = parseFloat(seekSegmentBtn.getAttribute('data-frame-time') ?? '0');
+      if (filePath) {
+        const file = this.resolveMediaFileForSearchPath(filePath);
+        if (file) {
+          this.selectedSegmentMatchKey = this.segmentMatchSelectionKey(filePath, frameTime);
+          this.openAssetMetadata(file, frameTime);
+          document
+            .querySelectorAll('.segment-match-list-item.segment-match-list-item--selected')
+            .forEach((el) => el.classList.remove('segment-match-list-item--selected'));
+          seekSegmentBtn.classList.add('segment-match-list-item--selected');
+        } else {
+          this.showNotification(
+            'Could not open that clip — the file path does not match the current folder. Reselect the workspace or refresh.'
+          );
+        }
+      }
+      return;
+    }
+
+    const previewSegmentBtn = el.closest('[data-action="preview-segment"]');
+    if (previewSegmentBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const filePath = previewSegmentBtn.getAttribute('data-path');
+      const seekTo = parseFloat(previewSegmentBtn.getAttribute('data-seek') ?? '0');
+      if (filePath) {
+        const file = this.resolveMediaFileForSearchPath(filePath);
+        if (file) {
+          this.openAssetMetadata(file, seekTo);
+        } else {
+          this.showNotification('Could not open that clip — the file path does not match the current folder.');
+        }
+      }
+      return;
+    }
+
+    const mediaItem = el.closest('.media-item');
+    if (mediaItem) {
+      const filePath = mediaItem.getAttribute('data-path');
+      if (filePath) {
+        const file = this.mediaFiles.find((f) => f.path === filePath);
+        if (file) {
+          this.openAssetMetadata(file);
+        }
+      }
+    }
+  };
+
+  private readonly handleGlobalEscapeKey = (e: KeyboardEvent): void => {
+    if (e.key !== 'Escape') return;
+    if (!this.queuePanelCollapsed) {
+      this.queuePanelCollapsed = true;
+      queueMicrotask(() => {
+        const anchor = document.querySelector('.analysis-queue-anchor');
+        if (anchor) this.applyQueuePanelOpenState(anchor);
+      });
+      return;
+    }
+    if (this.featuredFile) {
+      this.closeAssetDetailModal();
+      return;
+    }
+    const modal = document.getElementById('previewModal');
+    if (modal?.classList.contains('active')) {
+      const video = modal.querySelector('video');
+      video?.pause();
+      if (video) video.currentTime = 0;
+      modal.classList.remove('active');
+    }
+  };
+
+  private readonly handleQueueAnchorClick = (e: MouseEvent): void => {
+    const el = this.resolveEventTargetElement(e);
+    if (!el) return;
+    const cancelBtn = el.closest('[data-action="cancel-queue-item"]');
+    if (cancelBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      const idxStr = cancelBtn.getAttribute('data-queue-index');
+      const idx = idxStr != null ? parseInt(idxStr, 10) : -1;
+      const assetPath = idx >= 0 && idx < this.queueItems.length ? this.queueItems[idx].assetPath : null;
+      if (assetPath && window.electronAPI.videoUnderstanding?.removeFromQueue) {
+        window.electronAPI.videoUnderstanding.removeFromQueue(assetPath).then((removed) => {
+          if (removed) {
+            delete this.queuePositions[assetPath];
+            this.showNotification('Removed from queue');
+            this.refreshQueueStatus().then(() => {
+              this.syncQueuePanelDom();
+              this.updateMediaItemUnderstandingUi(assetPath);
+            });
+          }
+        });
+      }
+      return;
+    }
+    const resumeBtn = el.closest('[data-action="resume-analysis-queue"]');
+    if (resumeBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      window.electronAPI.videoUnderstanding?.resumeAnalysisQueue?.();
+      this.showNotification('Resuming analysis…');
+      this.refreshQueueStatus().then(() => {
+        this.syncQueuePanelDom();
+      });
+      return;
+    }
+    const clearBtn = el.closest('[data-action="clear-queue"]');
+    if (clearBtn) {
+      e.preventDefault();
+      e.stopPropagation();
+      window.electronAPI.videoUnderstanding?.clearQueue?.().then((removed) => {
+        if (removed > 0) {
+          this.queuePositions = {};
+          this.showNotification(`Removed ${removed} item${removed === 1 ? '' : 's'} from queue`);
+          this.refreshQueueStatus().then(() => {
+            this.render();
+            this.attachEventListeners();
+          });
+        }
+      });
+      return;
+    }
+  };
 
   constructor() {
     this.init();
@@ -477,12 +764,16 @@ class SamApp {
       }
 
       if (data.status === 'completed' || data.status === 'failed') {
-        this.fetchAssetsData();
+        void this.fetchAssetsData().then(() => {
+          this.syncQueuePanelDom();
+          this.mountVideoEditor();
+        });
+        return;
       }
-      this.refreshQueueStatus().then(() => {
-        this.render();
-        this.attachEventListeners();
-        if (this.activeTab === 'assets') this.setupVideoThumbnails();
+
+      void this.refreshQueueStatus().then(() => {
+        this.syncQueuePanelDom();
+        this.updateMediaItemUnderstandingUi(data.assetPath);
       });
     });
     if (unsub) {
@@ -549,8 +840,8 @@ class SamApp {
     this.itemsPerPage = g.itemsPerPage;
     this.render();
     this.attachEventListeners();
-    if (this.activeTab === 'assets') {
-      this.setupVideoThumbnails();
+    if (this.currentWorkspace) {
+      this.mountVideoEditor();
     }
   }
 
@@ -730,8 +1021,8 @@ class SamApp {
 
     // View menu — grid-only asset manager; ignore table mode from older menus
     window.electronAPI.on?.('menu:setViewMode', () => {
-      if (this.activeTab === 'assets') {
-        this.setupVideoThumbnails();
+      if (this.currentWorkspace) {
+        this.mountVideoEditor();
       }
     });
 
@@ -746,7 +1037,7 @@ class SamApp {
 
     // Preferences menu
     window.electronAPI.on?.('menu:preferences', () => {
-      if (this.activeTab === 'editor') {
+      if (this.currentWorkspace) {
         window.dispatchEvent(new CustomEvent('sam:open-settings'));
         return;
       }
@@ -756,10 +1047,10 @@ class SamApp {
     // Assets menu
     window.electronAPI.on?.('menu:refreshAssets', () => {
       if (this.currentFolder) {
-        this.loadMediaFiles(this.currentFolder);
-        this.render();
-        this.attachEventListeners();
-        this.setupVideoThumbnails();
+        void this.loadMediaFiles(this.currentFolder).then(() => {
+          this.render();
+          this.attachEventListeners();
+        });
       }
     });
 
@@ -774,9 +1065,8 @@ File:
   Ctrl/Cmd+I - Import Folder
 
 View:
-  Ctrl/Cmd+1 - Focus asset grid (same as grid view)
-  Ctrl/Cmd+F - Focus Search
-  F5 - Refresh Assets`);
+  Ctrl/Cmd+F - Focus search (when available)
+  F5 - Refresh project library`);
     });
 
     window.electronAPI.on?.('menu:reportIssue', () => {
@@ -795,82 +1085,28 @@ View:
       return;
     }
 
-    // Show workspace content with tabs
-    const allMediaFiles = this.mediaFiles.filter((f) => {
-      if (f.isDirectory) return false;
-      const base = f.path.split(/[/\\]/).pop() ?? f.name;
-      return window.electronAPI.isMedia(base);
-    });
+    const workEnterClass = this.animateWorkspaceEnterNext ? ' sam-app--enter' : '';
+    this.animateWorkspaceEnterNext = false;
 
     app.innerHTML = `
-      <div class="sam-app">
+      <div class="sam-app${workEnterClass}">
         <!-- Unified thin navbar -->
         <div class="unified-nav">
           <button id="homeBtn" class="unified-nav-home nav-icon-btn nav-icon-btn--minimal" type="button" title="Home" aria-label="Home">${navIcons.home}</button>
-          <div class="unified-nav-left">
-            <div class="tab-nav-inline tab-nav-inline--minimal" role="tablist" aria-label="Main navigation">
-              <button
-                type="button"
-                class="tab-btn ${this.activeTab === 'assets' ? 'active' : ''}"
-                data-tab="assets"
-                role="tab"
-                aria-selected="${this.activeTab === 'assets'}"
-                aria-label="Asset Manager"
-                title="Asset Manager"
-              >Assets</button>
-              <button
-                type="button"
-                class="tab-btn ${this.activeTab === 'editor' ? 'active' : ''}"
-                data-tab="editor"
-                role="tab"
-                aria-selected="${this.activeTab === 'editor'}"
-                aria-label="Video Editor"
-                title="Video Editor"
-              >Editor</button>
-            </div>
+          <div class="unified-nav-left unified-nav-left--queue">
+            ${this.renderQueuePanel()}
           </div>
 
-          ${this.activeTab === 'assets' ? this.renderQueuePanel() : ''}
-
-          ${this.activeTab === 'assets' ? `
-            <div class="unified-nav-center">
-              <div class="workspace-inline-meta">
-                <span class="workspace-name-badge workspace-name-badge--inline">${this.currentWorkspace.name}</span>
-                <span class="asset-count asset-count--inline">${allMediaFiles.length} assets</span>
-              </div>
-              <div class="search-wrapper search-wrapper--inline">
-                <span class="search-icon">${navIcons.search}</span>
-                <input type="text" id="searchBar" class="search-bar" placeholder="Search assets" value="${this.searchQuery}"/>
-              </div>
-            </div>
-          ` : '<div id="editor-nav-slot" class="editor-nav-slot"></div>'}
+          <div id="editor-nav-slot" class="editor-nav-slot"></div>
 
           <div class="nav-actions nav-actions--minimal">
-            ${this.activeTab === 'assets' ? `
-              <button class="nav-icon-btn nav-icon-btn--minimal workspace-context-btn workspace-context-btn--inline" title="Workspace settings" aria-label="Workspace settings" data-action="edit-context">${navIcons.settings}</button>
-            ` : ''}
+            <button class="nav-icon-btn nav-icon-btn--minimal workspace-context-btn workspace-context-btn--inline" title="Workspace settings" aria-label="Workspace settings" data-action="edit-context">${navIcons.settings}</button>
           </div>
         </div>
 
-        ${this.activeTab === 'assets' ? `
-        <div
-          class="project-asset-toolbar project-asset-toolbar--bar"
-          role="toolbar"
-          aria-label="Project library"
-        >
-          <button type="button" id="addAssetsToolbarBtn" class="btn btn-primary">Add assets</button>
-          <button type="button" id="indexProjectToolbarBtn" class="btn btn-secondary">Index project</button>
-        </div>
-        ` : ''}
-
-        <!-- Content -->
-        <div class="content ${this.activeTab === 'editor' ? 'content--full' : ''}">
-          ${this.activeTab === 'assets' 
-            ? (this.mediaFiles.length === 0 
-                ? '<div class="empty-state"><p>No assets in this project yet. Use <strong>Add assets</strong> to import files, then <strong>Index project</strong> to analyze them.</p></div>'
-                : this.renderContent())
-            : this.renderVideoEditor()
-          }
+        <!-- Content: video editor; project media lives in the editor left panel (library) -->
+        <div class="content content--full">
+          ${this.renderVideoEditor()}
         </div>
         
         <!-- Modal -->
@@ -891,53 +1127,66 @@ View:
   }
 
   private renderHomeScreen(): string {
-    const displayWorkspaces = this.workspaces.slice(0, 5);
-    return `
-      <div class="home-screen home-screen--cursor">
-        <div class="home-content home-content--cursor">
-          <header class="home-header--cursor">
-            <div class="home-logo--cursor">
-              <span class="logo-icon--cursor">${navBrandImg}</span>
-            </div>
-            <p class="home-tagline--cursor">Open a project or add a folder to begin.</p>
-          </header>
-
-          <div class="home-actions--cursor" role="group" aria-label="Project actions">
-            <button type="button" id="openWorkspaceBtn" class="home-action-pill--cursor">
-              <span class="action-icon--cursor" aria-hidden="true">${navIcons.folderOpen}</span>
-              <span class="action-title--cursor">Open project</span>
-            </button>
-            <button type="button" id="createWorkspaceBtn" class="home-action-pill--cursor">
-              <span class="action-icon--cursor" aria-hidden="true">${navIcons.clone}</span>
-              <span class="action-title--cursor">New project</span>
-            </button>
-            <button type="button" id="importFolderBtn" class="home-action-pill--cursor">
-              <span class="action-icon--cursor" aria-hidden="true">${navIcons.ssh}</span>
-              <span class="action-title--cursor">Import folder</span>
-            </button>
-          </div>
-          
-          ${displayWorkspaces.length > 0 ? `
-            <section class="home-section--cursor" aria-label="Recent projects">
-              <div class="home-section-head--cursor">
-                <h2 class="home-section-title--cursor">Recent</h2>
-                ${this.workspaces.length > 0 ? `<a href="#" class="home-view-all--cursor">View all · ${this.workspaces.length}</a>` : ''}
-              </div>
-              <ul class="home-recent-list--cursor">
-                ${displayWorkspaces.map((workspace) => `
+    const allWorkspaces = this.workspaces;
+    const recentItems =
+      allWorkspaces.length > 0
+        ? allWorkspaces
+            .map(
+              (workspace) => `
                   <li>
                     <button type="button" class="home-recent-row--cursor" data-workspace-id="${workspace.id}">
                       <span class="home-workspace-name--cursor">${this.escapeHtml(workspace.name)}</span>
                       <span class="home-workspace-path--cursor">${this.escapeHtml(this.shortenPath(workspace.folder_path))}</span>
                     </button>
                   </li>
-                `).join('')}
-              </ul>
-            </section>
-          ` : ''}
+                `
+            )
+            .join('')
+        : '';
+
+    return `
+      <div class="home-screen home-screen--cursor home-screen--split">
+        <div class="home-split">
+          <div class="home-split__left">
+            <header class="home-split__header">
+              <div class="home-logo--cursor home-logo--cursor--split">
+                <span class="logo-icon--cursor">${navBrandImg}</span>
+              </div>
+              <h1 class="home-split__title">Recent projects</h1>
+              <p class="home-split__subtitle">Open a project to continue editing.</p>
+            </header>
+            <div class="home-split__list-wrap">
+              ${
+                allWorkspaces.length > 0
+                  ? `<ul class="home-recent-list--cursor home-recent-list--split" aria-label="Recent projects">${recentItems}</ul>`
+                  : `<div class="home-recent-empty" role="status">No projects yet — start one on the right.</div>`
+              }
+            </div>
+          </div>
+          <div class="home-split__right" aria-hidden="false">
+            <button type="button" id="createWorkspaceBtn" class="home-new-project-btn" title="Create a new project">
+              <span class="home-new-project-btn__circle" aria-hidden="true">
+                <span class="home-new-project-btn__icon">${navIcons.plus}</span>
+              </span>
+              <span class="home-new-project-btn__label">Start new project</span>
+            </button>
+          </div>
         </div>
       </div>
     `;
+  }
+
+  /** Fade out home UI; sets one-shot editor enter animation. No-op if not on home. */
+  private async maybeTransitionHomeExit(): Promise<void> {
+    const home = document.querySelector('.home-screen');
+    if (!home) return;
+    home.classList.add('home-screen--leaving');
+    await new Promise<void>((resolve) => {
+      const done = (): void => resolve();
+      home.addEventListener('transitionend', done, { once: true });
+      window.setTimeout(done, 420);
+    });
+    this.animateWorkspaceEnterNext = true;
   }
 
   private shortenPath(path: string): string {
@@ -1184,47 +1433,62 @@ View:
     `;
   }
 
-  private renderQueuePanel(): string {
-    const collapsed = this.queuePanelCollapsed;
+  private renderQueueListBodyHtml(): string {
     const count = this.queueItems.length;
     const hasItems = count > 0;
-    const isProcessing = hasItems && this.queueItems.some((q) => q.queuePosition === 0);
-    const needsResume = hasItems && !isProcessing;
-    const label = hasItems
-      ? (count === 1 ? '1 item in queue' : `${count} items in queue`)
-      : 'Analysis queue';
-
-    const itemsHtml = this.queueItems.map((q, idx) => {
-      const name = q.assetPath.split(/[/\\]/).pop() ?? q.assetPath;
-      const itemProcessing = q.queuePosition === 0;
-      const status = itemProcessing ? 'Processing' : `Queued #${q.queuePosition}`;
-      const statusClass = itemProcessing
-        ? 'analysis-queue-item--processing'
-        : 'analysis-queue-item--queued';
-      const cancelBtn = itemProcessing
-        ? ''
-        : `<button class="analysis-queue-cancel" data-action="cancel-queue-item" data-queue-index="${idx}" type="button" title="Remove from queue">✕</button>`;
-      return `
+    if (!hasItems) {
+      return '<div class="analysis-queue-empty">No items — click <strong>Analyze</strong> on a video to add</div>';
+    }
+    return this.queueItems
+      .map((q, idx) => {
+        const name = q.assetPath.split(/[/\\]/).pop() ?? q.assetPath;
+        const itemProcessing = q.queuePosition === 0;
+        const status = itemProcessing ? 'Processing' : `Queued #${q.queuePosition}`;
+        const statusClass = itemProcessing
+          ? 'analysis-queue-item--processing'
+          : 'analysis-queue-item--queued';
+        const cancelBtn = itemProcessing
+          ? ''
+          : `<button class="analysis-queue-cancel" data-action="cancel-queue-item" data-queue-index="${idx}" type="button" title="Remove from queue">✕</button>`;
+        return `
         <div class="analysis-queue-item ${statusClass}">
           <span class="analysis-queue-item-name">${this.escapeHtml(name)}</span>
           <span class="analysis-queue-item-status">${status}</span>
           ${cancelBtn}
         </div>
       `;
-    }).join('');
+      })
+      .join('');
+  }
 
+  /** Inner HTML for `.analysis-queue-actions` wrapper, or empty string. */
+  private renderQueueActionsWrapHtml(): string {
+    const count = this.queueItems.length;
+    const hasItems = count > 0;
+    const isProcessing = hasItems && this.queueItems.some((q) => q.queuePosition === 0);
+    const needsResume = hasItems && !isProcessing;
     const resumeBtn = needsResume
       ? `<button class="analysis-queue-resume" data-action="resume-analysis-queue" type="button">Resume analysis</button>`
       : '';
     const clearBtn = hasItems
       ? `<button class="analysis-queue-clear" data-action="clear-queue" type="button" title="Remove all from queue">Clear all</button>`
       : '';
-    const actionsHtml = [resumeBtn, clearBtn].filter(Boolean).join('');
+    const actionsInner = [resumeBtn, clearBtn].filter(Boolean).join('');
+    return actionsInner ? `<div class="analysis-queue-actions">${actionsInner}</div>` : '';
+  }
 
+  /** Inner HTML for `.analysis-queue-anchor` (trigger + popover). Popover stays in the DOM; use `hidden` when collapsed so toggling does not replace the trigger node. */
+  private renderQueuePanelInnerHtml(): string {
+    const collapsed = this.queuePanelCollapsed;
+    const count = this.queueItems.length;
+    const hasItems = count > 0;
+    const isProcessing = hasItems && this.queueItems.some((q) => q.queuePosition === 0);
+    const label = hasItems
+      ? (count === 1 ? '1 item in queue' : `${count} items in queue`)
+      : 'Analysis queue';
     const popoverOpen = !collapsed;
 
     return `
-      <div class="analysis-queue-anchor">
         <button
           type="button"
           class="analysis-queue-trigger"
@@ -1239,23 +1503,148 @@ View:
           ${hasItems ? `<span class="analysis-queue-trigger-badge">${count}</span>` : ''}
           <span class="analysis-queue-trigger-chevron" aria-hidden="true">${popoverOpen ? '▴' : '▾'}</span>
         </button>
-        ${popoverOpen ? `
         <div
           id="analysis-queue-popover"
           class="analysis-queue-popover"
           role="dialog"
           aria-label="Analysis queue"
+          ${collapsed ? 'hidden' : ''}
         >
           <div class="analysis-queue-popover-body">
             <div class="analysis-queue-list">
-              ${hasItems ? itemsHtml : '<div class="analysis-queue-empty">No items — click <strong>Analyze</strong> on a video to add</div>'}
+              ${this.renderQueueListBodyHtml()}
             </div>
-            ${actionsHtml ? `<div class="analysis-queue-actions">${actionsHtml}</div>` : ''}
+            ${this.renderQueueActionsWrapHtml()}
           </div>
         </div>
-        ` : ''}
+    `;
+  }
+
+  private renderQueuePanel(): string {
+    return `
+      <div class="analysis-queue-anchor">
+        ${this.renderQueuePanelInnerHtml()}
       </div>
     `;
+  }
+
+  /** Toggle popover visibility without replacing the trigger (avoids nav thrash). */
+  private applyQueuePanelOpenState(anchor: Element): void {
+    const popover = anchor.querySelector('#analysis-queue-popover');
+    const trigger = anchor.querySelector('.analysis-queue-trigger');
+    const chevron = anchor.querySelector('.analysis-queue-trigger-chevron');
+    const collapsed = this.queuePanelCollapsed;
+    if (popover) {
+      if (collapsed) popover.setAttribute('hidden', '');
+      else popover.removeAttribute('hidden');
+    }
+    if (trigger) {
+      trigger.setAttribute('aria-expanded', String(!collapsed));
+      if (collapsed) trigger.removeAttribute('aria-controls');
+      else trigger.setAttribute('aria-controls', 'analysis-queue-popover');
+    }
+    if (chevron) chevron.textContent = collapsed ? '▾' : '▴';
+  }
+
+  private patchQueueTriggerChrome(anchor: Element): void {
+    const trigger = anchor.querySelector('.analysis-queue-trigger');
+    if (!trigger) return;
+    const count = this.queueItems.length;
+    const hasItems = count > 0;
+    const isProcessing = hasItems && this.queueItems.some((q) => q.queuePosition === 0);
+    const label = hasItems
+      ? (count === 1 ? '1 item in queue' : `${count} items in queue`)
+      : 'Analysis queue';
+    const collapsed = this.queuePanelCollapsed;
+    const popoverOpen = !collapsed;
+    trigger.setAttribute('title', hasItems ? label : 'Video analysis queue — click to view progress');
+    trigger.setAttribute('aria-expanded', String(popoverOpen));
+    if (popoverOpen) trigger.setAttribute('aria-controls', 'analysis-queue-popover');
+    else trigger.removeAttribute('aria-controls');
+    trigger.innerHTML = `
+          <span class="analysis-queue-trigger-label">Queue</span>
+          ${isProcessing ? '<span class="analysis-queue-trigger-pulse" aria-hidden="true"></span>' : ''}
+          ${hasItems ? `<span class="analysis-queue-trigger-badge">${count}</span>` : ''}
+          <span class="analysis-queue-trigger-chevron" aria-hidden="true">${popoverOpen ? '▴' : '▾'}</span>
+        `;
+  }
+
+  /** Updates queue list, actions, trigger chrome, and popover visibility from `queuePanelCollapsed` / `queueItems`. */
+  private patchQueuePanelContents(anchor: Element): void {
+    if (!this.currentWorkspace) return;
+    const popover = anchor.querySelector('#analysis-queue-popover');
+    if (popover) {
+      if (this.queuePanelCollapsed) popover.setAttribute('hidden', '');
+      else popover.removeAttribute('hidden');
+    }
+    const list = anchor.querySelector('.analysis-queue-list');
+    if (list) list.innerHTML = this.renderQueueListBodyHtml();
+    const body = anchor.querySelector('.analysis-queue-popover-body');
+    const existingActions = anchor.querySelector('.analysis-queue-actions');
+    const actionsWrap = this.renderQueueActionsWrapHtml();
+    if (actionsWrap) {
+      if (existingActions) existingActions.outerHTML = actionsWrap;
+      else if (body) body.insertAdjacentHTML('beforeend', actionsWrap);
+    } else if (existingActions) {
+      existingActions.remove();
+    }
+    this.patchQueueTriggerChrome(anchor);
+  }
+
+  /** Sync queue nav from state without rebuilding `#app` (avoids remounting the editor and asset grid). */
+  private syncQueuePanelDom(): void {
+    if (!this.currentWorkspace) return;
+    const anchor = document.querySelector('.analysis-queue-anchor');
+    if (!anchor) return;
+    if (!anchor.querySelector('#analysis-queue-popover')) {
+      anchor.innerHTML = this.renderQueuePanelInnerHtml();
+      this.applyQueuePanelOpenState(anchor);
+      return;
+    }
+    this.patchQueuePanelContents(anchor);
+  }
+
+  /** Updates Analyze / index badges for one grid row when understanding state changes without a full `render()`. */
+  private updateMediaItemUnderstandingUi(assetPath: string): void {
+    const file = this.mediaFiles.find((f) => f.path === assetPath);
+    if (!file || !window.electronAPI.isVideo(this.fileBasename(file))) return;
+
+    const row = Array.from(document.querySelectorAll('.media-item')).find(
+      (el) => el.getAttribute('data-path') === assetPath
+    );
+    if (!row) return;
+
+    const status = this.understandingStatuses[file.path];
+    const isProcessing = status?.processingStatus === 'processing';
+    const isQueued = status?.processingStatus === 'queued' || file.path in this.queuePositions;
+    const hasUnderstanding = status?.hasUnderstanding ?? false;
+    const btnDisabled = isProcessing || isQueued;
+    const btnLabel = isProcessing ? 'Analyzing...' : isQueued ? 'Queued' : hasUnderstanding ? 'Re-analyze' : 'Analyze';
+
+    const overlay = row.querySelector('.analyze-overlay') as HTMLElement | null;
+    if (overlay) {
+      const safePath = this.escapeHtml(file.path);
+      const safeTitle = this.escapeHtml(btnLabel);
+      overlay.innerHTML = `<button class="analyze-btn ${isProcessing ? 'analyzing' : ''} ${isQueued ? 'queued' : ''}" data-action="analyze" data-path="${safePath}" title="${safeTitle}" ${btnDisabled ? 'disabled' : ''}>
+              ${isProcessing ? '⟳' : isQueued ? '···' : '🔍'} ${btnLabel}
+            </button>`;
+    }
+
+    if (file.processingStatus) {
+      const meta = row.querySelector('.media-meta');
+      const label = this.indexStatusLabel(file);
+      let badge = row.querySelector('.media-index-badge');
+      if (meta) {
+        if (badge) badge.textContent = label;
+        else {
+          badge = document.createElement('span');
+          badge.className = 'media-index-badge';
+          badge.setAttribute('title', 'Library index');
+          badge.textContent = label;
+          meta.appendChild(badge);
+        }
+      }
+    }
   }
 
   private escapeHtml(text: string): string {
@@ -1423,13 +1812,14 @@ View:
   }
 
   private attachEventListeners() {
+    document.removeEventListener('click', this.handleGlobalDocumentClick, true);
+    document.removeEventListener('pointerdown', this.handleQueuePointerDownCapture, true);
+    document.removeEventListener('keydown', this.handleGlobalEscapeKey);
+    document.querySelector('.analysis-queue-anchor')?.removeEventListener('click', this.handleQueueAnchorClick);
+
     // Home screen event listeners
     if (!this.currentWorkspace) {
-      const openFolder = () => this.handleSelectFolder();
-
-      document.getElementById('openWorkspaceBtn')?.addEventListener('click', openFolder);
       document.getElementById('createWorkspaceBtn')?.addEventListener('click', () => this.showNewProjectModal());
-      document.getElementById('importFolderBtn')?.addEventListener('click', openFolder);
 
       document.getElementById('homeSettingsLink')?.addEventListener('click', (e) => {
         e.preventDefault();
@@ -1448,31 +1838,6 @@ View:
 
       return; // Don't attach other listeners when showing home screen
     }
-
-    // Tab navigation
-    document.querySelectorAll('.tab-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const tab = btn.getAttribute('data-tab');
-        if (tab === 'assets' || tab === 'editor') {
-          if (tab === 'assets' && this.activeTab === 'editor') {
-            this.unmountVideoEditor();
-          }
-          this.activeTab = tab;
-          if (tab === 'assets') {
-            await this.refreshQueueStatus();
-          }
-          if (tab === 'editor') {
-            await this.refreshEditorAssetTags();
-          }
-          this.render();
-          this.attachEventListeners();
-          if (tab === 'assets') this.setupVideoThumbnails();
-          if (tab === 'editor') {
-            this.mountVideoEditor();
-          }
-        }
-      });
-    });
 
     // Home button
     const homeBtn = document.getElementById('homeBtn');
@@ -1494,13 +1859,6 @@ View:
       if (this.currentWorkspace) {
         this.showWorkspaceContextDialog();
       }
-    });
-
-    document.getElementById('addAssetsToolbarBtn')?.addEventListener('click', () => {
-      void this.handleAddAssets();
-    });
-    document.getElementById('indexProjectToolbarBtn')?.addEventListener('click', () => {
-      void this.handleIndexProject();
     });
 
     // Select folder button (for adding assets to current workspace)
@@ -1549,9 +1907,6 @@ View:
                       newSearchBar.setSelectionRange(cursorPos, cursorPos);
                     }
                   });
-                }
-                if (this.activeTab === 'assets') {
-                  this.setupVideoThumbnails();
                 }
               } else {
                 this.debouncedRender();
@@ -1603,7 +1958,6 @@ View:
         this.currentPage--;
         this.render();
         this.attachEventListeners();
-        this.setupVideoThumbnails();
         // Scroll to top of grid
         const mediaGrid = document.getElementById('mediaGrid');
         if (mediaGrid) {
@@ -1620,7 +1974,6 @@ View:
         this.currentPage++;
         this.render();
         this.attachEventListeners();
-        this.setupVideoThumbnails();
         // Scroll to top of grid
         const mediaGrid = document.getElementById('mediaGrid');
         if (mediaGrid) {
@@ -1649,63 +2002,9 @@ View:
       });
     });
 
-    // Queue panel: cancel and resume (direct delegation so clicks are reliably handled)
     const queuePanel = document.querySelector('.analysis-queue-anchor');
     if (queuePanel) {
-      queuePanel.addEventListener('click', (e) => {
-        const cancelBtn = (e.target as HTMLElement).closest('[data-action="cancel-queue-item"]');
-        if (cancelBtn) {
-          e.preventDefault();
-          e.stopPropagation();
-          const idxStr = cancelBtn.getAttribute('data-queue-index');
-          const idx = idxStr != null ? parseInt(idxStr, 10) : -1;
-          const assetPath = idx >= 0 && idx < this.queueItems.length ? this.queueItems[idx].assetPath : null;
-          if (assetPath && window.electronAPI.videoUnderstanding?.removeFromQueue) {
-            window.electronAPI.videoUnderstanding.removeFromQueue(assetPath).then((removed) => {
-              if (removed) {
-                delete this.queuePositions[assetPath];
-                this.showNotification('Removed from queue');
-                this.refreshQueueStatus().then(() => {
-                  this.render();
-                  this.attachEventListeners();
-                  this.setupVideoThumbnails();
-                });
-              }
-            });
-          }
-          return;
-        }
-        const resumeBtn = (e.target as HTMLElement).closest('[data-action="resume-analysis-queue"]');
-        if (resumeBtn) {
-          e.preventDefault();
-          e.stopPropagation();
-          window.electronAPI.videoUnderstanding?.resumeAnalysisQueue?.();
-          this.showNotification('Resuming analysis…');
-          this.refreshQueueStatus().then(() => {
-            this.render();
-            this.attachEventListeners();
-            this.setupVideoThumbnails();
-          });
-          return;
-        }
-        const clearBtn = (e.target as HTMLElement).closest('[data-action="clear-queue"]');
-        if (clearBtn) {
-          e.preventDefault();
-          e.stopPropagation();
-          window.electronAPI.videoUnderstanding?.clearQueue?.().then((removed) => {
-            if (removed > 0) {
-              this.queuePositions = {};
-              this.showNotification(`Removed ${removed} item${removed === 1 ? '' : 's'} from queue`);
-              this.refreshQueueStatus().then(() => {
-                this.render();
-                this.attachEventListeners();
-                this.setupVideoThumbnails();
-              });
-            }
-          });
-          return;
-        }
-      });
+      queuePanel.addEventListener('click', this.handleQueueAnchorClick);
     }
 
     const assetDetailModalEl = document.getElementById('assetDetailModal');
@@ -1734,171 +2033,8 @@ View:
       });
     });
 
-    // Media item clicks
-    document.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('.expand-timeline-btn')) return;
-
-      const queueToggle = (e.target as HTMLElement).closest('[data-action="toggle-queue-panel"]');
-      if (queueToggle) {
-        e.preventDefault();
-        e.stopPropagation();
-        this.queuePanelCollapsed = !this.queuePanelCollapsed;
-        this.render();
-        this.attachEventListeners();
-        if (this.activeTab === 'assets') this.setupVideoThumbnails();
-        return;
-      }
-
-      const inQueueAnchor = (e.target as HTMLElement).closest('.analysis-queue-anchor');
-      if (!inQueueAnchor && !this.queuePanelCollapsed) {
-        this.queuePanelCollapsed = true;
-        this.render();
-        this.attachEventListeners();
-        if (this.activeTab === 'assets') this.setupVideoThumbnails();
-        return;
-      }
-
-      const assetDetailSeekBtn = (e.target as HTMLElement).closest('[data-action="asset-detail-seek"]');
-      if (assetDetailSeekBtn) {
-        e.preventDefault();
-        e.stopPropagation();
-        const seekTo = parseFloat(assetDetailSeekBtn.getAttribute('data-seek') ?? '0');
-        this.assetDetailTab = 'original';
-        this.syncAssetDetailTabUi();
-        this.seekAssetDetailVideo(seekTo);
-        return;
-      }
-
-      const assetDetailDeleteSeg = (e.target as HTMLElement).closest('[data-action="asset-detail-delete-segment"]');
-      if (assetDetailDeleteSeg) {
-        e.preventDefault();
-        e.stopPropagation();
-        const path = assetDetailDeleteSeg.getAttribute('data-path');
-        const segIdxStr = assetDetailDeleteSeg.getAttribute('data-segment-index');
-        const api = window.electronAPI.videoUnderstanding?.deleteSegment;
-        if (!path || !api) return;
-        const segIdx = segIdxStr != null ? parseInt(segIdxStr, 10) : NaN;
-        if (!Number.isFinite(segIdx) || segIdx < 0) return;
-        if (
-          !confirm(
-            'Remove this analysed segment from the library? Descriptions, tags in search, and transcript lines for this time range will be removed.'
-          )
-        ) {
-          return;
-        }
-        void api(path, segIdx).then((res) => {
-          if (res.ok) {
-            this.showNotification('Segment removed');
-            void window.electronAPI.getUnderstandingStatuses?.([path]).then((st) => {
-              if (st && path in st) {
-                this.understandingStatuses[path] = st[path];
-              }
-            });
-            this.hydrateAssetDetailModal();
-            this.render();
-            this.attachEventListeners();
-            if (this.activeTab === 'assets') this.setupVideoThumbnails();
-          } else {
-            const errMsg = 'error' in res ? res.error : 'Could not delete segment';
-            this.showNotification(errMsg);
-          }
-        });
-        return;
-      }
-
-      const genTranscriptBtn = (e.target as HTMLElement).closest('[data-action="generate-transcript"]');
-      if (genTranscriptBtn && genTranscriptBtn instanceof HTMLButtonElement) {
-        e.preventDefault();
-        e.stopPropagation();
-        void this.handleGenerateTranscript(genTranscriptBtn);
-        return;
-      }
-
-      // Handle action buttons (Analyze, Preview) first — before media-item so Analyze works
-      const actionBtn = (e.target as HTMLElement).closest('.table-action-btn, .analyze-btn');
-      if (actionBtn) {
-        e.stopPropagation();
-        const action = actionBtn.getAttribute('data-action');
-        const filePath = actionBtn.getAttribute('data-path');
-        if (filePath) {
-          const file = this.mediaFiles.find((f) => f.path === filePath);
-          if (file && action === 'preview') {
-            this.openAssetMetadata(file);
-          }
-          if (file && action === 'analyze' && window.electronAPI.videoUnderstanding) {
-            window.electronAPI.videoUnderstanding.enqueue(filePath, {
-              workspaceFolder: this.currentFolder,
-              workspaceId: this.currentWorkspace?.id,
-            });
-            this.understandingStatuses[filePath] = { hasUnderstanding: false, segmentCount: 0, processingStatus: 'processing' };
-            this.showNotification(`"${file.name}" added to analysis queue`);
-            this.refreshQueueStatus().then(() => {
-              this.render();
-              this.attachEventListeners();
-              this.setupVideoThumbnails();
-            });
-            this.render();
-            this.attachEventListeners();
-            this.setupVideoThumbnails();
-          }
-        }
-        return;
-      }
-
-      const seekSegmentBtn = (e.target as HTMLElement).closest('[data-action="seek-segment"]');
-      if (seekSegmentBtn) {
-        e.preventDefault();
-        e.stopPropagation();
-        const filePath = seekSegmentBtn.getAttribute('data-path');
-        const frameTime = parseFloat(seekSegmentBtn.getAttribute('data-frame-time') ?? '0');
-        if (filePath) {
-          const file = this.resolveMediaFileForSearchPath(filePath);
-          if (file) {
-            this.selectedSegmentMatchKey = this.segmentMatchSelectionKey(filePath, frameTime);
-            this.openAssetMetadata(file, frameTime);
-            document
-              .querySelectorAll('.segment-match-list-item.segment-match-list-item--selected')
-              .forEach((el) => el.classList.remove('segment-match-list-item--selected'));
-            seekSegmentBtn.classList.add('segment-match-list-item--selected');
-          } else {
-            this.showNotification(
-              'Could not open that clip — the file path does not match the current folder. Reselect the workspace or refresh.'
-            );
-          }
-        }
-        return;
-      }
-
-      const previewSegmentBtn = (e.target as HTMLElement).closest('[data-action="preview-segment"]');
-      if (previewSegmentBtn) {
-        e.preventDefault();
-        e.stopPropagation();
-        const filePath = previewSegmentBtn.getAttribute('data-path');
-        const seekTo = parseFloat(previewSegmentBtn.getAttribute('data-seek') ?? '0');
-        if (filePath) {
-          const file = this.resolveMediaFileForSearchPath(filePath);
-          if (file) {
-            this.openAssetMetadata(file, seekTo);
-          } else {
-            this.showNotification(
-              'Could not open that clip — the file path does not match the current folder.'
-            );
-          }
-        }
-        return;
-      }
-
-      const mediaItem = (e.target as HTMLElement).closest('.media-item');
-      if (mediaItem) {
-        const filePath = mediaItem.getAttribute('data-path');
-        if (filePath) {
-          const file = this.mediaFiles.find((f) => f.path === filePath);
-          if (file) {
-            this.openAssetMetadata(file);
-          }
-        }
-      }
-    });
+    document.addEventListener('click', this.handleGlobalDocumentClick, true);
+    document.addEventListener('pointerdown', this.handleQueuePointerDownCapture, true);
 
     // Close modal
     const modal = document.getElementById('previewModal');
@@ -1922,32 +2058,20 @@ View:
       }
     });
     
-    // Close modal on Escape key
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      if (!this.queuePanelCollapsed) {
-        this.queuePanelCollapsed = true;
-        this.render();
-        this.attachEventListeners();
-        if (this.activeTab === 'assets') this.setupVideoThumbnails();
-        return;
-      }
-      if (this.featuredFile) {
-        this.closeAssetDetailModal();
-        return;
-      }
-      if (modal?.classList.contains('active')) {
-        closeModal();
-      }
-    };
-    document.addEventListener('keydown', handleEscape);
+    document.addEventListener('keydown', this.handleGlobalEscapeKey);
 
     if (this.featuredFile) {
       this.hydrateAssetDetailModal();
     }
 
-    // Setup video thumbnails after render
-    setTimeout(() => this.setupVideoThumbnails(), 100);
+    if (this.currentWorkspace) {
+      this.mountVideoEditor();
+    }
+    setTimeout(() => {
+      if (document.getElementById('mediaGrid')) {
+        this.setupVideoThumbnails();
+      }
+    }, 100);
   }
 
   private openAssetMetadata(file: MediaFile, seekToSeconds?: number) {
@@ -1970,7 +2094,6 @@ View:
     this.assetDetailTab = 'original';
     this.render();
     this.attachEventListeners();
-    if (this.activeTab === 'assets') this.setupVideoThumbnails();
   }
 
   private syncAssetDetailTabUi() {
@@ -2365,10 +2488,6 @@ View:
             }, 0);
           }
         }
-        
-        if (this.activeTab === 'assets') {
-          this.setupVideoThumbnails();
-        }
       });
     }, 100); // Increased debounce for render
   }
@@ -2467,15 +2586,14 @@ View:
     try {
       this.currentFolder = workspace.folder_path;
       this.currentWorkspace = workspace;
-      this.activeTab = 'assets'; // Default to assets tab
       this.featuredFile = null;
       this.featuredSeekToSeconds = null;
       this.assetDetailTab = 'original';
-      
+
       await this.loadMediaFiles(workspace.folder_path);
+      await this.maybeTransitionHomeExit();
       this.render();
       this.attachEventListeners();
-      this.setupVideoThumbnails();
     } catch (error) {
       console.error('Error opening workspace:', error);
       alert('Failed to open workspace. Please try again.');
@@ -2491,16 +2609,15 @@ View:
         
         this.currentFolder = folderPath;
         this.currentWorkspace = workspace;
-        this.activeTab = 'assets'; // Default to assets tab
         this.featuredFile = null;
         this.featuredSeekToSeconds = null;
         this.assetDetailTab = 'original';
         
         await this.loadMediaFiles(folderPath);
         await this.loadWorkspaces(); // Refresh workspace list
+        await this.maybeTransitionHomeExit();
         this.render();
         this.attachEventListeners();
-        this.setupVideoThumbnails();
       }
     } catch (error) {
       console.error('Error selecting folder:', error);
@@ -2597,63 +2714,25 @@ View:
     return st?.hasUnderstanding ? 'Indexed' : '—';
   }
 
-  private async handleAddAssets() {
-    if (!this.currentWorkspace || !this.currentFolder) return;
-    const paths = await window.electronAPI.workspace.pickMediaFiles();
-    if (!paths?.length) return;
-    const res = await window.electronAPI.project?.addAssets(
-      this.currentWorkspace.id,
-      this.currentFolder,
-      paths
-    );
-    if (!res?.success) {
-      this.showNotification(res?.error ?? 'Could not add assets');
-      return;
-    }
-    if (res.errors?.length) {
-      console.warn('[SAM] addAssets warnings:', res.errors);
-    }
-    await this.loadMediaFiles(this.currentFolder);
-    this.render();
-    this.attachEventListeners();
-    this.setupVideoThumbnails();
-    this.showNotification(`Added ${res.imported.length} asset(s)`);
-  }
-
-  private async handleIndexProject() {
-    if (!this.currentWorkspace || !this.currentFolder) return;
-    const res = await window.electronAPI.project?.indexAll(this.currentWorkspace.id, this.currentFolder);
-    if (!res?.success) {
-      this.showNotification(res?.error ?? 'Index failed');
-      return;
-    }
-    this.showNotification(
-      res.enqueued === 0 ? 'Nothing to index (all assets already processed or queued)' : `Queued ${res.enqueued} item(s) for indexing`
-    );
-    await this.refreshQueueStatus();
-    this.render();
-    this.attachEventListeners();
-  }
-
   private showNewProjectModal() {
     const modal = document.createElement('div');
-    modal.className = 'preferences-modal active';
+    modal.className = 'preferences-modal preferences-modal--new-project active';
     modal.innerHTML = `
-      <div class="preferences-content" style="max-width: 480px;">
-        <div class="preferences-header">
-          <h2>New project</h2>
-          <button class="preferences-close" type="button">&times;</button>
+      <div class="preferences-content preferences-content--new-project">
+        <div class="preferences-header preferences-header--new-project">
+          <h2 id="new-project-title">New project</h2>
+          <button class="preferences-close preferences-close--new-project" type="button" aria-label="Close">&times;</button>
         </div>
-        <div class="preferences-body">
-          <label class="preference-item" for="newProjectName">
-            <strong>Project name</strong>
-            <input id="newProjectName" class="preference-input" type="text" placeholder="My video project" />
+        <div class="preferences-body preferences-body--new-project">
+          <label class="preference-item preference-item--new-project" for="newProjectName">
+            <span class="new-project-label">Name</span>
+            <input id="newProjectName" class="preference-input preference-input--new-project" type="text" placeholder="My video project" autocomplete="off" />
           </label>
-          <p class="preference-description" style="margin-top: 8px;">Creates a new folder and empty project. You&apos;ll pick where to save it next.</p>
+          <p class="preference-description new-project-hint">Creates a folder in Documents using this name (invalid characters become dashes).</p>
         </div>
-        <div class="preferences-footer">
-          <button class="btn btn-secondary preferences-cancel" type="button">Cancel</button>
-          <button class="btn btn-primary preferences-save" type="button">Create</button>
+        <div class="preferences-footer preferences-footer--new-project">
+          <button class="new-project-btn new-project-btn--ghost preferences-cancel" type="button">Cancel</button>
+          <button class="new-project-btn new-project-btn--primary preferences-save" type="button">Create</button>
         </div>
       </div>
     `;
@@ -2683,16 +2762,15 @@ View:
         close();
         this.currentFolder = res.folderPath;
         this.currentWorkspace = res.workspace;
-        this.activeTab = 'assets';
         this.featuredFile = null;
         this.featuredSeekToSeconds = null;
         this.assetDetailTab = 'original';
         await this.loadWorkspaces();
         await this.loadMediaFiles(res.folderPath);
+        await this.maybeTransitionHomeExit();
         this.render();
         this.attachEventListeners();
-        this.setupVideoThumbnails();
-        this.showNotification('Project created — add assets, then index the project.');
+        this.showNotification('Project created — use the library in the editor to add files and index.');
       } catch (e) {
         this.showNotification(String(e));
       }

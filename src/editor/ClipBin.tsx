@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { IconSearch, IconCheck, IconPlay } from './EditorIcons';
+import { IconSearch, IconCheck, IconPlay, IconTrash } from './EditorIcons';
 import { isImageMediaPath, isAudioMediaPath, isVideoMediaPath } from './media-utils';
 
 export interface VideoAsset {
@@ -27,6 +27,14 @@ interface ClipBinProps {
   workspaceFolder?: string | null;
   onLoadFromWorkspace?: () => Promise<void>;
   isLoadingAssets?: boolean;
+  /** Register files into the project DB and refresh the list (when `project` IPC is available). */
+  onAddProjectAssets?: () => Promise<void>;
+  onIndexProject?: () => Promise<void>;
+  projectLibraryActions?: boolean;
+  /** Remove a file from the DB-backed project library (main process deletes file + row). */
+  onRemoveProjectAsset?: (path: string) => void | Promise<void>;
+  /** Paths registered in the project library (not timeline-only extras). */
+  projectLibraryAssetPaths?: Set<string>;
 }
 
 type ClipBinTab = 'assets' | 'text' | 'transitions';
@@ -160,6 +168,11 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
   workspaceFolder = null,
   onLoadFromWorkspace,
   isLoadingAssets = false,
+  onAddProjectAssets,
+  onIndexProject,
+  projectLibraryActions = false,
+  onRemoveProjectAsset,
+  projectLibraryAssetPaths,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -216,7 +229,7 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
     <div className="editor-asset-panel">
       <div className="editor-asset-panel-header">
         <div className="editor-asset-panel-header-main">
-          <h3 className="editor-asset-panel-title">Library</h3>
+          <h3 className="editor-asset-panel-title">Project</h3>
           <span className="editor-asset-panel-count" aria-live="polite">
             {activeTab === 'assets' ? `${currentAssetCount} files` : activeTab === 'text' ? 'Text tools' : 'Transition presets'}
           </span>
@@ -271,13 +284,43 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
           </div>
 
           <div className="editor-asset-quick-actions">
+            {projectLibraryActions && onAddProjectAssets && onIndexProject && (
+              <>
+                <button
+                  type="button"
+                  className="editor-project-lib-btn"
+                  onClick={() => void onAddProjectAssets()}
+                  title="Add files to the project library"
+                >
+                  Add files
+                </button>
+                <button
+                  type="button"
+                  className="editor-project-lib-btn editor-project-lib-btn--secondary"
+                  onClick={() => void onIndexProject()}
+                  title="Queue analysis for videos not yet indexed"
+                >
+                  Index
+                </button>
+              </>
+            )}
             {onAddImage && (
-              <button type="button" className="editor-add-image-btn" onClick={onAddImage} title="Add image at playhead">
+              <button
+                type="button"
+                className="editor-add-image-btn"
+                onClick={() => void onAddImage()}
+                title="Add image at playhead"
+              >
                 + Image
               </button>
             )}
             {onAddAudio && (
-              <button type="button" className="editor-add-audio-btn" onClick={onAddAudio} title="Add audio file at playhead">
+              <button
+                type="button"
+                className="editor-add-audio-btn"
+                onClick={() => void onAddAudio()}
+                title="Add audio file at playhead"
+              >
                 + Audio
               </button>
             )}
@@ -317,6 +360,9 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
               filteredVideos.map((v) => {
                 const inTimeline = clipsInTimelineSet.has(v.path);
                 const tags = assetTags[v.path]?.tags ?? [];
+                const canRemoveFromLibrary =
+                  Boolean(onRemoveProjectAsset) &&
+                  (projectLibraryAssetPaths?.has(v.path) ?? false);
                 return (
                   <div
                     key={v.path}
@@ -329,8 +375,24 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
                     }}
                     title="Drag to timeline to add clip"
                   >
-                    <div className="editor-asset-thumb">
+                    <div className="editor-asset-thumb editor-asset-thumb-wrap">
                       <AssetThumb path={v.path} />
+                      {canRemoveFromLibrary && (
+                        <button
+                          type="button"
+                          className="editor-asset-remove-btn"
+                          title="Remove from project library"
+                          aria-label={`Remove ${v.name} from project library`}
+                          onPointerDown={(e) => e.stopPropagation()}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            e.preventDefault();
+                            void onRemoveProjectAsset?.(v.path);
+                          }}
+                        >
+                          <IconTrash />
+                        </button>
+                      )}
                     </div>
                     <div className="media-info editor-asset-info">
                       <div className="media-name editor-asset-name" title={v.name}>
@@ -371,13 +433,13 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
           <div className="editor-asset-pane-note">Add text elements directly at the playhead.</div>
           <div className="editor-text-tool-grid">
             {onAddCaption && (
-              <button type="button" className="editor-text-tool-card" onClick={onAddCaption}>
+              <button type="button" className="editor-text-tool-card" onClick={() => void onAddCaption()}>
                 <span className="editor-text-tool-card-title">Caption</span>
                 <span className="editor-text-tool-card-desc">Timed subtitle-style caption block.</span>
               </button>
             )}
             {onAddTextClip && (
-              <button type="button" className="editor-text-tool-card" onClick={onAddTextClip}>
+              <button type="button" className="editor-text-tool-card" onClick={() => void onAddTextClip()}>
                 <span className="editor-text-tool-card-title">Text</span>
                 <span className="editor-text-tool-card-desc">Free-positioned text layer for titles or callouts.</span>
               </button>

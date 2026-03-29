@@ -68,4 +68,24 @@ describe('new audio / track edit bodies', () => {
     );
     expect(v.ok).toBe(true);
   });
+
+  it('validates update_clip', () => {
+    const v = validateBridgeEditBody(
+      '/api/update-clip',
+      JSON.stringify({ clipId: 'c1', updates: { previewX: 40 } })
+    );
+    expect(v.ok).toBe(true);
+    if (v.ok) expect(v.type).toBe('update_clip');
+  });
+
+  it('validates add_track', () => {
+    const v = validateBridgeEditBody('/api/add-track', JSON.stringify({ type: 'text' }));
+    expect(v.ok).toBe(true);
+    if (v.ok) expect(v.type).toBe('add_track');
+  });
+
+  it('rejects add_track with bad type', () => {
+    const v = validateBridgeEditBody('/api/add-track', JSON.stringify({ type: 'midi' }));
+    expect(v.ok).toBe(false);
+  });
 });

@@ -505,7 +505,7 @@ export async function transcribeAudioFileWithGemini(audioFilePath: string): Prom
   }
 }
 
-// --- On-demand asset analysis (OpenCode analyse_asset tool) ---
+// --- On-demand asset analysis (indexing / asset-indexing-service) ---
 
 const IMAGE_MIME_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',
@@ -651,7 +651,7 @@ async function generateAssetAnalysisFromParts(
 }
 
 /**
- * One-shot Gemini analysis for a file on disk (no DB writes). Used by OpenCode analyse_asset.
+ * One-shot Gemini analysis for a file on disk (no DB writes). Used by asset indexing flows.
  */
 export async function analyseAssetDirect(
   filePath: string,

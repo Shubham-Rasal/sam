@@ -755,6 +755,43 @@ export function addAssetToProject(
 }
 
 /**
+ * Look up a project asset by workspace and path (tries resolved path if no exact match).
+ */
+export function getProjectAssetByWorkspaceAndPath(workspaceId: number, assetPath: string): Asset | undefined {
+  const database = getDatabase();
+  const direct = database
+    .prepare('SELECT * FROM assets WHERE workspace_id = ? AND path = ?')
+    .get(workspaceId, assetPath) as Asset | undefined;
+  if (direct) return direct;
+  const resolved = path.resolve(assetPath);
+  if (resolved !== assetPath) {
+    return database
+      .prepare('SELECT * FROM assets WHERE workspace_id = ? AND path = ?')
+      .get(workspaceId, resolved) as Asset | undefined;
+  }
+  return undefined;
+}
+
+/**
+ * Remove asset row, FTS row, and refresh workspace asset count. Does not delete the file on disk.
+ */
+export function deleteProjectAssetById(assetId: number, workspaceId: number): boolean {
+  const database = getDatabase();
+  const row = database
+    .prepare('SELECT id FROM assets WHERE id = ? AND workspace_id = ?')
+    .get(assetId, workspaceId) as { id: number } | undefined;
+  if (!row) return false;
+  try {
+    database.prepare('DELETE FROM assets_fts WHERE rowid = ?').run(assetId);
+  } catch (e) {
+    console.error('[Database] FTS delete failed', assetId, e);
+  }
+  database.prepare('DELETE FROM assets WHERE id = ?').run(assetId);
+  updateWorkspaceAssetCount(workspaceId);
+  return true;
+}
+
+/**
  * Pending indexing for a specific project.
  */
 export function getPendingAssetsForWorkspace(workspaceId: number): Asset[] {
