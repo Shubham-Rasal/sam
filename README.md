@@ -204,6 +204,109 @@ Renderer receives IPC update, UI refreshes
 
 ---
 
+## Using SAM as an MCP Server
+
+SAM exposes its video editor capabilities as an **MCP (Model Context Protocol) server**, letting you control the editor directly from Claude Code, Cursor, VS Code, or any MCP-compatible AI client — without using the built-in chat sidebar.
+
+### Prerequisites
+
+1. Start SAM (`pnpm start`) — the bridge server must be running on `http://127.0.0.1:7824`
+2. Build the MCP server bundle if it doesn't exist yet:
+   ```bash
+   pnpm build
+   ```
+   This produces `packages/mcp-server/dist/mcp-server.cjs`.
+
+### Claude Code
+
+Add to your project's `.mcp.json` (or `~/.claude/mcp.json` for global use):
+
+```json
+{
+  "mcpServers": {
+    "sam-editor": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["./packages/mcp-server/dist/mcp-server.cjs"],
+      "env": {
+        "SAM_BRIDGE_URL": "http://127.0.0.1:7824"
+      }
+    }
+  }
+}
+```
+
+Then in Claude Code, the `sam-editor` MCP tools are available in your conversation. Example prompts:
+
+```
+Add the clip at /path/to/video.mp4 to track 1 at the 5-second mark.
+Transcribe the clip with id abc123.
+Search my local assets for "sunset beach".
+Apply a color grade to clip xyz: brightness +0.1, saturation 1.2.
+```
+
+### Cursor
+
+Add to `.cursor/mcp.json` in your project root:
+
+```json
+{
+  "mcpServers": {
+    "sam-editor": {
+      "command": "node",
+      "args": ["./packages/mcp-server/dist/mcp-server.cjs"],
+      "env": {
+        "SAM_BRIDGE_URL": "http://127.0.0.1:7824"
+      }
+    }
+  }
+}
+```
+
+Restart Cursor, then open Cursor Chat (Agent mode). The `sam-editor` tools will appear in the tool picker.
+
+### VS Code (GitHub Copilot / Continue)
+
+Add to `.vscode/mcp.json`:
+
+```json
+{
+  "servers": {
+    "sam-editor": {
+      "type": "stdio",
+      "command": "node",
+      "args": ["${workspaceFolder}/packages/mcp-server/dist/mcp-server.cjs"],
+      "env": {
+        "SAM_BRIDGE_URL": "http://127.0.0.1:7824"
+      }
+    }
+  }
+}
+```
+
+### Available MCP Tools
+
+| Category | Tools |
+|----------|-------|
+| **Read** | `get_timeline`, `get_editor_context`, `get_clip_details`, `get_clips_in_range`, `get_audio_clips` |
+| **Search** | `search_local_assets`, `search_transcript`, `search_web`, `fetch_url` |
+| **Transcript** | `get_transcript`, `get_clip_transcript`, `transcribe_clip` |
+| **Media info** | `get_media_info`, `find_silent_sections` |
+| **Clips** | `add_clip`, `add_audio_clip`, `delete_clip`, `trim_clip`, `move_clip`, `split_at_time`, `replace_clip`, `update_clip`, `update_audio_clip` |
+| **Text** | `add_text_clip`, `update_text_clip`, `delete_text_clip`, `add_caption`, `add_overlay` |
+| **Audio** | `set_volume`, `set_track_muted`, `set_clip_speed`, `set_audio_fade`, `trim_audio_clip`, `remove_silence` |
+| **Effects** | `apply_color_grade`, `set_transition` |
+| **Tracks** | `add_track`, `delete_track`, `update_track`, `reorder_track` |
+| **Perception** | `extract_frame`, `extract_video_clip` |
+| **Playback** | `seek_to`, `set_in_point`, `set_out_point` |
+| **Utility** | `undo`, `batch_edit` |
+
+### How It Works
+
+The MCP server is a thin stdio wrapper around the HTTP bridge (`localhost:7824`). Each MCP tool call translates to a `POST /api/<tool>` request to the bridge, which executes the operation in the Electron main process via IPC and returns a JSON result. SAM must be running for any tool call to succeed.
+
+---
+
 ## Requirements
 
 - **Node.js** (LTS recommended)
@@ -214,26 +317,46 @@ Renderer receives IPC update, UI refreshes
 ## Quick Start
 
 ```bash
-pnpm install
-cp .env.example .env
-pnpm start
+pnpm install      # installs all workspace packages
+pnpm start        # launches the Electron editor
 ```
 
-See `.env.example` for optional API keys (Tavily, ElevenLabs, Anthropic, OpenAI). **Do not commit `.env`**—it is gitignored.
+API keys (Gemini, Anthropic, ElevenLabs, Pexels, etc.) can be entered in **Settings → API Keys** on first launch, or supplied via a `.env` file in the project root.
 
 ## Scripts
+
+Run these from the **repo root** (delegates to Turborepo):
 
 | Command | Description |
 |---------|-------------|
 | `pnpm start` | Run the Electron app in development |
-| `pnpm package` | Package the app |
-| `pnpm make` | Create distributables (platform-specific) |
-| `pnpm lint` | ESLint |
-| `pnpm test` | Vitest |
+| `pnpm make` | Build a macOS `.dmg` / platform distributable |
+| `pnpm package` | Package without creating a distributable |
+| `pnpm build:mcp` | Build the standalone MCP server bundle |
+| `pnpm test` | Run all Vitest tests across workspace |
+| `pnpm lint` | ESLint across workspace |
+
+Or run scoped from `apps/electron/`:
+
+```bash
+cd apps/electron
+pnpm start
+pnpm make
+```
+
+## Monorepo Structure
+
+```
+apps/
+  electron/   — the Electron + React + Remotion video editor
+  site/        — Next.js marketing site
+packages/
+  mcp-server/  — standalone MCP server (publishes as dist/mcp-server.cjs)
+```
 
 ## Marketing Site
 
-A Next.js marketing site lives under `site/`. See `site/README.md` for how to run and build it.
+The Next.js marketing site lives under `apps/site/`. See `apps/site/README.md` for how to run and build it.
 
 ## License
 

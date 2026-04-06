@@ -1,0 +1,31 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "tasks": {
+    "build": {
+      "dependsOn": ["^build"],
+      "outputs": ["dist/**", ".vite/**"]
+    },
+    "build:mcp": {
+      "outputs": ["dist/mcp-server.cjs"]
+    },
+    "start": {
+      "dependsOn": ["^build:mcp"],
+      "cache": false,
+      "persistent": true
+    },
+    "package": {
+      "dependsOn": ["^build:mcp"],
+      "outputs": ["out/**"]
+    },
+    "make": {
+      "dependsOn": ["^build:mcp"],
+      "outputs": ["out/**"]
+    },
+    "test": {
+      "outputs": []
+    },
+    "lint": {
+      "outputs": []
+    }
+  }
+}

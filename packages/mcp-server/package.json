@@ -1,0 +1,18 @@
+{
+  "name": "@sam/mcp-server",
+  "version": "1.0.0",
+  "description": "SAM MCP server — exposes video editor tools via Model Context Protocol",
+  "private": true,
+  "main": "dist/mcp-server.cjs",
+  "scripts": {
+    "build": "esbuild src/sam-mcp-server.ts --bundle --platform=node --target=node18 --outfile=dist/mcp-server.cjs --format=cjs --external:electron",
+    "build:mcp": "pnpm build"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0",
+    "typescript": "~5.4.5"
+  }
+}
