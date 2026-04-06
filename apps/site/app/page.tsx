@@ -11,7 +11,7 @@ function SamuraiBackdrop({ imagePriority = false }: { imagePriority?: boolean })
         alt=""
         fill
         priority={imagePriority}
-        className="object-cover object-[center_24%] sm:object-[center_20%] lg:object-center"
+        className="object-cover object-[60%_30%] sm:object-[55%_25%] lg:object-[50%_20%]"
         sizes="100vw"
       />
       {/* Left / top: keep text readable without hiding the whole scene */}
@@ -34,11 +34,6 @@ export default function Home() {
         </nav>
 
         <main className="relative z-10 flex flex-col items-center px-6 pb-4 pt-2 sm:pt-4">
-          <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.06] px-4 py-1.5 text-[13px] font-medium text-white/60 backdrop-blur-sm">
-            <span className="size-1.5 shrink-0 rounded-full bg-emerald-400/90" />
-            Only in beta
-          </div>
-
           <h1 className="max-w-3xl text-center text-5xl font-bold tracking-tight text-white sm:text-6xl lg:text-[72px] lg:leading-[1.08]">
             Video editor for noobs.
           </h1>
@@ -58,8 +53,8 @@ export default function Home() {
         </main>
       </div>
 
-      {/* 2 — Editor preview (first “product” beat) */}
-      <div className="relative z-10 w-full bg-[#080c14] px-4 pb-10 pt-2 sm:px-8">
+      {/* 2 — Editor preview (first "product" beat) */}
+      <div className="relative z-10 w-full bg-[#080c14] px-4 pb-10 -mt-16 sm:-mt-24 sm:px-8">
         <div className="mx-auto w-full max-w-6xl">
           <div className="overflow-hidden rounded-t-xl shadow-[0_-8px_80px_rgba(0,0,0,0.6),0_0_0_1px_rgba(255,255,255,0.06)]">
             <div className="flex h-10 shrink-0 items-center gap-2 border-b border-white/[0.07] bg-[#1c1c1e] px-4">
