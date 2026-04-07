@@ -4295,12 +4295,110 @@ body {
   color: #71717a;
 }
 
+.editor-asset-search-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  min-width: 0;
+}
+
+.editor-asset-search-toolbar .editor-asset-panel-search {
+  flex: 1;
+  min-width: 0;
+  margin-bottom: 0;
+}
+
+.editor-asset-add-icon-btn {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #d4d4d8;
+  cursor: pointer;
+  transition:
+    background 160ms var(--editor-ease),
+    border-color 160ms var(--editor-ease),
+    color 160ms var(--editor-ease);
+}
+
+.editor-asset-add-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #f4f4f5;
+}
+
+.editor-asset-add-icon-btn svg {
+  width: 16px;
+  height: 16px;
+}
+
+.editor-asset-index-row {
+  margin-bottom: 8px;
+}
+
+.editor-asset-index-btn {
+  width: 100%;
+  justify-content: center;
+}
+
+.editor-asset-groups-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 2px 0 4px;
+}
+
+.editor-asset-group {
+  min-width: 0;
+}
+
+.editor-asset-group-header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+  padding: 0 2px;
+}
+
+.editor-asset-group-title {
+  margin: 0;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #a1a1aa;
+  letter-spacing: 0.02em;
+}
+
+.editor-asset-group-count {
+  font-size: 0.68rem;
+  font-weight: 500;
+  color: #52525b;
+  font-variant-numeric: tabular-nums;
+}
+
+.editor-asset-assets-tab {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
 .editor-asset-grid {
   display: grid;
-  flex: 1;
-  min-height: 80px;
-  overflow-y: auto;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-height: 0;
+  overflow: visible;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
   padding: 2px 0;
   align-content: start;
@@ -4338,7 +4436,24 @@ body {
 .editor-asset-thumb-wrap {
   position: relative;
   overflow: hidden;
-  border-radius: 8px;
+  border-radius: 8px 8px 0 0;
+}
+
+.editor-asset-item .editor-asset-card-label {
+  padding: 6px 4px 0;
+  min-width: 0;
+  background: transparent;
+}
+
+.editor-asset-item .editor-asset-card-label .editor-asset-name {
+  display: block;
+  font-size: 0.68rem;
+  line-height: 1.25;
+  color: #71717a !important;
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .editor-asset-overflow-wrap {

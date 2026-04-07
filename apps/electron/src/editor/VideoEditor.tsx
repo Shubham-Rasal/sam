@@ -2780,8 +2780,19 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       }
 
       const videoTracks = getVideoTracks(spec);
-      const targetTrackId =
-        trackId ?? selectedTrackId ?? videoTracks[0]?.id ?? 'track_video_0';
+      const firstVideoTrackId = videoTracks[0]?.id ?? 'track_video_0';
+      /** Video/image clips must use a video track. Drop/selection can point at an audio row — remap. */
+      const targetTrackId = (() => {
+        if (trackId) {
+          const dropped = spec.tracks?.find((t) => t.id === trackId);
+          if (dropped?.type === 'video') return trackId;
+        }
+        if (selectedTrackId) {
+          const sel = spec.tracks?.find((t) => t.id === selectedTrackId);
+          if (sel?.type === 'video') return selectedTrackId;
+        }
+        return firstVideoTrackId;
+      })();
       const trackClips = getClipsForTrack(spec, targetTrackId);
       const timelineStart =
         timelineStartOverride != null
@@ -2894,7 +2905,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       const path = await window.electronAPI?.editor?.selectImageFile?.();
       if (!path) return;
       const tid = typeof targetTrackId === 'string' && targetTrackId.trim() ? targetTrackId : undefined;
-      await handleAddClip(path, 0, DEFAULT_CLIP_DURATION, tid, currentTimeRef.current);
+      await handleAddClip(path, 0, DEFAULT_CLIP_DURATION, tid, currentTimeRef.current, {
+        addImportedToTimeline: true,
+      });
     },
     [handleAddClip]
   );
@@ -4042,7 +4055,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                     zoom={timelineZoom}
                     scrollContainerRef={timelineScrollRef}
                     onDropClip={(path, timelineStart, trackId) => {
-                      handleAddClip(path, undefined, undefined, trackId, timelineStart);
+                      handleAddClip(path, undefined, undefined, trackId, timelineStart, {
+                        addImportedToTimeline: true,
+                      });
                     }}
                     onWheelToZoom={(delta, mouseContentX) => {
                       setTimelineZoom((z) => {

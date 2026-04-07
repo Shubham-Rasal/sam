@@ -5,6 +5,7 @@ import {
   IconTrash,
   IconMoreVertical,
   IconMusic,
+  IconPlus,
 } from './EditorIcons';
 import { isImageMediaPath, isAudioMediaPath, isVideoMediaPath } from './media-utils';
 
@@ -44,7 +45,26 @@ interface ClipBinProps {
 }
 
 type ClipBinTab = 'assets' | 'text' | 'transitions';
-type AssetFilter = 'all' | 'video' | 'image' | 'audio';
+
+type AssetKind = 'video' | 'image' | 'audio' | 'other';
+
+const ASSET_GROUP_ORDER: Array<{ kind: AssetKind; label: string }> = [
+  { kind: 'video', label: 'Videos' },
+  { kind: 'image', label: 'Images' },
+  { kind: 'audio', label: 'Audios' },
+  { kind: 'other', label: 'Other' },
+];
+
+function getAssetKind(path: string): AssetKind {
+  if (isVideoMediaPath(path)) return 'video';
+  if (isImageMediaPath(path)) return 'image';
+  if (isAudioMediaPath(path)) return 'audio';
+  return 'other';
+}
+
+function getDisplayName(name: string): string {
+  return name.length > 28 ? name.slice(0, 25) + '…' : name;
+}
 
 const TRANSITION_PRESETS: Array<{ id: string; label: string; description: string }> = [
   { id: 'crossfade', label: 'Crossfade', description: 'A clean dissolve between adjacent clips.' },
@@ -283,7 +303,6 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<ClipBinTab>('assets');
-  const [assetFilter, setAssetFilter] = useState<AssetFilter>('all');
   const [assetMenuPath, setAssetMenuPath] = useState<string | null>(null);
   const clipsInTimelineSet = useMemo(
     () => new Set(clipsInTimeline),
@@ -304,33 +323,18 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
     );
   }, [videos, searchQuery, assetTags]);
 
-  const assetCounts = useMemo(
-    () => ({
-      all: videos.length,
-      video: videos.filter((v) => isVideoMediaPath(v.path)).length,
-      image: videos.filter((v) => isImageMediaPath(v.path)).length,
-      audio: videos.filter((v) => isAudioMediaPath(v.path)).length,
-    }),
-    [videos]
-  );
-
-  const filteredVideos = useMemo(() => {
-    if (assetFilter === 'all') return searchedVideos;
-    return searchedVideos.filter((v) => {
-      if (assetFilter === 'video') return isVideoMediaPath(v.path);
-      if (assetFilter === 'image') return isImageMediaPath(v.path);
-      return isAudioMediaPath(v.path);
-    });
-  }, [searchedVideos, assetFilter]);
-
-  const currentAssetCount =
-    assetFilter === 'all'
-      ? videos.length
-      : assetFilter === 'video'
-        ? assetCounts.video
-        : assetFilter === 'image'
-          ? assetCounts.image
-          : assetCounts.audio;
+  const assetsByKind = useMemo(() => {
+    const map: Record<AssetKind, VideoAsset[]> = {
+      video: [],
+      image: [],
+      audio: [],
+      other: [],
+    };
+    for (const v of searchedVideos) {
+      map[getAssetKind(v.path)].push(v);
+    }
+    return map;
+  }, [searchedVideos]);
 
   return (
     <div className="editor-asset-panel">
@@ -338,7 +342,7 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
         <div className="editor-asset-panel-header-main">
           <h3 className="editor-asset-panel-title">Project</h3>
           <span className="editor-asset-panel-count" aria-live="polite">
-            {activeTab === 'assets' ? `${currentAssetCount} files` : activeTab === 'text' ? 'Text tools' : 'Transition presets'}
+            {activeTab === 'assets' ? `${videos.length} files` : activeTab === 'text' ? 'Text tools' : 'Transition presets'}
           </span>
         </div>
         <div className="editor-asset-panel-tabs" role="tablist" aria-label="Asset panel sections">
@@ -358,83 +362,71 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
       </div>
 
       {activeTab === 'assets' && (
-        <>
-          <div className="editor-asset-filter-tabs" role="tablist" aria-label="Asset types">
-            {([
-              ['all', `All (${assetCounts.all})`],
-              ['video', `Video (${assetCounts.video})`],
-              ['image', `Image (${assetCounts.image})`],
-              ['audio', `Audio (${assetCounts.audio})`],
-            ] as Array<[AssetFilter, string]>).map(([filter, label]) => (
+        <div className="editor-asset-assets-tab">
+          <div className="editor-asset-search-toolbar">
+            <div className="editor-asset-panel-search">
+              <IconSearch className="editor-clip-bin-search-icon" />
+              <input
+                type="text"
+                className="editor-clip-bin-search-input"
+                placeholder="Search assets…"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+              />
+            </div>
+            {projectLibraryActions && onAddProjectAssets && (
               <button
-                key={filter}
                 type="button"
-                role="tab"
-                aria-selected={assetFilter === filter}
-                className={`editor-asset-filter-tab ${assetFilter === filter ? 'active' : ''}`}
-                onClick={() => setAssetFilter(filter)}
+                className="editor-asset-add-icon-btn"
+                onClick={() => void onAddProjectAssets()}
+                title="Add files to the project library"
+                aria-label="Add files to the project library"
               >
-                {label}
+                <IconPlus />
               </button>
-            ))}
+            )}
           </div>
 
-          <div className="editor-asset-panel-search">
-            <IconSearch className="editor-clip-bin-search-icon" />
-            <input
-              type="text"
-              className="editor-clip-bin-search-input"
-              placeholder={`Search ${assetFilter === 'all' ? 'assets' : assetFilter}...`}
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-            />
-          </div>
+          {projectLibraryActions && onIndexProject && (
+            <div className="editor-asset-index-row">
+              <button
+                type="button"
+                className="editor-project-lib-btn editor-project-lib-btn--secondary editor-asset-index-btn"
+                onClick={() => void onIndexProject()}
+                title="Queue analysis for videos not yet indexed"
+              >
+                Index
+              </button>
+            </div>
+          )}
 
-          <div className="editor-asset-quick-actions">
-            {projectLibraryActions && onAddProjectAssets && onIndexProject && (
-              <>
+          {(onAddImage || onAddAudio) && (
+            <div className="editor-asset-quick-actions">
+              {onAddImage && (
                 <button
                   type="button"
-                  className="editor-project-lib-btn"
-                  onClick={() => void onAddProjectAssets()}
-                  title="Add files to the project library"
+                  className="editor-add-image-btn"
+                  onClick={() => void onAddImage()}
+                  title="Add image at playhead"
                 >
-                  Add files
+                  + Image
                 </button>
+              )}
+              {onAddAudio && (
                 <button
                   type="button"
-                  className="editor-project-lib-btn editor-project-lib-btn--secondary"
-                  onClick={() => void onIndexProject()}
-                  title="Queue analysis for videos not yet indexed"
+                  className="editor-add-audio-btn"
+                  onClick={() => void onAddAudio()}
+                  title="Add audio file at playhead"
                 >
-                  Index
+                  + Audio
                 </button>
-              </>
-            )}
-            {onAddImage && (
-              <button
-                type="button"
-                className="editor-add-image-btn"
-                onClick={() => void onAddImage()}
-                title="Add image at playhead"
-              >
-                + Image
-              </button>
-            )}
-            {onAddAudio && (
-              <button
-                type="button"
-                className="editor-add-audio-btn"
-                onClick={() => void onAddAudio()}
-                title="Add audio file at playhead"
-              >
-                + Audio
-              </button>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
-          <div className="media-grid editor-asset-grid">
-            {filteredVideos.length === 0 ? (
+          <div className="editor-asset-groups-scroll">
+            {videos.length === 0 ? (
               <div className="editor-empty-hint editor-clip-bin-empty">
                 {workspaceFolder && onLoadFromWorkspace ? (
                   <button
@@ -463,53 +455,76 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
                   <p>No assets yet. Load media into this workspace or import new files.</p>
                 )}
               </div>
+            ) : searchedVideos.length === 0 ? (
+              <div className="editor-clip-bin-empty editor-empty-hint">
+                <p>No matching assets.</p>
+              </div>
             ) : (
-              filteredVideos.map((v) => {
-                const inTimeline = clipsInTimelineSet.has(v.path);
-                const canRemoveFromLibrary =
-                  Boolean(onRemoveProjectAsset) &&
-                  (projectLibraryAssetPaths?.has(v.path) ?? false);
-                const menuOpen = assetMenuPath === v.path;
+              ASSET_GROUP_ORDER.map(({ kind, label }) => {
+                const group = assetsByKind[kind];
+                if (group.length === 0) return null;
+                const onTimeline = group.filter((g) => clipsInTimelineSet.has(g.path)).length;
                 return (
-                  <div
-                    key={v.path}
-                    className={`media-item editor-asset-item editor-asset-item-draggable ${inTimeline ? 'editor-clip-in-timeline' : ''}`}
-                    draggable
-                    onDragStart={(e) => {
-                      e.dataTransfer.setData('application/x-sam-video-path', v.path);
-                      e.dataTransfer.setData('text/plain', v.name);
-                      e.dataTransfer.effectAllowed = 'copy';
-                    }}
-                    title={
-                      v.displayName?.trim()
-                        ? `${v.displayName} — drag to timeline`
-                        : `${v.name} — drag to timeline`
-                    }
-                  >
-                    <div className="editor-asset-thumb editor-asset-thumb-wrap">
-                      <AssetThumb path={v.path} />
-                      <AssetOverflowMenu
-                        name={v.name}
-                        inTimeline={inTimeline}
-                        canRemove={canRemoveFromLibrary}
-                        onRemove={
-                          canRemoveFromLibrary
-                            ? () => onRemoveProjectAsset?.(v.path)
-                            : undefined
-                        }
-                        isOpen={menuOpen}
-                        onToggle={() =>
-                          setAssetMenuPath((p) => (p === v.path ? null : v.path))
-                        }
-                        onClose={() => setAssetMenuPath(null)}
-                      />
+                  <section key={kind} className="editor-asset-group" aria-label={label}>
+                    <header className="editor-asset-group-header">
+                      <h4 className="editor-asset-group-title">{label}</h4>
+                      <span className="editor-asset-group-count" title="On timeline / in group">
+                        {onTimeline}/{group.length}
+                      </span>
+                    </header>
+                    <div className="media-grid editor-asset-grid">
+                      {group.map((v) => {
+                        const inTimeline = clipsInTimelineSet.has(v.path);
+                        const canRemoveFromLibrary =
+                          Boolean(onRemoveProjectAsset) &&
+                          (projectLibraryAssetPaths?.has(v.path) ?? false);
+                        const menuOpen = assetMenuPath === v.path;
+                        const nameLabel = v.displayName?.trim() ? v.displayName : v.name;
+                        return (
+                          <div
+                            key={v.path}
+                            className={`media-item editor-asset-item editor-asset-item-draggable ${inTimeline ? 'editor-clip-in-timeline' : ''}`}
+                            draggable
+                            onDragStart={(e) => {
+                              e.dataTransfer.setData('application/x-sam-video-path', v.path);
+                              e.dataTransfer.setData('text/plain', v.name);
+                              e.dataTransfer.effectAllowed = 'copy';
+                            }}
+                            title={`${nameLabel} — drag to timeline`}
+                          >
+                            <div className="editor-asset-thumb editor-asset-thumb-wrap">
+                              <AssetThumb path={v.path} />
+                              <AssetOverflowMenu
+                                name={v.name}
+                                inTimeline={inTimeline}
+                                canRemove={canRemoveFromLibrary}
+                                onRemove={
+                                  canRemoveFromLibrary
+                                    ? () => onRemoveProjectAsset?.(v.path)
+                                    : undefined
+                                }
+                                isOpen={menuOpen}
+                                onToggle={() =>
+                                  setAssetMenuPath((p) => (p === v.path ? null : v.path))
+                                }
+                                onClose={() => setAssetMenuPath(null)}
+                              />
+                            </div>
+                            <div className="editor-asset-card-label">
+                              <span className="editor-asset-name" title={nameLabel}>
+                                {getDisplayName(nameLabel)}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
-                  </div>
+                  </section>
                 );
               })
             )}
           </div>
-        </>
+        </div>
       )}
 
       {activeTab === 'text' && (
