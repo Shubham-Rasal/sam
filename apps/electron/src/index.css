@@ -3611,9 +3611,10 @@ body {
   --editor-secondary-hover: rgba(255, 255, 255, 0.06);
   --timeline-ruler-height: 32px;
   --timeline-label-width: 124px;
-  /* Track row height; clips fill track minus vertical inset */
-  --timeline-track-height: 68px;
-  --timeline-track-inset: 4px;
+  /* Track row height; clips fill track minus vertical inset (~20% below former 68px) */
+  --timeline-track-height: calc(68px * 0.8);
+  /* Vertical inset inside each track row (was 4px) */
+  --timeline-track-inset: 2px;
   --timeline-clip-top: var(--timeline-track-inset);
   --timeline-clip-height: calc(var(--timeline-track-height) - 2 * var(--timeline-track-inset));
   /* Reference-style timeline palette */
@@ -3636,6 +3637,147 @@ body {
 
 .video-editor-container .editor-layout {
   font-feature-settings: "ss01", "ss02", "cv01";
+}
+
+/* ─── DockView layout root ──────────────────────────────────────────────────── */
+
+.editor-dock-root {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.editor-dockview {
+  flex: 1;
+  min-height: 0;
+}
+
+/* DockView: panel body must be a flex column so nested SAM panels get a bounded
+   height — otherwise .editor-timeline-scroll never gains overflow (not scrollable). */
+.editor-dock-root .dv-groupview > .dv-content-container {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+/* React panels mount inside .dv-react-part (not directly under .dv-content-container).
+   Without flex on that wrapper, .dv-editor-panel never gets a bounded height and nested
+   overflow:auto regions cannot scroll. */
+.editor-dock-root .dv-groupview > .dv-content-container > .dv-react-part {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  height: auto !important;
+  box-sizing: border-box;
+}
+
+.editor-dock-root .dv-groupview > .dv-content-container > .dv-react-part > .dv-editor-panel {
+  flex: 1 1 0;
+  min-height: 0;
+  height: auto;
+  max-height: 100%;
+}
+
+.dv-editor-panel {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dv-editor-panel--timeline {
+  background: var(--panel-bg);
+  /* DockView can under-assign row height until layout() runs; keep tracks area usable */
+  min-height: 180px;
+}
+
+.dv-editor-panel--timeline .editor-transport {
+  flex-shrink: 0;
+}
+
+.dv-editor-timeline-inner {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Timeline flex column must shrink so horizontal + vertical scroll regions work */
+.dv-editor-timeline-inner > .editor-timeline {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* Default .editor-timeline-scroll-inner uses min-height:100% — inside DockView that can
+   resolve badly and collapse the scrollport; min-height:0 restores flex behavior. */
+.dv-editor-timeline-inner .editor-timeline-scroll-inner {
+  min-height: 0;
+}
+
+/* ─── DockView theme overrides ───────────────────────────────────────────────── */
+
+/* Container */
+.dockview-theme-dark,
+.dv-dockview {
+  --dv-background-color: var(--panel-bg);
+  --dv-tabs-and-actions-container-background-color: var(--panel-bg-raised);
+  --dv-tabs-and-actions-container-height: 32px;
+  --dv-tab-background-color: transparent;
+  --dv-tab-color: var(--nav-text-muted);
+  --dv-active-tab-background-color: var(--panel-bg);
+  --dv-active-tab-color: var(--nav-text);
+  --dv-separator-border: rgba(255, 255, 255, 0.07);
+  --dv-paneview-active-outline-color: var(--accent);
+  --dv-group-view-background-color: var(--panel-bg);
+  --dv-tab-divider-color: rgba(255, 255, 255, 0.07);
+  --dv-drag-over-background-color: rgba(59, 130, 246, 0.12);
+  --dv-drag-over-border-color: var(--accent);
+  --dv-icon-hover-background-color: rgba(255, 255, 255, 0.08);
+  --dv-floating-box-shadow: 0 8px 32px rgba(0, 0, 0, 0.6);
+}
+
+/* Sash / resize handles */
+.dv-sash {
+  background: transparent !important;
+}
+.dv-sash:hover,
+.dv-sash.dv-active {
+  background: var(--accent) !important;
+  opacity: 0.5;
+}
+
+/* Tab bar */
+.dv-tabs-and-actions-container {
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07) !important;
+  font-size: 12px;
+}
+
+.dv-tab {
+  padding: 0 10px !important;
+  font-size: 11px;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  transition: color 0.12s ease;
+}
+
+.dv-tab.active-tab {
+  border-bottom: 2px solid var(--accent) !important;
+  color: var(--nav-text) !important;
+}
+
+/* Hide close buttons on panels that shouldn't be closeable */
+.dv-tab .dv-close-action {
+  display: none !important;
+}
+
+/* Default tab uses .dv-default-tab-action (not .dv-close-action) */
+.editor-dock-root .dv-default-tab-action {
+  display: none !important;
 }
 
 .editor-layout {
@@ -3668,15 +3810,9 @@ body {
   transition: width 0.22s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
+/* Fully remove chat from layout so the editor uses the full width */
 .editor-chat-column--collapsed {
-  overflow: hidden;
-  border-right: none;
-}
-
-.editor-chat-column--collapsed .editor-chat-panel-inner,
-.editor-chat-column--collapsed .editor-chat-resize-handle {
-  visibility: hidden;
-  pointer-events: none;
+  display: none !important;
 }
 
 /* Toggle button — sits flush between chat and main columns */
@@ -4164,10 +4300,12 @@ body {
   flex: 1;
   min-height: 80px;
   overflow-y: auto;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
   padding: 2px 0;
   align-content: start;
+  align-items: start;
+  grid-auto-rows: min-content;
 }
 
 .editor-asset-item {
@@ -4177,8 +4315,8 @@ body {
   text-align: left;
   background: rgba(24, 26, 30, 0.6);
   border: 1px solid rgba(255, 255, 255, 0.06);
-  border-radius: 6px;
-  min-height: 72px;
+  border-radius: 8px;
+  min-height: 0;
   overflow: hidden;
   font-family: inherit;
   font-size: inherit;
@@ -4199,49 +4337,160 @@ body {
 
 .editor-asset-thumb-wrap {
   position: relative;
+  overflow: hidden;
+  border-radius: 8px;
 }
 
-.editor-asset-remove-btn {
+.editor-asset-overflow-wrap {
   position: absolute;
   top: 4px;
   right: 4px;
-  z-index: 2;
-  width: 26px;
-  height: 26px;
-  padding: 0;
+  z-index: 4;
+}
+
+.editor-asset-overflow-trigger {
   display: flex;
   align-items: center;
   justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
   border: none;
-  border-radius: 4px;
-  background: rgba(0, 0, 0, 0.55);
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.42);
   color: rgba(255, 255, 255, 0.88);
   cursor: pointer;
   opacity: 0;
-  transition: opacity 0.12s ease, background 0.12s ease;
+  transition:
+    opacity 0.12s ease,
+    background 0.12s ease;
 }
 
-.editor-asset-item:hover .editor-asset-remove-btn,
-.editor-asset-remove-btn:focus-visible {
+.editor-asset-item:hover .editor-asset-overflow-trigger,
+.editor-asset-overflow-trigger:focus-visible,
+.editor-asset-overflow-trigger[aria-expanded='true'] {
   opacity: 1;
 }
 
-.editor-asset-remove-btn:hover {
-  background: rgba(220, 38, 38, 0.9);
-  color: #fff;
+.editor-asset-overflow-trigger:hover {
+  background: rgba(0, 0, 0, 0.58);
 }
 
-.editor-asset-remove-btn svg {
+.editor-asset-overflow-trigger svg {
+  width: 13px;
+  height: 13px;
+}
+
+.editor-asset-overflow-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  margin-top: 4px;
+  min-width: 168px;
+  padding: 4px;
+  border-radius: 8px;
+  background: #1a1a1f;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  z-index: 20;
+}
+
+.editor-asset-overflow-muted {
+  padding: 6px 10px;
+  font-size: 0.68rem;
+  color: #71717a;
+  line-height: 1.35;
+}
+
+.editor-asset-overflow-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: #e4e4e7;
+  font-size: 0.72rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.editor-asset-overflow-item:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.editor-asset-overflow-item--danger {
+  color: #fca5a5;
+}
+
+.editor-asset-overflow-item--danger:hover {
+  background: rgba(220, 38, 38, 0.15);
+}
+
+.editor-asset-overflow-item-icon {
   width: 14px;
   height: 14px;
+  flex-shrink: 0;
 }
 
+.editor-asset-duration-badge {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  z-index: 2;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 0.62rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  pointer-events: none;
+}
+
+.editor-asset-audio-duration-probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Override global .media-preview (flex + max-height) so 16:9 thumbs get a real height in the grid. */
 .editor-asset-item .media-preview {
+  display: block;
+  position: relative;
   aspect-ratio: 16 / 9;
-  max-height: 56px;
-  min-height: 40px;
+  width: 100%;
+  max-height: none;
+  min-height: 0;
   background: linear-gradient(135deg, #1a1a20 0%, #0f0f12 100%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+}
+
+.editor-asset-item .media-preview.editor-asset-preview-image {
+  display: block;
+}
+
+.editor-asset-item .media-preview.editor-asset-preview-audio,
+.editor-asset-item .media-preview.editor-asset-preview-file {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.editor-asset-item .media-preview > video,
+.editor-asset-item .media-preview .editor-asset-image-thumb {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
 .editor-asset-item .media-preview video {
@@ -4261,8 +4510,7 @@ body {
   gap: 1px;
 }
 
-.editor-asset-item .media-name,
-.editor-asset-item .editor-asset-name {
+.editor-asset-item .media-name {
   font-size: 0.68rem;
   line-height: 1.25;
   color: #e4e4e7 !important;
@@ -4376,11 +4624,11 @@ body {
 .editor-asset-thumb {
   flex-shrink: 0;
   width: 100%;
-  min-height: 40px;
+  min-height: 0;
 }
 
 .editor-asset-item .editor-asset-thumb .media-preview {
-  min-height: 40px;
+  flex-shrink: 0;
 }
 
 /* Asset panel tabs (Local / Pexels) — segmented, matches main nav */
@@ -6841,8 +7089,8 @@ body {
   width: auto;
   min-height: var(--timeline-track-height);
   max-height: var(--timeline-track-height);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.28);
-  padding: 0 8px;
+  border-bottom: 1px solid rgba(0, 0, 0, 0.22);
+  padding: 0 6px;
   box-sizing: border-box;
 }
 
@@ -7071,16 +7319,18 @@ body {
   min-height: 0;
   overflow-y: auto;
   padding: 0;
+  margin: 0;
   overscroll-behavior: contain;
 }
 
 .editor-timeline-track {
   display: flex;
   gap: 0;
-  margin-bottom: 0;
+  margin: 0;
+  padding: 0;
   min-height: var(--timeline-track-height);
   max-height: var(--timeline-track-height);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.028);
   background: var(--tl-canvas);
   box-sizing: border-box;
 }
@@ -7095,11 +7345,11 @@ body {
   font-weight: 500;
   color: var(--tl-text-muted);
   flex-shrink: 0;
-  padding: 4px 8px;
+  padding: 2px 6px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 6px;
+  gap: 4px;
   box-sizing: border-box;
 }
 
@@ -7242,13 +7492,14 @@ body {
 }
 
 .editor-asset-preview-audio {
+  position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  background: linear-gradient(145deg, #1e3a5f 0%, #0f172a 100%);
-  color: #93c5fd;
+  gap: 0;
+  background: linear-gradient(145deg, #2a2a30 0%, #141418 100%);
+  color: #a1a1aa;
 }
 
 .editor-asset-audio-icon {
@@ -7298,12 +7549,12 @@ body {
   top: var(--timeline-clip-top);
   height: var(--timeline-clip-height);
   background: linear-gradient(180deg, var(--tl-video-bg-top) 0%, var(--tl-video-bg-bottom) 100%);
-  border: 2px solid var(--tl-video-border);
-  border-radius: 5px;
+  border: 1px solid var(--tl-video-border);
+  border-radius: 0;
   display: flex;
   align-items: center;
   padding: 0;
-  cursor: pointer;
+  cursor: grab;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
   overflow: hidden;
 }
@@ -7325,11 +7576,12 @@ body {
   cursor: grabbing;
 }
 
+/* Narrow invisible trim zones — no visible bars so clips read edge-to-edge */
 .editor-timeline-clip-handle {
   position: absolute;
   top: 0;
   bottom: 0;
-  width: 8px;
+  width: 3px;
   cursor: ew-resize;
   z-index: 1;
   display: flex;
@@ -7338,11 +7590,7 @@ body {
 }
 
 .editor-timeline-clip-handle::after {
-  content: '';
-  width: 8px;
-  height: var(--timeline-clip-height);
-  background: rgba(255, 255, 255, 0.15);
-  border-radius: 2px;
+  display: none;
 }
 
 .editor-handle-left {
@@ -7354,14 +7602,14 @@ body {
 }
 
 .editor-timeline-clip:hover .editor-timeline-clip-handle::after {
-  background: rgba(255, 255, 255, 0.35);
+  display: none;
 }
 
 .editor-timeline-clip-preview {
   flex-shrink: 0;
   width: 24px;
-  height: calc(var(--timeline-clip-height) - 6px);
-  border-radius: 4px;
+  height: calc(var(--timeline-clip-height) - 4px);
+  border-radius: 0;
   overflow: hidden;
   background: rgba(0, 0, 0, 0.4);
   opacity: 0.9;
@@ -7373,13 +7621,13 @@ body {
 
 .editor-timeline-clip-preview-strip {
   position: absolute;
-  left: 6px;
-  right: 6px;
-  top: 2px;
-  bottom: 2px;
+  left: 2px;
+  right: 2px;
+  top: 1px;
+  bottom: 1px;
   display: flex;
   overflow: hidden;
-  border-radius: 4px;
+  border-radius: 0;
   z-index: 0;
   pointer-events: none;
   opacity: 0.95;
@@ -7406,6 +7654,15 @@ body {
   background: #0a0a0a;
 }
 
+/* Previews/labels sit above the clip body; without this, only the filename bar received drags. */
+.editor-timeline-clip-preview,
+.editor-timeline-clip-preview-strip,
+.editor-timeline-clip-preview-tile,
+.editor-timeline-clip-preview-tile video,
+.editor-timeline-clip-preview img {
+  pointer-events: none;
+}
+
 .editor-timeline-clip-label {
   font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
   font-size: 9px;
@@ -7413,44 +7670,21 @@ body {
   text-overflow: ellipsis;
   white-space: nowrap;
   flex: 0 0 auto;
-  padding: 3px 6px;
+  padding: 2px 5px;
   font-weight: 500;
   color: #ffffff;
   cursor: grab;
   position: absolute;
-  left: 6px;
-  top: 5px;
+  left: 2px;
+  top: 4px;
   z-index: 2;
-  max-width: calc(100% - 36px);
+  max-width: calc(100% - 10px);
+  pointer-events: none;
   background: rgba(12, 12, 12, 0.88);
-  border-radius: 3px;
+  border-radius: 0;
   line-height: 1.2;
   border: 1px solid rgba(255, 255, 255, 0.1);
   text-shadow: none;
-}
-
-.editor-timeline-clip-remove {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  background: rgba(0, 0, 0, 0.5);
-  border: none;
-  border-radius: 4px;
-  color: #fff;
-  font-size: 0.85rem;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.2s;
-}
-
-.editor-timeline-clip:hover .editor-timeline-clip-remove,
-.editor-timeline-caption:hover .editor-timeline-clip-remove,
-.editor-timeline-overlay:hover .editor-timeline-clip-remove,
-.editor-timeline-text-clip:hover .editor-timeline-clip-remove {
-  opacity: 1;
 }
 
 .editor-timeline-caption {
@@ -7458,7 +7692,7 @@ body {
   top: var(--timeline-clip-top);
   height: var(--timeline-clip-height);
   background: #22c55e;
-  border-radius: 6px;
+  border-radius: 0;
   display: flex;
   align-items: center;
   padding: 0 4px;
@@ -7477,7 +7711,7 @@ body {
   top: var(--timeline-clip-top);
   height: var(--timeline-clip-height);
   background: #f59e0b;
-  border-radius: 6px;
+  border-radius: 0;
   display: flex;
   align-items: center;
   padding: 0 4px;
@@ -7501,7 +7735,7 @@ body {
 }
 
 .editor-timeline-text-clip:hover .editor-timeline-clip-handle::after {
-  background: rgba(255, 255, 255, 0.35);
+  display: none;
 }
 
 .editor-timeline-text-clip {
@@ -7509,13 +7743,13 @@ body {
   top: var(--timeline-clip-top);
   height: var(--timeline-clip-height);
   min-width: 24px;
-  border-radius: 5px;
+  border-radius: 0;
   background: var(--tl-title-orange);
-  border: 2px solid rgba(0, 0, 0, 0.2);
+  border: 1px solid rgba(0, 0, 0, 0.2);
   display: flex;
   align-items: center;
   padding: 0;
-  cursor: pointer;
+  cursor: grab;
   overflow: hidden;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
 }
@@ -7528,14 +7762,15 @@ body {
   white-space: nowrap;
   flex: 0 0 auto;
   position: absolute;
-  left: 6px;
-  top: 5px;
+  left: 2px;
+  top: 4px;
   z-index: 2;
-  max-width: calc(100% - 36px);
-  padding: 3px 6px;
+  max-width: calc(100% - 10px);
+  pointer-events: none;
+  padding: 2px 5px;
   background: rgba(12, 12, 12, 0.88);
   color: #fff;
-  border-radius: 3px;
+  border-radius: 0;
   border: 1px solid rgba(255, 255, 255, 0.12);
   line-height: 1.2;
 }
@@ -7583,11 +7818,11 @@ body {
   top: var(--timeline-clip-top);
   height: var(--timeline-clip-height);
   background: var(--tl-audio-green);
-  border-radius: 5px;
+  border-radius: 0;
   display: flex;
   align-items: stretch;
   padding: 0;
-  border: 2px solid rgba(0, 0, 0, 0.18);
+  border: 1px solid rgba(0, 0, 0, 0.18);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
     0 1px 3px rgba(0, 0, 0, 0.25);
@@ -7620,14 +7855,11 @@ body {
   text-shadow: none;
 }
 
-.editor-timeline-audio:hover .editor-timeline-clip-remove {
-  opacity: 1;
-}
-
 .editor-timeline-audio-label {
-  top: 5px;
-  left: 6px;
-  max-width: calc(100% - 36px);
+  top: 4px;
+  left: 2px;
+  max-width: calc(100% - 10px);
+  pointer-events: none;
   font-family: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
   font-size: 9px;
   font-weight: 500;
@@ -8733,9 +8965,9 @@ body {
 
 .editor-prompt-messages {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
   padding: 10px 0;
-  min-height: 60px;
   /* Override inherited user-select:none (e.g. body during panel resize) so chat text is copyable */
   user-select: text;
   -webkit-user-select: text;

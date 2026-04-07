@@ -1,104 +1,385 @@
-import React from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import type {
+  DockviewReadyEvent,
+  IDockviewPanelProps,
+  DockviewApi,
+} from 'dockview';
+import { DockviewReact } from 'dockview';
+import 'dockview/dist/styles/dockview.css';
 
-export interface EditorLayoutProps {
-  /** Grid columns for media + preview row only (e.g. `220px 1fr`). */
-  topRowStyle: React.CSSProperties;
-  /** Width of the full-height chat column (left). */
-  chatColumnStyle: React.CSSProperties;
-  onLeftPanelResizeStart: (e: React.MouseEvent) => void;
-  onChatResizeStart: (e: React.MouseEvent) => void;
-  onTimelineResizeStart: (e: React.MouseEvent) => void;
-  bottomAreaStyle: React.CSSProperties;
+import {
+  clearSavedDockLayout,
+  loadSavedDockLayout,
+  saveDockLayout,
+} from './dock-layout-persistence';
+
+// ─── Panel content context ────────────────────────────────────────────────────
+
+interface PanelSlots {
   leftPanel: React.ReactNode;
   centerPanel: React.ReactNode;
-  /** Agent + properties; left column above the timeline. */
-  chatPanel: React.ReactNode;
+  agentPanel: React.ReactNode;
+  propertiesPanel: React.ReactNode;
   toolbar: React.ReactNode;
   transport: React.ReactNode;
   timeline: React.ReactNode;
-  chatCollapsed: boolean;
-  onToggleChatCollapsed: () => void;
 }
 
+const PanelSlotsContext = createContext<PanelSlots>({
+  leftPanel: null,
+  centerPanel: null,
+  agentPanel: null,
+  propertiesPanel: null,
+  toolbar: null,
+  transport: null,
+  timeline: null,
+});
+
+// ─── Panel components ─────────────────────────────────────────────────────────
+
+const ClipBinPanel: React.FC<IDockviewPanelProps> = () => {
+  const { leftPanel } = useContext(PanelSlotsContext);
+  return (
+    <div className="dv-editor-panel dv-editor-panel--clipbin">{leftPanel}</div>
+  );
+};
+
+const PlayerPanelComponent: React.FC<IDockviewPanelProps> = () => {
+  const { centerPanel } = useContext(PanelSlotsContext);
+  return (
+    <div className="dv-editor-panel dv-editor-panel--player">{centerPanel}</div>
+  );
+};
+
+const AgentPanelComponent: React.FC<IDockviewPanelProps> = () => {
+  const { agentPanel } = useContext(PanelSlotsContext);
+  return (
+    <div className="dv-editor-panel dv-editor-panel--agent">
+      <div className="editor-chat-wrapper">{agentPanel}</div>
+    </div>
+  );
+};
+
+const PropertiesPanelComponent: React.FC<IDockviewPanelProps> = () => {
+  const { propertiesPanel } = useContext(PanelSlotsContext);
+  return (
+    <div className="dv-editor-panel dv-editor-panel--properties">
+      <div className="editor-properties-wrapper">{propertiesPanel}</div>
+    </div>
+  );
+};
+
+const TimelinePanelComponent: React.FC<IDockviewPanelProps> = () => {
+  const { toolbar, transport, timeline } = useContext(PanelSlotsContext);
+  return (
+    <div className="dv-editor-panel dv-editor-panel--timeline">
+      {toolbar}
+      {transport}
+      <div className="dv-editor-timeline-inner">{timeline}</div>
+    </div>
+  );
+};
+
+const dockComponents: Record<string, React.FC<IDockviewPanelProps>> = {
+  clipbin: ClipBinPanel,
+  player: PlayerPanelComponent,
+  agent: AgentPanelComponent,
+  properties: PropertiesPanelComponent,
+  timeline: TimelinePanelComponent,
+};
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+
+function parseInitialChatWidth(style?: React.CSSProperties): number {
+  if (!style) return 280;
+  const w = style.width;
+  if (typeof w === 'number') return w;
+  if (typeof w === 'string') {
+    const n = parseInt(w, 10);
+    if (!isNaN(n)) return n;
+  }
+  return 280;
+}
+
+/** Split legacy single “chat column” width into Agent + Properties dock panels. */
+function splitSideColumnWidth(total: number): { agent: number; properties: number } {
+  if (total <= 0) return { agent: 200, properties: 200 };
+  const left = Math.floor(total / 2);
+  const right = total - left;
+  return {
+    agent: Math.max(120, left),
+    properties: Math.max(120, right),
+  };
+}
+
+function parseInitialLeftPanelWidth(style?: React.CSSProperties): number {
+  if (!style) return 220;
+  const cols = style.gridTemplateColumns;
+  if (typeof cols === 'string') {
+    const n = parseInt(cols, 10);
+    if (!isNaN(n)) return n;
+  }
+  return 220;
+}
+
+function parseInitialTimelineHeight(style?: React.CSSProperties): number {
+  if (!style) return 200;
+  const h = style.height;
+  if (typeof h === 'number') return h;
+  if (typeof h === 'string') {
+    const n = parseInt(h, 10);
+    if (!isNaN(n)) return n;
+  }
+  return 200;
+}
+
+// ─── Props ────────────────────────────────────────────────────────────────────
+
+export interface EditorLayoutProps {
+  leftPanel: React.ReactNode;
+  centerPanel: React.ReactNode;
+  agentPanel: React.ReactNode;
+  propertiesPanel: React.ReactNode;
+  toolbar: React.ReactNode;
+  transport: React.ReactNode;
+  timeline: React.ReactNode;
+
+  chatCollapsed: boolean;
+  onToggleChatCollapsed: () => void;
+
+  // Legacy style props – used only to read initial panel sizes.
+  /** Grid columns for media + preview row (e.g. `220px 1fr`). */
+  topRowStyle?: React.CSSProperties;
+  /** Combined width of Agent + Properties columns (split 50/50 initially). */
+  chatColumnStyle?: React.CSSProperties;
+  bottomAreaStyle?: React.CSSProperties;
+
+  // Legacy no-op resize callbacks kept for API compatibility.
+  onLeftPanelResizeStart?: (e: React.MouseEvent) => void;
+  onChatResizeStart?: (e: React.MouseEvent) => void;
+  onTimelineResizeStart?: (e: React.MouseEvent) => void;
+
+  /** Increment (e.g. parent `setSeq(s => s + 1)`) to clear DockView and restore default panels. */
+  layoutResetSeq?: number;
+}
+
+// ─── Component ────────────────────────────────────────────────────────────────
+
 export function EditorLayout({
-  topRowStyle,
-  chatColumnStyle,
-  onLeftPanelResizeStart,
-  onChatResizeStart,
-  onTimelineResizeStart,
-  bottomAreaStyle,
   leftPanel,
   centerPanel,
-  chatPanel,
+  agentPanel,
+  propertiesPanel,
   toolbar,
   transport,
   timeline,
   chatCollapsed,
-  onToggleChatCollapsed,
+  onToggleChatCollapsed: _onToggleChatCollapsed,
+  topRowStyle,
+  chatColumnStyle,
+  bottomAreaStyle,
+  layoutResetSeq = 0,
 }: EditorLayoutProps) {
+  const slots: PanelSlots = {
+    leftPanel,
+    centerPanel,
+    agentPanel,
+    propertiesPanel,
+    toolbar,
+    transport,
+    timeline,
+  };
+
+  const initialChatTotalRef = useRef(parseInitialChatWidth(chatColumnStyle));
+  const initialSplitRef = useRef(splitSideColumnWidth(initialChatTotalRef.current));
+  const initialClipBinWidthRef = useRef(parseInitialLeftPanelWidth(topRowStyle));
+  const initialTimelineHeightRef = useRef(parseInitialTimelineHeight(bottomAreaStyle));
+
+  const dockApiRef = useRef<DockviewApi | null>(null);
+  const suppressPersistUntilRef = useRef(0);
+  const agentWidthRef = useRef(initialSplitRef.current.agent);
+  const propertiesWidthRef = useRef(initialSplitRef.current.properties);
+  const chatCollapsedRef = useRef(chatCollapsed);
+  chatCollapsedRef.current = chatCollapsed;
+  const [layoutReady, setLayoutReady] = useState(false);
+
+  const markLayoutHydrating = useCallback((ms = 1200) => {
+    suppressPersistUntilRef.current = Date.now() + ms;
+  }, []);
+
+  const applyEditorPanels = useCallback((api: DockviewApi) => {
+    const collapsed = chatCollapsedRef.current;
+    const split = splitSideColumnWidth(initialChatTotalRef.current);
+
+    // Root grid is horizontal: first cell uses initialWidth (not initialHeight only).
+    // Without width + follow-up layout(), the timeline row can end up with no space for tracks.
+    const dockW = api.width;
+    const th = initialTimelineHeightRef.current;
+    api.addPanel({
+      id: 'timeline',
+      component: 'timeline',
+      title: 'Timeline',
+      initialHeight: th,
+      initialWidth: dockW > 0 ? dockW : undefined,
+      minimumHeight: 160,
+    });
+
+    api.addPanel({
+      id: 'player',
+      component: 'player',
+      title: 'Player',
+      position: { direction: 'above', referencePanel: 'timeline' },
+    });
+
+    api.addPanel({
+      id: 'clipbin',
+      component: 'clipbin',
+      title: 'Clips',
+      position: { direction: 'left', referencePanel: 'player' },
+      initialWidth: initialClipBinWidthRef.current,
+    });
+
+    api.addPanel({
+      id: 'properties',
+      component: 'properties',
+      title: 'Properties',
+      position: { direction: 'left', referencePanel: 'clipbin' },
+      initialWidth: collapsed ? 0 : split.properties,
+    });
+
+    api.addPanel({
+      id: 'agent',
+      component: 'agent',
+      title: 'Agent',
+      position: { direction: 'left', referencePanel: 'properties' },
+      initialWidth: collapsed ? 0 : split.agent,
+    });
+
+    if (collapsed) {
+      const agent = api.getPanel('agent');
+      const properties = api.getPanel('properties');
+      if (agent) agent.group.api.setSize({ width: 0 });
+      if (properties) properties.group.api.setSize({ width: 0 });
+    }
+
+    // createDockview() already called layout() before onReady; adding panels does not.
+    queueMicrotask(() => {
+      api.layout(api.width, api.height);
+      requestAnimationFrame(() => {
+        api.layout(api.width, api.height);
+        suppressPersistUntilRef.current = Date.now() + 1200;
+      });
+    });
+  }, []);
+
+  const onReady = useCallback(
+    (event: DockviewReadyEvent) => {
+      const api = event.api;
+      dockApiRef.current = api;
+      markLayoutHydrating();
+
+      const saved = loadSavedDockLayout();
+      if (saved) {
+        try {
+          api.fromJSON(saved);
+          queueMicrotask(() => {
+            api.layout(api.width, api.height);
+            requestAnimationFrame(() => {
+              api.layout(api.width, api.height);
+              markLayoutHydrating();
+            });
+          });
+        } catch {
+          applyEditorPanels(api);
+        }
+      } else {
+        applyEditorPanels(api);
+      }
+
+      setLayoutReady(true);
+    },
+    [applyEditorPanels, markLayoutHydrating]
+  );
+
+  useEffect(() => {
+    if (layoutResetSeq === 0) return;
+    const api = dockApiRef.current;
+    if (!api) return;
+    markLayoutHydrating();
+    clearSavedDockLayout();
+    api.clear();
+    applyEditorPanels(api);
+  }, [layoutResetSeq, applyEditorPanels, markLayoutHydrating]);
+
+  /** Persist dock arrangement (splitter positions, group geometry) after user-driven changes. */
+  useEffect(() => {
+    if (!layoutReady) return;
+    const api = dockApiRef.current;
+    if (!api) return;
+
+    let debounceTimer: ReturnType<typeof setTimeout> | undefined;
+    const scheduleSave = () => {
+      if (Date.now() < suppressPersistUntilRef.current) return;
+      clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        if (Date.now() < suppressPersistUntilRef.current) return;
+        try {
+          saveDockLayout(api.toJSON());
+        } catch {
+          /* ignore */
+        }
+      }, 450);
+    };
+
+    const disposable = api.onDidLayoutChange(() => {
+      scheduleSave();
+    });
+
+    return () => {
+      disposable.dispose();
+      clearTimeout(debounceTimer);
+    };
+  }, [layoutReady]);
+
+  // Sync chatCollapsed → Agent + Properties group widths.
+  useEffect(() => {
+    if (!layoutReady || !dockApiRef.current) return;
+    const agent = dockApiRef.current.getPanel('agent');
+    const properties = dockApiRef.current.getPanel('properties');
+    if (!agent || !properties) return;
+
+    if (chatCollapsed) {
+      agentWidthRef.current = agent.group.width || agentWidthRef.current;
+      propertiesWidthRef.current = properties.group.width || propertiesWidthRef.current;
+      agent.group.api.setSize({ width: 0 });
+      properties.group.api.setSize({ width: 0 });
+    } else {
+      const split = splitSideColumnWidth(initialChatTotalRef.current);
+      agent.group.api.setSize({
+        width: agentWidthRef.current || split.agent,
+      });
+      properties.group.api.setSize({
+        width: propertiesWidthRef.current || split.properties,
+      });
+    }
+  }, [chatCollapsed, layoutReady]);
+
   return (
-    <div className="editor-body-with-chat">
-      {/* Chat column — hidden when collapsed */}
-      <div
-        className={`editor-chat-column${chatCollapsed ? ' editor-chat-column--collapsed' : ''}`}
-        style={chatCollapsed ? { width: 0, minWidth: 0 } : chatColumnStyle}
-      >
-        <div
-          className="editor-chat-resize-handle"
-          onMouseDown={onChatResizeStart}
-          role="separator"
-          aria-label="Resize chat panel"
-          title="Drag to resize chat panel"
+    <PanelSlotsContext.Provider value={slots}>
+      <div className="editor-dock-root">
+        <DockviewReact
+          className="editor-dockview"
+          components={dockComponents}
+          onReady={onReady}
         />
-        <div className="editor-chat-panel-inner">{chatPanel}</div>
       </div>
-
-      {/* Toggle button — sits at the boundary between chat and main columns */}
-      <button
-        type="button"
-        className={`editor-chat-toggle-btn${chatCollapsed ? ' editor-chat-toggle-btn--collapsed' : ''}`}
-        onClick={onToggleChatCollapsed}
-        title={chatCollapsed ? 'Show chat panel' : 'Hide chat panel'}
-        aria-label={chatCollapsed ? 'Show chat panel' : 'Hide chat panel'}
-      >
-        <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden="true">
-          {chatCollapsed ? (
-            /* chevron right → open */
-            <path d="M4 2l4 4-4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-          ) : (
-            /* chevron left → close */
-            <path d="M8 2L4 6l4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-          )}
-        </svg>
-      </button>
-
-      <div className="editor-main-column">
-        <div className="editor-top-row" style={topRowStyle}>
-          <div className="editor-left-panel editor-left-panel-resizable">
-            <div
-              className="editor-left-panel-resize-handle"
-              onMouseDown={onLeftPanelResizeStart}
-              role="separator"
-              aria-label="Resize preview"
-              title="Drag to resize preview"
-            />
-            {leftPanel}
-          </div>
-          <div className="editor-center-panel">{centerPanel}</div>
-        </div>
-        <div
-          className="editor-timeline-resize-handle"
-          onMouseDown={onTimelineResizeStart}
-          role="separator"
-          aria-label="Resize timeline"
-          title="Drag to resize timeline"
-        />
-        <div className="editor-bottom-area" style={bottomAreaStyle}>
-          {toolbar}
-          {transport}
-          {timeline}
-        </div>
-      </div>
-    </div>
+    </PanelSlotsContext.Provider>
   );
 }

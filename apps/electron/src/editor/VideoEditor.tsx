@@ -30,7 +30,7 @@ import { ExportProgressDialog } from './ExportProgressDialog';
 import { SilenceRemovalDialog } from './SilenceRemovalDialog';
 import { PerformanceOverlay, shouldShowPerformanceOverlay } from './PerformanceOverlay';
 import { SettingsModal, SETTINGS_OPEN_EVENT } from './SettingsModal';
-import { IconExport, IconClose, IconCode, IconRedo, IconSettings, IconUndo } from './EditorIcons';
+import { IconExport, IconClose, IconCode, IconLayers, IconRedo, IconSettings, IconUndo } from './EditorIcons';
 import { PropertiesPanel } from './PropertiesPanel';
 import { useThrottledValue } from './useThrottledValue';
 import { useEditStore } from './useEditStore';
@@ -415,7 +415,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [timecodeInput, setTimecodeInput] = useState('');
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [activeTab, setActiveTab] = useState<'timeline' | 'studio'>('timeline');
-  const [rightTab, setRightTab] = useState<'agent' | 'properties'>('agent');
   const [agentMode, setAgentMode] = useState<'explore' | 'edit' | 'studio'>('explore');
   /** OpenCode native todos — streamed from main; ref kept in sync for AgentChat onDone snapshot. */
   const [agentStreamingTodos, setAgentStreamingTodos] = useState<AgentTodoItem[]>([]);
@@ -516,6 +515,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       return next;
     });
   }, []);
+
+  /** Bumped to restore DockView panels (Clips, Player, Agent, Timeline) after a tab close or drag-away. */
+  const [editorLayoutResetSeq, setEditorLayoutResetSeq] = useState(0);
 
   useEffect(() => {
     setLastSavedDigest(null);
@@ -723,14 +725,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       }
     };
   }, []);
-
-  useEffect(() => {
-    if (selectedClipId || selectedTextClipId || selectedAudioClipId) {
-      setRightTab('properties');
-    } else {
-      setRightTab('agent');
-    }
-  }, [selectedClipId, selectedTextClipId, selectedAudioClipId]);
 
   /** Clear stale audio selection when the clip is removed (e.g. from timeline × button). */
   useEffect(() => {
@@ -3792,6 +3786,15 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           <button
             type="button"
             className="editor-nav-icon-btn"
+            title="Restore default panels (Clips, Player, Agent, Timeline)"
+            aria-label="Restore default panels"
+            onClick={() => setEditorLayoutResetSeq((n) => n + 1)}
+          >
+            <IconLayers className="editor-nav-icon" />
+          </button>
+          <button
+            type="button"
+            className="editor-nav-icon-btn"
             title="Settings (Ctrl+,)"
             aria-label="Settings"
             onClick={() => setShowSettingsModal(true)}
@@ -3875,6 +3878,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
               }}
             >
               <EditorLayout
+                layoutResetSeq={editorLayoutResetSeq}
                 chatCollapsed={chatCollapsed}
                 onToggleChatCollapsed={handleToggleChatCollapsed}
                 chatColumnStyle={{
@@ -3947,75 +3951,40 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                     />
                   </>
                 }
-                chatPanel={
-                  <>
-                    <div
-                      className="editor-right-tabs"
-                      role="tablist"
-                      aria-label="Side panel"
-                    >
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={rightTab === 'agent'}
-                        id="editor-right-tab-agent"
-                        className={`editor-right-tab ${rightTab === 'agent' ? 'active' : ''}`}
-                        onClick={() => setRightTab('agent')}
-                      >
-                        Agent
-                      </button>
-                      <button
-                        type="button"
-                        role="tab"
-                        aria-selected={rightTab === 'properties'}
-                        id="editor-right-tab-properties"
-                        className={`editor-right-tab ${rightTab === 'properties' ? 'active' : ''}`}
-                        onClick={() => setRightTab('properties')}
-                      >
-                        Properties
-                      </button>
-                    </div>
-                    <div className="editor-right-tab-content">
-                      {rightTab === 'agent' ? (
-                        <div className="editor-chat-wrapper">
-                          <AgentChat
-                            workspaceFolder={workspaceFolder}
-                            spec={spec}
-                            currentTime={throttledCurrentTimeForChat}
-                            agentMode={agentMode}
-                            onAgentModeChange={setAgentMode}
-                            studioContext={studioState}
-                            onWorkspaceMediaImport={handleLoadFromWorkspace}
-                            streamingTodos={agentStreamingTodos}
-                            setStreamingTodos={setAgentStreamingTodos}
-                            streamingTodosRef={agentStreamingTodosRef}
-                            onTodoTurnComplete={handleAgentTodoTurnComplete}
-                            onAgentTurnStart={handleAgentTurnStart}
-                            onAgentChatClear={handleAgentChatClear}
-                          />
-                        </div>
-                      ) : (
-                        <div className="editor-properties-wrapper">
-                          <PropertiesPanel
-                            spec={spec}
-                            aspectRatio={aspectRatio}
-                            selectedClipId={selectedClipId}
-                            selectedAudioClipId={selectedAudioClipId}
-                            selectedTextClipId={selectedTextClipId}
-                            onTextClipChange={handleTextClipChange}
-                            onTextClipChangeById={handleTextClipChangeById}
-                            onClipChange={handleClipChangeById}
-                            onAudioClipChangeById={handleAudioClipChangeById}
-                            onImportSubtitles={handleImportSubtitlesFromVideo}
-                            onTranscribeClip={handleTranscribeClip}
-                            onRemoveSilence={setSilenceRemovalClip}
-                            workspaceFolder={workspaceFolder}
-                            onProjectFontImported={handleProjectFontImported}
-                          />
-                        </div>
-                      )}
-                    </div>
-                  </>
+                agentPanel={
+                  <AgentChat
+                    workspaceFolder={workspaceFolder}
+                    spec={spec}
+                    currentTime={throttledCurrentTimeForChat}
+                    agentMode={agentMode}
+                    onAgentModeChange={setAgentMode}
+                    studioContext={studioState}
+                    onWorkspaceMediaImport={handleLoadFromWorkspace}
+                    streamingTodos={agentStreamingTodos}
+                    setStreamingTodos={setAgentStreamingTodos}
+                    streamingTodosRef={agentStreamingTodosRef}
+                    onTodoTurnComplete={handleAgentTodoTurnComplete}
+                    onAgentTurnStart={handleAgentTurnStart}
+                    onAgentChatClear={handleAgentChatClear}
+                  />
+                }
+                propertiesPanel={
+                  <PropertiesPanel
+                    spec={spec}
+                    aspectRatio={aspectRatio}
+                    selectedClipId={selectedClipId}
+                    selectedAudioClipId={selectedAudioClipId}
+                    selectedTextClipId={selectedTextClipId}
+                    onTextClipChange={handleTextClipChange}
+                    onTextClipChangeById={handleTextClipChangeById}
+                    onClipChange={handleClipChangeById}
+                    onAudioClipChangeById={handleAudioClipChangeById}
+                    onImportSubtitles={handleImportSubtitlesFromVideo}
+                    onTranscribeClip={handleTranscribeClip}
+                    onRemoveSilence={setSilenceRemovalClip}
+                    workspaceFolder={workspaceFolder}
+                    onProjectFontImported={handleProjectFontImported}
+                  />
                 }
                 toolbar={null}
                 transport={

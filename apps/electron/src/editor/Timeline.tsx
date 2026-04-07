@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import type { EditSpec, Track, TrackType } from './types';
 import { playheadState } from './playheadState';
 import { IconEye, IconEyeOff, IconLock, IconTrash, IconVolume2, IconVolumeX } from './EditorIcons';
@@ -657,9 +658,12 @@ const TimelineInner: React.FC<TimelineProps> = ({
         currentTrackId: clip.trackId,
         dragKind: 'clip',
       };
-      setDragPreview({ start: clip.start, end: clip.end });
-      setDraggingClipId(clipId);
-      setIsDragging(true);
+      /* flushSync so window mouseup listeners attach before mouseup of the same click (avoids stuck drag + stray moves). */
+      flushSync(() => {
+        setDragPreview({ start: clip.start, end: clip.end });
+        setDraggingClipId(clipId);
+        setIsDragging(true);
+      });
     },
     [spec.clips, spec]
   );
@@ -685,16 +689,17 @@ const TimelineInner: React.FC<TimelineProps> = ({
         currentTrackId: tc.trackId,
         dragKind: 'textClip',
       };
-      setDragPreview({ start: tc.start, end: tc.end });
-      setDraggingClipId(textClipId);
-      setIsDragging(true);
+      flushSync(() => {
+        setDragPreview({ start: tc.start, end: tc.end });
+        setDraggingClipId(textClipId);
+        setIsDragging(true);
+      });
     },
     [spec.textClips, spec]
   );
 
   const handleAudioClipMouseDown = useCallback(
     (e: React.MouseEvent, audioClipId: string) => {
-      if ((e.target as HTMLElement).closest('.editor-timeline-clip-remove')) return;
       e.preventDefault();
       e.stopPropagation();
       didDragRef.current = false;
@@ -716,9 +721,11 @@ const TimelineInner: React.FC<TimelineProps> = ({
         dragKind: 'audioClip',
         audioDurSec: dur,
       };
-      setDragPreview({ start: ac.start, end: ac.end });
-      setDraggingClipId(audioClipId);
-      setIsDragging(true);
+      flushSync(() => {
+        setDragPreview({ start: ac.start, end: ac.end });
+        setDraggingClipId(audioClipId);
+        setIsDragging(true);
+      });
     },
     [spec.audioClips, spec]
   );
@@ -797,7 +804,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
     };
   }, [isDragging]);
 
-  React.useEffect(() => {
+  useLayoutEffect(() => {
     if (!isDragging) return;
 
     const handleMouseMove = (e: MouseEvent) => {
@@ -815,9 +822,6 @@ const TimelineInner: React.FC<TimelineProps> = ({
       if (isTextClip && textClip) {
         const deltaSeconds = (e.clientX - d.startX) / pixelsPerSecond;
         if (d.handle === 'body') {
-          didDragRef.current = true;
-          const scrollEl = scrollRef.current;
-          if (!scrollEl) return;
           const rawTextTarget = getTextTrackUnderPoint(e.clientX, e.clientY);
           const targetTrackId =
             rawTextTarget && !isTrackLocked(s, rawTextTarget)
@@ -825,23 +829,28 @@ const TimelineInner: React.FC<TimelineProps> = ({
               : d.currentTrackId;
           d.currentTrackId = targetTrackId;
           setDragOverTrackId(targetTrackId);
-          const rect = scrollEl.getBoundingClientRect();
-          const xInView = e.clientX - rect.left;
-          const contentX = scrollEl.scrollLeft + xInView;
-          const time = Math.max(0, contentX / pixelsPerSecond);
           const duration = d.startEnd - d.startStart;
+          /* Move by delta from grab point — not absolute time under cursor (that jumped the clip to the click). */
+          let rawStart = Math.max(0, d.startStart + deltaSeconds);
           const otherText = (s.textClips ?? []).filter(
             (tc) => tc.trackId === targetTrackId && tc.id !== d.clipId
           );
           const snapPoints = getSnapPoints([], totalDuration, currentTimeRef.current, otherText);
           const thresholdSec = SNAP_THRESHOLD_PX / pixelsPerSecond;
-          const { value: snappedTime, snapped } = snapToNearest(time, snapPoints, thresholdSec);
-          if (snapped) setSnapLineTime(snappedTime);
-          else setSnapLineTime(null);
-          const useTime = snapped ? snappedTime : time;
-          const newStart = Math.max(0, useTime);
+          const movedPx = Math.abs(deltaSeconds) * pixelsPerSecond;
+          let useStart = rawStart;
+          if (movedPx >= 2) {
+            const { value: snappedTime, snapped } = snapToNearest(rawStart, snapPoints, thresholdSec);
+            if (snapped) setSnapLineTime(snappedTime);
+            else setSnapLineTime(null);
+            useStart = snapped ? snappedTime : rawStart;
+          } else {
+            setSnapLineTime(null);
+          }
+          const newStart = useStart;
           const newEnd = newStart + duration;
           if (newEnd - newStart >= 0.5) {
+            if (Math.abs(deltaSeconds) * pixelsPerSecond >= 2) didDragRef.current = true;
             d.currentStart = newStart;
             d.currentEnd = newEnd;
             d.currentTimelineStart = newStart;
@@ -861,19 +870,14 @@ const TimelineInner: React.FC<TimelineProps> = ({
       }
 
       if (isAudioClip && audioClip && d.handle === 'body') {
-        didDragRef.current = true;
-        const scrollEl = scrollRef.current;
-        if (!scrollEl) return;
+        const deltaSeconds = (e.clientX - d.startX) / pixelsPerSecond;
         const rawAudioTarget = getAudioTrackUnderPoint(e.clientX, e.clientY);
         const targetTrackId =
           rawAudioTarget && !isTrackLocked(s, rawAudioTarget) ? rawAudioTarget : d.currentTrackId;
         d.currentTrackId = targetTrackId;
         setDragOverTrackId(targetTrackId);
-        const rect = scrollEl.getBoundingClientRect();
-        const xInView = e.clientX - rect.left;
-        const contentX = scrollEl.scrollLeft + xInView;
-        const time = Math.max(0, contentX / pixelsPerSecond);
         const dur = d.audioDurSec ?? audioClip.end - audioClip.start;
+        let rawStart = Math.max(0, d.startTimelineStart + deltaSeconds);
         const otherAudio = getAudioClipsForTrack(s, targetTrackId).filter((a) => a.id !== d.clipId);
         const snapPoints = getSnapPoints(
           otherAudio.map((a) => ({
@@ -885,12 +889,18 @@ const TimelineInner: React.FC<TimelineProps> = ({
           currentTimeRef.current
         );
         const thresholdSec = SNAP_THRESHOLD_PX / pixelsPerSecond;
-        const { value: snappedTime, snapped } = snapToNearest(time, snapPoints, thresholdSec);
-        if (snapped) setSnapLineTime(snappedTime);
-        else setSnapLineTime(null);
-        const useTime = snapped ? snappedTime : time;
-        const newStart = Math.max(0, useTime);
+        const movedPxAudio = Math.abs(deltaSeconds) * pixelsPerSecond;
+        let newStart = rawStart;
+        if (movedPxAudio >= 2) {
+          const { value: snappedTime, snapped } = snapToNearest(rawStart, snapPoints, thresholdSec);
+          if (snapped) setSnapLineTime(snappedTime);
+          else setSnapLineTime(null);
+          newStart = Math.max(0, snapped ? snappedTime : rawStart);
+        } else {
+          setSnapLineTime(null);
+        }
         const newEnd = newStart + dur;
+        if (movedPxAudio >= 2) didDragRef.current = true;
         d.currentTimelineStart = newStart;
         d.currentStart = newStart;
         d.currentEnd = newEnd;
@@ -900,9 +910,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
       }
 
       if (d.handle === 'body') {
-        didDragRef.current = true;
-        const scrollEl = scrollRef.current;
-        if (!scrollEl) return;
+        const deltaSeconds = (e.clientX - d.startX) / pixelsPerSecond;
         const rawVideoTarget = getVideoTrackUnderPoint(e.clientX, e.clientY);
         if (rawVideoTarget && !isTrackLocked(s, rawVideoTarget)) {
           d.currentTrackId = rawVideoTarget;
@@ -912,18 +920,23 @@ const TimelineInner: React.FC<TimelineProps> = ({
         setDragOverTrackId(
           rawVideoTarget && !isTrackLocked(s, rawVideoTarget) ? rawVideoTarget : null
         );
-        const rect = scrollEl.getBoundingClientRect();
-        const xInView = e.clientX - rect.left;
-        const contentX = scrollEl.scrollLeft + xInView;
-        const time = Math.max(0, contentX / pixelsPerSecond);
+        /* Move by delta from grab — not absolute time under cursor (that snapped the clip start to the click). */
+        let rawTimelineStart = Math.max(0, d.startTimelineStart + deltaSeconds);
         const trackClips = spec.clips.filter((c) => c.trackId === d.currentTrackId && c.id !== d.clipId);
         const totalDur = Math.max(...trackClips.map((c) => c.timelineStart + (c.end - c.start)), 0);
         const snapPoints = getSnapPoints(trackClips, totalDur, currentTimeRef.current);
         const thresholdSec = SNAP_THRESHOLD_PX / pixelsPerSecond;
-        const { value: snappedTime, snapped } = snapToNearest(time, snapPoints, thresholdSec);
-        if (snapped) setSnapLineTime(snappedTime);
-        else setSnapLineTime(null);
-        const useTime = snapped ? snappedTime : time;
+        const movedPxVideo = Math.abs(deltaSeconds) * pixelsPerSecond;
+        let useTime = rawTimelineStart;
+        if (movedPxVideo >= 2) {
+          const { value: snappedTime, snapped } = snapToNearest(rawTimelineStart, snapPoints, thresholdSec);
+          if (snapped) setSnapLineTime(snappedTime);
+          else setSnapLineTime(null);
+          useTime = snapped ? snappedTime : rawTimelineStart;
+        } else {
+          setSnapLineTime(null);
+        }
+        if (movedPxVideo >= 2) didDragRef.current = true;
         d.currentTimelineStart = useTime;
         const clipDur = d.currentEnd - d.currentStart;
         setDragExtentDuration((prev) => Math.max(prev, useTime + clipDur + 5));
@@ -1301,7 +1314,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
 
   const handleTrackContentMouseDown = useCallback(
     (e: React.MouseEvent) => {
-      if ((e.target as HTMLElement).closest('.editor-timeline-clip, .editor-timeline-audio, .editor-timeline-caption, .editor-timeline-overlay, .editor-timeline-text-clip, .editor-timeline-clip-remove')) return;
+      if ((e.target as HTMLElement).closest('.editor-timeline-clip, .editor-timeline-audio, .editor-timeline-caption, .editor-timeline-overlay, .editor-timeline-text-clip')) return;
       e.preventDefault();
       handleScrubStart(e);
     },
@@ -1311,7 +1324,6 @@ const TimelineInner: React.FC<TimelineProps> = ({
   const handleTrackContentClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (!onSeek || totalDuration <= 0) return;
-      if ((e.target as HTMLElement).closest('.editor-timeline-clip-remove')) return;
       const scrollEl = scrollRef.current;
       if (!scrollEl) return;
       const rect = scrollEl.getBoundingClientRect();
@@ -1943,6 +1955,10 @@ const TimelineInner: React.FC<TimelineProps> = ({
                               left: `${leftPx}px`,
                               width: `${widthPx}px`,
                             }}
+                            onMouseDown={(e) => {
+                              if ((e.target as HTMLElement).closest('.editor-timeline-clip-handle')) return;
+                              handleClipMouseDown(e, clip.id, 'body');
+                            }}
                             onClick={(e) => {
                               e.stopPropagation();
                               (e.currentTarget as HTMLElement).focus();
@@ -1977,14 +1993,11 @@ const TimelineInner: React.FC<TimelineProps> = ({
                             {widthPx >= 24 &&
                               clipInViewport &&
                               (isImageClip(clip) ? (
-                                <div
-                                  className="editor-timeline-clip-preview editor-timeline-clip-preview-image"
-                                  onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'body')}
-                                >
+                                <div className="editor-timeline-clip-preview editor-timeline-clip-preview-image">
                                   <img src={getFileUrl(clip.videoPath)} alt="" />
                                 </div>
                               ) : (
-                                <div onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'body')}>
+                                <div>
                                   <ClipVideoPreviewStrip
                                     src={getFileUrl(clip.videoPath)}
                                     sourceStartSec={start}
@@ -1995,27 +2008,13 @@ const TimelineInner: React.FC<TimelineProps> = ({
                                   />
                                 </div>
                               ))}
-                            <span
-                              className="editor-timeline-clip-label"
-                              onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'body')}
-                            >
+                            <span className="editor-timeline-clip-label">
                               {clip.videoPath.split(/[/\\]/).pop()}
                             </span>
                             <div
                               className="editor-timeline-clip-handle editor-handle-right"
                               onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'right')}
                             />
-                            <button
-                              type="button"
-                              className="editor-timeline-clip-remove"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                removeClip(clip.id);
-                              }}
-                              title="Remove clip"
-                            >
-                              ×
-                            </button>
                           </div>
                         );
                       })}
@@ -2038,7 +2037,6 @@ const TimelineInner: React.FC<TimelineProps> = ({
                     className={`editor-timeline-track-content editor-timeline-track-dropzone ${selectedTrackId === track.id ? 'editor-timeline-track-audio-selected' : ''} ${dragOverTrackId === track.id ? 'editor-timeline-track-dropzone--active' : ''} ${isTrackLocked(spec, track.id) ? 'editor-timeline-track-content--locked' : ''}`}
                     style={{ minWidth: totalWidth }}
                     onClick={(e) => {
-                      if ((e.target as HTMLElement).closest('.editor-timeline-clip-remove')) return;
                       if ((e.target as HTMLElement).closest('.editor-timeline-audio')) return;
                       onSelectTrack?.(selectedTrackId === track.id ? null : track.id);
                       handleTrackContentClick(e);
@@ -2111,17 +2109,6 @@ const TimelineInner: React.FC<TimelineProps> = ({
                     <span className="editor-timeline-audio-label">
                       {audioClip.audioPath.split(/[/\\]/).pop()}
                     </span>
-                      <button
-                        type="button"
-                        className="editor-timeline-clip-remove"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          removeAudioClip(audioClip.id);
-                        }}
-                        title="Remove audio clip"
-                      >
-                        ×
-                      </button>
                     </div>
                   );
                 })}
@@ -2143,7 +2130,6 @@ const TimelineInner: React.FC<TimelineProps> = ({
                     className={`editor-timeline-track-content editor-timeline-track-dropzone ${selectedTrackId === track.id ? 'editor-timeline-track-audio-selected' : ''} ${dragOverTrackId === track.id ? 'editor-timeline-track-dropzone--active' : ''} ${isTrackLocked(spec, track.id) ? 'editor-timeline-track-content--locked' : ''}`}
                     style={{ minWidth: totalWidth }}
                     onClick={(e) => {
-                      if ((e.target as HTMLElement).closest('.editor-timeline-clip-remove')) return;
                       onSelectTrack?.(selectedTrackId === track.id ? null : track.id);
                       handleTrackContentClick(e);
                     }}
@@ -2182,10 +2168,13 @@ const TimelineInner: React.FC<TimelineProps> = ({
                             left: `${leftPx}px`,
                             width: `${widthPx}px`,
                           }}
+                          onMouseDown={(e) => {
+                            if ((e.target as HTMLElement).closest('.editor-timeline-clip-handle')) return;
+                            handleTextClipMouseDown(e, tc.id, 'body');
+                          }}
                           onClick={(e) => {
                             e.stopPropagation();
                             (e.currentTarget as HTMLElement).focus();
-                            if ((e.target as HTMLElement).closest('.editor-timeline-clip-remove')) return;
                             if ((e.target as HTMLElement).closest('.editor-timeline-clip-handle')) return;
                             onSelectTextClip?.(isSelected ? null : tc.id);
                           }}
@@ -2204,10 +2193,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
                             className="editor-timeline-clip-handle editor-handle-left"
                             onMouseDown={(e) => handleTextClipMouseDown(e, tc.id, 'left')}
                           />
-                          <span
-                            className="editor-timeline-text-clip-label"
-                            onMouseDown={(e) => handleTextClipMouseDown(e, tc.id, 'body')}
-                          >
+                          <span className="editor-timeline-text-clip-label">
                             {label.slice(0, 20)}
                             {label.length > 20 ? '…' : ''}
                           </span>
@@ -2215,16 +2201,6 @@ const TimelineInner: React.FC<TimelineProps> = ({
                             className="editor-timeline-clip-handle editor-handle-right"
                             onMouseDown={(e) => handleTextClipMouseDown(e, tc.id, 'right')}
                           />
-                          <button
-                            type="button"
-                            className="editor-timeline-clip-remove"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              removeTextClip(tc.id);
-                            }}
-                          >
-                            ×
-                          </button>
                         </div>
                       );
                     })}

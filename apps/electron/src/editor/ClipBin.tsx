@@ -1,5 +1,11 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { IconSearch, IconCheck, IconPlay, IconTrash } from './EditorIcons';
+import {
+  IconSearch,
+  IconPlay,
+  IconTrash,
+  IconMoreVertical,
+  IconMusic,
+} from './EditorIcons';
 import { isImageMediaPath, isAudioMediaPath, isVideoMediaPath } from './media-utils';
 
 export interface VideoAsset {
@@ -49,20 +55,21 @@ const TRANSITION_PRESETS: Array<{ id: string; label: string; description: string
   { id: 'rotate', label: 'Rotate', description: 'A stylized transition for more expressive edits.' },
 ];
 
-function formatSize(bytes?: number): string {
-  if (bytes == null) return '';
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
-}
-
-function getDisplayName(name: string): string {
-  return name.length > 28 ? name.slice(0, 25) + '…' : name;
+function formatMediaDuration(seconds: number): string {
+  if (!Number.isFinite(seconds) || seconds < 0) return '';
+  const s = Math.floor(seconds % 60);
+  const totalMin = Math.floor(seconds / 60);
+  const m = totalMin % 60;
+  const h = Math.floor(totalMin / 60);
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
 }
 
 const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const audioDurRef = useRef<HTMLAudioElement>(null);
   const [hasError, setHasError] = useState(false);
+  const [durationSec, setDurationSec] = useState<number | null>(null);
   const baseName = path.split(/[/\\]/).pop() ?? path;
   const isImage =
     (typeof window !== 'undefined' &&
@@ -82,6 +89,7 @@ const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
 
   useEffect(() => {
     setHasError(false);
+    setDurationSec(null);
   }, [path]);
 
   useEffect(() => {
@@ -89,12 +97,26 @@ const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
     const v = videoRef.current;
     if (!v || hasError) return;
     const handleLoaded = () => {
+      if (Number.isFinite(v.duration) && v.duration > 0) {
+        setDurationSec(v.duration);
+      }
       if (v.duration >= 1) v.currentTime = 1;
     };
     v.addEventListener('loadedmetadata', handleLoaded);
     if (v.readyState >= 1 && v.duration >= 1) v.currentTime = 1;
     return () => v.removeEventListener('loadedmetadata', handleLoaded);
   }, [path, hasError, isImage, isAudio]);
+
+  useEffect(() => {
+    if (!isAudio) return;
+    const a = audioDurRef.current;
+    if (!a) return;
+    const onMeta = () => {
+      if (Number.isFinite(a.duration) && a.duration > 0) setDurationSec(a.duration);
+    };
+    a.addEventListener('loadedmetadata', onMeta);
+    return () => a.removeEventListener('loadedmetadata', onMeta);
+  }, [path, isAudio]);
 
   const url =
     typeof window !== 'undefined' && window.electronAPI?.getFileUrl
@@ -105,6 +127,9 @@ const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
     const i = baseName.lastIndexOf('.');
     return i >= 0 ? baseName.slice(i).toUpperCase() : '';
   })();
+
+  const durationLabel =
+    durationSec != null && durationSec > 0 ? formatMediaDuration(durationSec) : '';
 
   if (isImage) {
     return (
@@ -117,10 +142,20 @@ const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
   if (isAudio) {
     return (
       <div className="media-preview editor-asset-preview editor-asset-preview-audio">
+        <audio
+          ref={audioDurRef}
+          src={url}
+          preload="metadata"
+          className="editor-asset-audio-duration-probe"
+          aria-hidden
+          tabIndex={-1}
+        />
         <span className="editor-asset-audio-icon" aria-hidden>
-          <IconPlay />
+          <IconMusic />
         </span>
-        <span className="editor-asset-audio-label">Audio</span>
+        {durationLabel ? (
+          <span className="editor-asset-duration-badge">{durationLabel}</span>
+        ) : null}
       </div>
     );
   }
@@ -145,13 +180,84 @@ const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
           onError={() => setHasError(true)}
         />
       )}
-      <div className="play-overlay">
-        <IconPlay />
-      </div>
       {hasError && (
         <span className="editor-clip-thumb-fallback editor-clip-thumb-fallback-visible">
           <IconPlay />
         </span>
+      )}
+      {durationLabel ? (
+        <span className="editor-asset-duration-badge">{durationLabel}</span>
+      ) : null}
+    </div>
+  );
+};
+
+const AssetOverflowMenu: React.FC<{
+  name: string;
+  inTimeline: boolean;
+  canRemove: boolean;
+  onRemove?: () => void;
+  isOpen: boolean;
+  onToggle: () => void;
+  onClose: () => void;
+}> = ({ name, inTimeline, canRemove, onRemove, isOpen, onToggle, onClose }) => {
+  const wrapRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const onDoc = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) onClose();
+    };
+    document.addEventListener('mousedown', onDoc);
+    return () => document.removeEventListener('mousedown', onDoc);
+  }, [isOpen, onClose]);
+
+  return (
+    <div className="editor-asset-overflow-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className="editor-asset-overflow-trigger"
+        aria-expanded={isOpen}
+        aria-haspopup="menu"
+        title="Actions"
+        aria-label={`Actions for ${name}`}
+        onClick={(e) => {
+          e.stopPropagation();
+          e.preventDefault();
+          onToggle();
+        }}
+        onPointerDown={(e) => e.stopPropagation()}
+      >
+        <IconMoreVertical />
+      </button>
+      {isOpen && (
+        <div className="editor-asset-overflow-menu" role="menu">
+          {inTimeline && (
+            <div className="editor-asset-overflow-muted" role="presentation">
+              In timeline
+            </div>
+          )}
+          {canRemove && onRemove && (
+            <button
+              type="button"
+              role="menuitem"
+              className="editor-asset-overflow-item editor-asset-overflow-item--danger"
+              onClick={(e) => {
+                e.stopPropagation();
+                onClose();
+                void onRemove();
+              }}
+            >
+              <IconTrash className="editor-asset-overflow-item-icon" />
+              Remove from library
+            </button>
+          )}
+          {!canRemove && !inTimeline && (
+            <div className="editor-asset-overflow-muted" role="presentation">
+              Drag to timeline to add
+            </div>
+          )}
+        </div>
       )}
     </div>
   );
@@ -178,6 +284,7 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
   const [isLoading, setIsLoading] = useState(false);
   const [activeTab, setActiveTab] = useState<ClipBinTab>('assets');
   const [assetFilter, setAssetFilter] = useState<AssetFilter>('all');
+  const [assetMenuPath, setAssetMenuPath] = useState<string | null>(null);
   const clipsInTimelineSet = useMemo(
     () => new Set(clipsInTimeline),
     [clipsInTimeline]
@@ -359,10 +466,10 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
             ) : (
               filteredVideos.map((v) => {
                 const inTimeline = clipsInTimelineSet.has(v.path);
-                const tags = assetTags[v.path]?.tags ?? [];
                 const canRemoveFromLibrary =
                   Boolean(onRemoveProjectAsset) &&
                   (projectLibraryAssetPaths?.has(v.path) ?? false);
+                const menuOpen = assetMenuPath === v.path;
                 return (
                   <div
                     key={v.path}
@@ -373,52 +480,29 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
                       e.dataTransfer.setData('text/plain', v.name);
                       e.dataTransfer.effectAllowed = 'copy';
                     }}
-                    title="Drag to timeline to add clip"
+                    title={
+                      v.displayName?.trim()
+                        ? `${v.displayName} — drag to timeline`
+                        : `${v.name} — drag to timeline`
+                    }
                   >
                     <div className="editor-asset-thumb editor-asset-thumb-wrap">
                       <AssetThumb path={v.path} />
-                      {canRemoveFromLibrary && (
-                        <button
-                          type="button"
-                          className="editor-asset-remove-btn"
-                          title="Remove from project library"
-                          aria-label={`Remove ${v.name} from project library`}
-                          onPointerDown={(e) => e.stopPropagation()}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            e.preventDefault();
-                            void onRemoveProjectAsset?.(v.path);
-                          }}
-                        >
-                          <IconTrash />
-                        </button>
-                      )}
-                    </div>
-                    <div className="media-info editor-asset-info">
-                      <div className="media-name editor-asset-name" title={v.name}>
-                        {getDisplayName(v.displayName?.trim() ? v.displayName : v.name)}
-                      </div>
-                      <div className="media-meta editor-asset-meta">
-                        {v.size != null && <span>{formatSize(v.size)}</span>}
-                        {inTimeline && (
-                          <span className="editor-asset-in-timeline">
-                            <IconCheck className="editor-asset-in-timeline-icon" />
-                            In timeline
-                          </span>
-                        )}
-                      </div>
-                      {tags.length > 0 && (
-                        <div className="media-tags editor-asset-tags">
-                          {tags.slice(0, 2).map((tag) => (
-                            <span key={tag} className="tag">
-                              {tag}
-                            </span>
-                          ))}
-                          {tags.length > 2 && (
-                            <span className="tag-more">+{tags.length - 2}</span>
-                          )}
-                        </div>
-                      )}
+                      <AssetOverflowMenu
+                        name={v.name}
+                        inTimeline={inTimeline}
+                        canRemove={canRemoveFromLibrary}
+                        onRemove={
+                          canRemoveFromLibrary
+                            ? () => onRemoveProjectAsset?.(v.path)
+                            : undefined
+                        }
+                        isOpen={menuOpen}
+                        onToggle={() =>
+                          setAssetMenuPath((p) => (p === v.path ? null : v.path))
+                        }
+                        onClose={() => setAssetMenuPath(null)}
+                      />
                     </div>
                   </div>
                 );

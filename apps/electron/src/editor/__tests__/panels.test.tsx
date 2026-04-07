@@ -79,7 +79,7 @@ describe('extracted editor panels', () => {
     expect(screen.getByTitle(/Play \(Space\)/)).toBeInTheDocument();
   });
 
-  it('EditorLayout composes toolbar, transport, and timeline regions', () => {
+  it('EditorLayout renders with dockview and exposes panel content', () => {
     const { container } = render(
       <EditorPlaybackProvider
         value={{
@@ -100,6 +100,8 @@ describe('extracted editor panels', () => {
         >
           <EditorProjectProvider value={mockProject}>
             <EditorLayout
+              chatCollapsed={false}
+              onToggleChatCollapsed={vi.fn()}
               chatColumnStyle={{ width: 200 }}
               topRowStyle={{ gridTemplateColumns: '1fr' }}
               onLeftPanelResizeStart={vi.fn()}
@@ -108,7 +110,8 @@ describe('extracted editor panels', () => {
               bottomAreaStyle={{ height: 200 }}
               leftPanel={<div data-testid="left">L</div>}
               centerPanel={<div data-testid="center">C</div>}
-              chatPanel={<div data-testid="chat">Chat</div>}
+              agentPanel={<div data-testid="agent">Agent</div>}
+              propertiesPanel={<div data-testid="properties">Properties</div>}
               toolbar={<div data-testid="tb">toolbar</div>}
               transport={<div data-testid="tr">transport</div>}
               timeline={<div data-testid="tl">timeline</div>}
@@ -117,7 +120,8 @@ describe('extracted editor panels', () => {
         </EditorSelectionProvider>
       </EditorPlaybackProvider>
     );
-    expect(container.querySelector('.editor-bottom-area')).toBeTruthy();
+    // DockView root is rendered
+    expect(container.querySelector('.editor-dock-root')).toBeTruthy();
     expect(screen.getByTestId('tb')).toHaveTextContent('toolbar');
     expect(screen.getByTestId('tr')).toHaveTextContent('transport');
     expect(screen.getByTestId('tl')).toHaveTextContent('timeline');

@@ -230,6 +230,31 @@ export const IconLock: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
   </svg>
 );
 
+/** Vertical ellipsis — compact asset card overflow menu */
+export const IconMoreVertical: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <circle cx="12" cy="5" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="12" r="1.5" fill="currentColor" stroke="none" />
+    <circle cx="12" cy="19" r="1.5" fill="currentColor" stroke="none" />
+  </svg>
+);
+
+/** Music note — audio asset placeholder */
+export const IconMusic: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path
+      d="M9 18V5l12-2v13"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={stroke}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    />
+    <circle cx="6" cy="18" r="3" fill="currentColor" stroke="none" />
+    <circle cx="18" cy="16" r="3" fill="currentColor" stroke="none" />
+  </svg>
+);
+
 /** Delete track / remove — trash bin */
 export const IconTrash: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
   <svg {...defaultProps} {...props} viewBox="0 0 24 24">
