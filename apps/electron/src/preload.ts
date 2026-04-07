@@ -4,6 +4,7 @@
 console.log('Preload script starting...');
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import type { AgentMainContext } from './services/agent-provider';
 
 console.log('Electron modules imported');
 
@@ -262,13 +263,18 @@ try {
     updateAssetDisplayName: (payload: { assetId: number; displayName: string | null }) =>
       ipcRenderer.invoke('assets:updateDisplayName', payload) as Promise<{ success: boolean; error?: string }>,
 
-    // ============ OpenCode Agent API (SDK-based) ============
+    // ============ Multi-provider agent API (OpenCode / Codex / Claude Code) ============
 
     agent: {
-      getModels: () => ipcRenderer.invoke('agent:getModels') as Promise<string[]>,
-      getCurrentModel: () => ipcRenderer.invoke('agent:getCurrentModel') as Promise<string>,
-      setModel: (modelId: string) =>
-        ipcRenderer.invoke('agent:setModel', modelId) as Promise<{ success: boolean; error?: string }>,
+      getModels: (ctx: AgentMainContext) =>
+        ipcRenderer.invoke('agent:getModels', ctx) as Promise<string[]>,
+      getCurrentModel: (ctx: AgentMainContext) =>
+        ipcRenderer.invoke('agent:getCurrentModel', ctx) as Promise<string>,
+      setModel: (modelId: string, ctx: AgentMainContext) =>
+        ipcRenderer.invoke('agent:setModel', { modelId, agentContext: ctx }) as Promise<{
+          success: boolean;
+          error?: string;
+        }>,
       send: (params: {
         prompt: string;
         sessionId: string;
@@ -277,14 +283,19 @@ try {
         workspaceFolder: string | null;
         agentMode?: 'explore' | 'edit' | 'studio';
         studioContext?: unknown;
+        agentContext: AgentMainContext;
       }) => ipcRenderer.invoke('agent:send', params),
-      fetchHistory: (workspaceFolder: string | null) =>
-        ipcRenderer.invoke('agent:fetch_history', workspaceFolder),
-      listSessions: (workspaceFolder: string | null) =>
-        ipcRenderer.invoke('agent:list_sessions', workspaceFolder) as Promise<
+      fetchHistory: (workspaceFolder: string | null, ctx: AgentMainContext) =>
+        ipcRenderer.invoke('agent:fetch_history', { workspaceFolder, agentContext: ctx }),
+      listSessions: (workspaceFolder: string | null, ctx: AgentMainContext) =>
+        ipcRenderer.invoke('agent:list_sessions', { workspaceFolder, agentContext: ctx }) as Promise<
           Array<{ id: string; title: string; updatedAt: number }>
         >,
-      loadSession: (payload: { sessionId: string; workspaceFolder: string | null }) =>
+      loadSession: (payload: {
+        sessionId: string;
+        workspaceFolder: string | null;
+        agentContext: AgentMainContext;
+      }) =>
         ipcRenderer.invoke('agent:load_session', payload) as Promise<{
           sessionId: string;
           messages: Array<{
@@ -297,14 +308,24 @@ try {
             toolError?: string;
           }>;
         }>,
-      cancel: () => ipcRenderer.invoke('agent:cancel'),
-      newSession: (sessionId: string) => ipcRenderer.invoke('agent:new_session', sessionId),
-      getCurrentSessionId: () =>
-        ipcRenderer.invoke('agent:get_current_session') as Promise<string | null>,
+      cancel: (ctx: AgentMainContext) => ipcRenderer.invoke('agent:cancel', ctx),
+      newSession: (sessionId: string, ctx: AgentMainContext) =>
+        ipcRenderer.invoke('agent:new_session', { sessionId, agentContext: ctx }),
+      getCurrentSessionId: (ctx: AgentMainContext) =>
+        ipcRenderer.invoke('agent:get_current_session', ctx) as Promise<string | null>,
+      getProviderStatus: (ctx: AgentMainContext) =>
+        ipcRenderer.invoke('agent:provider_status', ctx) as Promise<{
+          kind: string;
+          installed: boolean;
+          version: string | null;
+          authenticated: boolean | null;
+          message?: string;
+        }>,
       permissionResponse: (params: {
         sessionId: string;
         permissionId: string;
         response: 'once' | 'always' | 'reject';
+        agentContext: AgentMainContext;
       }) => ipcRenderer.invoke('agent:permission_response', params),
       onStreamDelta: (callback: (data: { kind?: 'text' | 'reasoning'; text?: string; delta?: string }) => void) => {
         const handler = (_event: Electron.IpcRendererEvent, data: { kind?: 'text' | 'reasoning'; text?: string; delta?: string }) =>

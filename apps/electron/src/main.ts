@@ -162,22 +162,15 @@ import {
   stopBridge,
   registerAgentEditResultHandler,
 } from './services/opencode-bridge';
+import { stopOpenCodeServer } from './services/opencode-service';
+import { getProvider } from './services/agent-registry';
+import { checkProviderStatus } from './services/agent-status';
 import {
-  runAgent,
-  fetchSessionHistory,
-  listWorkspaceSessions,
-  loadOpenCodeSession,
-  cancelAgent,
-  newSession,
-  getCurrentSessionId,
-  respondToPermission,
-  stopOpenCodeServer,
-} from './services/opencode-agent';
-import {
-  getAvailableModels,
-  getCurrentModel,
-  setOpenCodeModel,
-} from './services/opencode-service';
+  defaultAgentMainContext,
+  normalizeProviderKind,
+  type AgentMainContext,
+  type ProviderKind,
+} from './services/agent-provider';
 import {
   getMediaDurationSec,
   retryVideoSegment,
@@ -1337,7 +1330,7 @@ function registerIpcHandlers() {
     }
   );
 
-  // OpenCode agent IPC handlers (SDK-based)
+  // Multi-provider agent IPC (OpenCode / Codex / Claude Code)
   ipcMain.handle(
     'agent:send',
     async (
@@ -1350,27 +1343,41 @@ function registerIpcHandlers() {
         workspaceFolder: string | null;
         agentMode?: 'explore' | 'edit' | 'studio';
         studioContext?: unknown;
+        agentContext?: AgentMainContext;
       }
     ) => {
       const send = (channel: string, data: unknown) => {
         event.sender.send(channel, data);
       };
+      const ctx = params.agentContext ?? defaultAgentMainContext();
+      const kind = normalizeProviderKind(ctx.providerKind);
+      const provider = getProvider(kind);
       try {
-        await runAgent({
+        await provider.runAgent({
           send,
           prompt: params.prompt,
           sessionId: params.sessionId,
           workspaceFolder: params.workspaceFolder,
           agentMode: params.agentMode,
           studioContext: params.studioContext,
+          modelId: ctx.defaultModelId || undefined,
+          ctx,
         });
       } catch (err) {
         if ((err as Error).name !== 'AbortError') {
           const msg = err instanceof Error ? err.message : String(err);
-          if (msg.includes('binary not found') || msg.includes('OpenCode binary')) {
+          if (
+            msg.includes('binary not found') ||
+            msg.includes('ENOENT') ||
+            msg.includes('not found') ||
+            msg.includes('OpenCode binary') ||
+            msg.includes('Codex CLI')
+          ) {
+            const label =
+              kind === 'opencode' ? 'OpenCode' : kind === 'codex' ? 'Codex' : 'Claude Code';
             dialog.showErrorBox(
-              'OpenCode not installed',
-              'OpenCode is required for the AI assistant.\n\nInstall it with:\n  brew install opencode\n\nThen restart SAM.'
+              `${label} not available`,
+              `${label} is required for the AI assistant.\n\nInstall the CLI and ensure it is on your PATH, then restart SAM.`
             );
           }
           send('agent:stream:error', { error: msg });
@@ -1379,27 +1386,30 @@ function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle('agent:getModels', async () => {
+  ipcMain.handle('agent:getModels', async (_e, ctx: AgentMainContext | undefined) => {
+    const c = ctx ?? defaultAgentMainContext();
     try {
-      return await getAvailableModels();
+      return await getProvider(normalizeProviderKind(c.providerKind)).getAvailableModels(c);
     } catch (err) {
       console.error('[Agent] getModels failed:', err);
       return [];
     }
   });
 
-  ipcMain.handle('agent:getCurrentModel', async () => {
+  ipcMain.handle('agent:getCurrentModel', async (_e, ctx: AgentMainContext | undefined) => {
+    const c = ctx ?? defaultAgentMainContext();
     try {
-      return await getCurrentModel();
+      return await getProvider(normalizeProviderKind(c.providerKind)).getCurrentModel(c);
     } catch (err) {
       console.error('[Agent] getCurrentModel failed:', err);
       return '';
     }
   });
 
-  ipcMain.handle('agent:setModel', async (_event, modelId: string) => {
+  ipcMain.handle('agent:setModel', async (_event, payload: { modelId: string; agentContext?: AgentMainContext }) => {
+    const c = payload.agentContext ?? defaultAgentMainContext();
     try {
-      await setOpenCodeModel(modelId);
+      await getProvider(normalizeProviderKind(c.providerKind)).setModel(payload.modelId, c);
       stopOpenCodeServer();
       return { success: true };
     } catch (err) {
@@ -1408,29 +1418,55 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('agent:fetch_history', async (_event, workspaceFolder: string | null) => {
-    try {
-      return await fetchSessionHistory(workspaceFolder);
-    } catch (err) {
-      console.error('[Agent] fetchSessionHistory failed:', err);
-      throw err;
+  ipcMain.handle(
+    'agent:fetch_history',
+    async (_event, payload: { workspaceFolder: string | null; agentContext?: AgentMainContext }) => {
+      const c = payload.agentContext ?? defaultAgentMainContext();
+      try {
+        return await getProvider(normalizeProviderKind(c.providerKind)).fetchSessionHistory(
+          payload.workspaceFolder,
+          c
+        );
+      } catch (err) {
+        console.error('[Agent] fetchSessionHistory failed:', err);
+        throw err;
+      }
     }
-  });
+  );
 
-  ipcMain.handle('agent:list_sessions', async (_event, workspaceFolder: string | null) => {
-    try {
-      return await listWorkspaceSessions(workspaceFolder);
-    } catch (err) {
-      console.error('[Agent] list_sessions failed:', err);
-      return [];
+  ipcMain.handle(
+    'agent:list_sessions',
+    async (_event, payload: { workspaceFolder: string | null; agentContext?: AgentMainContext }) => {
+      const c = payload.agentContext ?? defaultAgentMainContext();
+      try {
+        return await getProvider(normalizeProviderKind(c.providerKind)).listWorkspaceSessions(
+          payload.workspaceFolder,
+          c
+        );
+      } catch (err) {
+        console.error('[Agent] list_sessions failed:', err);
+        return [];
+      }
     }
-  });
+  );
 
   ipcMain.handle(
     'agent:load_session',
-    async (_event, payload: { sessionId: string; workspaceFolder: string | null }) => {
+    async (
+      _event,
+      payload: {
+        sessionId: string;
+        workspaceFolder: string | null;
+        agentContext?: AgentMainContext;
+      }
+    ) => {
+      const c = payload.agentContext ?? defaultAgentMainContext();
       try {
-        return await loadOpenCodeSession(payload.sessionId, payload.workspaceFolder);
+        return await getProvider(normalizeProviderKind(c.providerKind)).loadSession(
+          payload.sessionId,
+          payload.workspaceFolder,
+          c
+        );
       } catch (err) {
         console.error('[Agent] load_session failed:', err);
         throw err;
@@ -1438,25 +1474,45 @@ function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle('agent:cancel', async () => {
-    await cancelAgent();
+  ipcMain.handle('agent:cancel', async (_e, ctx: AgentMainContext | undefined) => {
+    const c = ctx ?? defaultAgentMainContext();
+    await getProvider(normalizeProviderKind(c.providerKind)).cancelAgent();
   });
 
-  ipcMain.handle('agent:new_session', (_event, sessionId: string) => {
-    newSession(sessionId);
+  ipcMain.handle('agent:new_session', (_event, payload: { sessionId: string; agentContext?: AgentMainContext }) => {
+    const c = payload.agentContext ?? defaultAgentMainContext();
+    getProvider(normalizeProviderKind(c.providerKind)).newSession(payload.sessionId);
   });
 
-  ipcMain.handle('agent:get_current_session', () => getCurrentSessionId());
+  ipcMain.handle('agent:get_current_session', (_e, ctx: AgentMainContext | undefined) => {
+    const c = ctx ?? defaultAgentMainContext();
+    return getProvider(normalizeProviderKind(c.providerKind)).getCurrentSessionId();
+  });
 
   ipcMain.handle(
     'agent:permission_response',
     async (
       _event,
-      params: { sessionId: string; permissionId: string; response: 'once' | 'always' | 'reject' }
+      params: {
+        sessionId: string;
+        permissionId: string;
+        response: 'once' | 'always' | 'reject';
+        agentContext?: AgentMainContext;
+      }
     ) => {
-      await respondToPermission(params.sessionId, params.permissionId, params.response);
+      const c = params.agentContext ?? defaultAgentMainContext();
+      await getProvider(normalizeProviderKind(c.providerKind)).respondToPermission(
+        params.sessionId,
+        params.permissionId,
+        params.response
+      );
     }
   );
+
+  ipcMain.handle('agent:provider_status', async (_e, ctx: AgentMainContext | undefined) => {
+    const c = ctx ?? defaultAgentMainContext();
+    return checkProviderStatus(normalizeProviderKind(c.providerKind), c);
+  });
 
   // Editor spec sync for OpenCode bridge
   ipcMain.handle(
@@ -2718,8 +2774,16 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Close database and OpenCode when app quits
+// Close database, stop agent backends, and OpenCode HTTP server when app quits
 app.on('before-quit', () => {
+  const kinds: ProviderKind[] = ['opencode', 'codex', 'claude'];
+  for (const k of kinds) {
+    try {
+      void getProvider(k).cancelAgent();
+    } catch {
+      /* ignore */
+    }
+  }
   stopOpenCodeServer();
   stopBridge();
   closeDatabase();

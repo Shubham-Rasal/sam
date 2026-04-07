@@ -1,3 +1,4 @@
+import type { AgentMainContext } from '../services/agent-provider';
 import {
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
@@ -12,6 +13,7 @@ import {
   LEGACY_SEARCH_DEBOUNCE_KEY,
   TIMELINE_HEIGHT_MAX,
   TIMELINE_HEIGHT_MIN,
+  type AgentProviderKind,
   type EditorLayoutPrefs,
   type GlobalSettings,
 } from './types';
@@ -119,6 +121,11 @@ export function migrateLegacyGlobalSettings(): void {
   }
 }
 
+function parseAgentProvider(value: unknown): AgentProviderKind {
+  if (value === 'opencode' || value === 'codex' || value === 'claude') return value;
+  return 'opencode';
+}
+
 function parseGlobalSettings(raw: string | null): GlobalSettings | null {
   if (!raw) return null;
   try {
@@ -140,7 +147,16 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
       ),
       performanceOverlayEnabled: Boolean(o.performanceOverlayEnabled),
       editorLayout: clampEditorLayoutPrefs(o.editorLayout ?? DEFAULT_EDITOR_LAYOUT),
+      agentProvider: parseAgentProvider(o.agentProvider),
       defaultModelId: typeof o.defaultModelId === 'string' ? o.defaultModelId : '',
+      claudeBinaryPath:
+        typeof o.claudeBinaryPath === 'string' && o.claudeBinaryPath.trim()
+          ? o.claudeBinaryPath.trim()
+          : DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath,
+      codexBinaryPath:
+        typeof o.codexBinaryPath === 'string' && o.codexBinaryPath.trim()
+          ? o.codexBinaryPath.trim()
+          : DEFAULT_GLOBAL_SETTINGS.codexBinaryPath,
     };
   } catch {
     return null;
@@ -195,6 +211,21 @@ export function patchGlobalSettings(partial: Partial<GlobalSettings>): GlobalSet
   if (partial.defaultModelId !== undefined) {
     next.defaultModelId = partial.defaultModelId;
   }
+  if (partial.agentProvider !== undefined) {
+    next.agentProvider = parseAgentProvider(partial.agentProvider);
+  }
+  if (partial.claudeBinaryPath !== undefined) {
+    next.claudeBinaryPath =
+      typeof partial.claudeBinaryPath === 'string' && partial.claudeBinaryPath.trim()
+        ? partial.claudeBinaryPath.trim()
+        : DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath;
+  }
+  if (partial.codexBinaryPath !== undefined) {
+    next.codexBinaryPath =
+      typeof partial.codexBinaryPath === 'string' && partial.codexBinaryPath.trim()
+        ? partial.codexBinaryPath.trim()
+        : DEFAULT_GLOBAL_SETTINGS.codexBinaryPath;
+  }
   writeGlobalSettings(next);
   return next;
 }
@@ -205,4 +236,15 @@ export function loadEditorLayoutFromGlobal(): EditorLayoutPrefs {
 
 export function isPerformanceOverlayEnabled(): boolean {
   return readGlobalSettings().performanceOverlayEnabled;
+}
+
+/** Snapshot for main-process agent IPC (OpenCode / Codex / Claude). */
+export function getAgentMainContext(): AgentMainContext {
+  const g = readGlobalSettings();
+  return {
+    providerKind: g.agentProvider,
+    claudeBinaryPath: g.claudeBinaryPath,
+    codexBinaryPath: g.codexBinaryPath,
+    defaultModelId: g.defaultModelId,
+  };
 }

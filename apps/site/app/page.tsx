@@ -1,112 +1,81 @@
 import Image from "next/image";
 import { SamLogo } from "@/components/SamLogo";
-import { DescribeTheChange } from "@/components/DescribeTheChange";
 import { HomeFooter } from "@/components/HomeFooter";
 
-/** Full-viewport stack: photo stays visible; overlays stay light except a soft bottom fade into #080c14. */
-function FullBleedBackdrop({ imagePriority = false }: { imagePriority?: boolean }) {
+function SamuraiBackdrop() {
   return (
-    <div
-      className="pointer-events-none fixed inset-0 z-0 h-dvh w-full overflow-hidden"
-      aria-hidden
-    >
+    <div className="pointer-events-none fixed inset-0 z-0 h-dvh w-full overflow-hidden" aria-hidden>
       <Image
         src="/sam-home-bg.png"
         alt=""
         fill
-        priority={imagePriority}
+        priority
         className="object-cover object-[55%_22%] sm:object-[52%_18%] lg:object-[48%_14%]"
         sizes="100vw"
       />
-      {/* Narrow left read lane only — was washing out the whole scene at /85 */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(90deg, rgba(5, 7, 12, 0.72) 0%, rgba(5, 7, 12, 0.18) 32%, transparent 58%)",
-        }}
-      />
-      {/* Light top haze for nav / sky */}
-      <div className="absolute inset-0 bg-gradient-to-b from-[#05070c]/25 from-0% to-transparent to-[28%]" />
-      {/* Vertical fade — slightly lighter mid band so UI below the fold stays legible */}
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            "linear-gradient(to bottom, rgba(8, 12, 20, 0) 0%, rgba(8, 12, 20, 0.1) 38%, rgba(8, 12, 20, 0.38) 68%, rgba(8, 12, 20, 0.82) 90%, rgb(8, 12, 20) 100%)",
-        }}
-      />
+      {/* Dark vignette so cards stay readable over the art */}
+      <div className="absolute inset-0 bg-[#080c14]/70" />
     </div>
   );
 }
 
 export default function Home() {
   return (
-    /* No bg here — avoids painting over z-0 backdrop in some stacks; below-fold sections set bg explicitly */
     <div className="relative isolate flex min-h-dvh flex-col overflow-x-hidden">
-      <FullBleedBackdrop imagePriority />
+      <SamuraiBackdrop />
 
-      {/* First fold: title sits a bit higher; editor peeks (~20% of its height) into the viewport */}
-      <div className="relative z-10 flex min-h-dvh shrink-0 flex-col pt-0 pb-0">
-        <nav className="flex shrink-0 items-center justify-between px-8 py-4 sm:py-5">
-          <SamLogo className="h-11 w-11 sm:h-12 sm:w-12" priority />
-        </nav>
-
-        <main className="flex flex-1 flex-col items-center justify-start px-6 pb-6 pt-2 sm:pt-4">
-          <h1 className="max-w-3xl text-center text-5xl font-bold tracking-tight text-white sm:text-6xl lg:text-[72px] lg:leading-[1.08]">
-            Video editor for noobs.
-          </h1>
-
-          <p className="mt-5 max-w-md text-center text-lg text-white/45 sm:mt-6">
-            An AI-native video editor. DM{" "}
-            <a
-              href="https://x.com/bluequbit"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-white/70 underline decoration-white/30 underline-offset-2 transition-colors hover:text-white hover:decoration-white/50"
-            >
-              me
-            </a>{" "}
-            on&nbsp;X for early access.
-          </p>
-        </main>
-      </div>
-
-      {/* No solid bg — fixed backdrop shows through; only the screenshot + chrome read as “the editor” */}
-      <div
-        className="relative z-10 w-full px-4 pb-10 sm:px-8 -mt-96"
-      >
-        <div className="mx-auto w-full max-w-6xl">
-          <div className="overflow-hidden">
-            <div className="flex h-10 shrink-0 items-center gap-2 border-b border-white/10 bg-black/25 px-4 backdrop-blur-md">
-              <span className="size-3 rounded-full bg-[#ff5f57]" aria-hidden />
-              <span className="size-3 rounded-full bg-[#febc2e]" aria-hidden />
-              <span className="size-3 rounded-full bg-[#28c840]" aria-hidden />
-              <span className="flex-1 text-center text-[11px] font-medium tracking-wide text-white/25">
-                SAM — Video Editor
-              </span>
-            </div>
-            <Image
-              src="/images/editor.png"
-              alt="SAM video editor interface"
-              width={1920}
-              height={1080}
-              className="block h-auto w-full object-cover object-[50%_0%] -translate-y-10 sm:-translate-y-3"
-              priority
-              sizes="(min-width: 1280px) 1280px, 100vw"
-            />
+      {/* Nav */}
+      <nav className="relative z-10 flex shrink-0 items-center justify-between px-6 py-4 sm:px-8">
+        <SamLogo className="h-9 w-9 sm:h-10 sm:w-10" priority />
+        <div className="flex items-center gap-3">
+          <div className="hidden items-center gap-2 rounded-full border border-white/10 bg-white/5 px-4 py-1.5 text-[13px] text-white/35 backdrop-blur-sm sm:flex">
+            <svg className="h-3.5 w-3.5 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden>
+              <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35" strokeLinecap="round"/>
+            </svg>
+            Search projects…
           </div>
+          <a
+            href="https://x.com/bluequbit"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/5 px-3.5 py-1.5 text-[13px] font-medium text-white/50 backdrop-blur-sm transition-colors hover:text-white/80"
+          >
+            Early access
+          </a>
         </div>
-      </div>
+      </nav>
 
-      {/* No overflow-y clip (was cutting floating cards). No min-h void — height follows content + padding. */}
-      <div className="relative z-10 shrink-0 overflow-x-hidden bg-gradient-to-b from-transparent via-[#080c14]/12 to-[#080c14] pb-16 pt-20 sm:pb-20 sm:pt-24">
-        <div className="relative mx-auto flex w-full max-w-5xl justify-center px-6">
-          <DescribeTheChange />
+      {/* Project grid */}
+      <main className="relative z-10 flex-1 px-6 pt-6 pb-16 sm:px-8 sm:pt-8">
+        <div className="grid grid-cols-2 gap-5 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5">
+
+          {/* Primary card — editor screenshot */}
+          <div className="group col-span-1 cursor-pointer">
+            <div className="overflow-hidden rounded-xl border border-white/[0.08] bg-white/[0.04] shadow-lg transition-all duration-200 group-hover:border-white/20 group-hover:shadow-[0_0_0_1px_rgba(255,255,255,0.12),0_8px_32px_rgba(0,0,0,0.5)]">
+              {/* Fake window chrome */}
+              <div className="flex h-7 shrink-0 items-center gap-1.5 border-b border-white/[0.07] bg-white/[0.04] px-3">
+                <span className="size-2 rounded-full bg-[#ff5f57]" aria-hidden />
+                <span className="size-2 rounded-full bg-[#febc2e]" aria-hidden />
+                <span className="size-2 rounded-full bg-[#28c840]" aria-hidden />
+              </div>
+              <Image
+                src="/images/editor.png"
+                alt="SAM video editor"
+                width={640}
+                height={360}
+                className="block h-auto w-full object-cover object-top"
+                priority
+                sizes="(min-width: 1280px) 256px, (min-width: 768px) 200px, 50vw"
+              />
+            </div>
+            <p className="mt-2.5 text-[13px] font-semibold text-white/85">SAM — Video Editor</p>
+            <p className="mt-0.5 text-[12px] text-white/35">AI-native. Currently in beta.</p>
+          </div>
+
         </div>
-      </div>
+      </main>
 
-      <div className="relative z-10 bg-[#080c14]">
+      <div className="relative z-10 bg-transparent">
         <HomeFooter />
       </div>
     </div>

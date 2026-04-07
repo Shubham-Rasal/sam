@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { Agentation } from 'agentation';
 import { VideoEditor } from './editor/VideoEditor';
 import { SettingsModal } from './editor/SettingsModal';
+import type { AgentMainContext } from './services/agent-provider';
 import { readGlobalSettings } from './settings/global-settings';
 import { relativePathFromWorkspace } from './editor/workspace-path-utils';
 import { navIcons, navBrandImg } from './nav-icons';
@@ -209,9 +210,9 @@ declare global {
         onStudioContextUpdate: (cb: (patch: unknown) => void) => () => void;
       };
       agent?: {
-        getModels?: () => Promise<string[]>;
-        getCurrentModel?: () => Promise<string>;
-        setModel?: (modelId: string) => Promise<{ success: boolean; error?: string }>;
+        getModels?: (ctx: AgentMainContext) => Promise<string[]>;
+        getCurrentModel?: (ctx: AgentMainContext) => Promise<string>;
+        setModel?: (modelId: string, ctx: AgentMainContext) => Promise<{ success: boolean; error?: string }>;
         send: (params: {
           prompt: string;
           sessionId: string;
@@ -220,8 +221,12 @@ declare global {
           workspaceFolder: string | null;
           agentMode?: 'explore' | 'edit' | 'studio';
           studioContext?: unknown;
+          agentContext: AgentMainContext;
         }) => Promise<void>;
-        fetchHistory?: (workspaceFolder: string | null) => Promise<{
+        fetchHistory?: (
+          workspaceFolder: string | null,
+          ctx: AgentMainContext
+        ) => Promise<{
           sessionId: string;
           messages: Array<{
             role: 'user' | 'assistant' | 'tool';
@@ -233,10 +238,14 @@ declare global {
             toolError?: string;
           }>;
         }>;
-        listSessions?: (workspaceFolder: string | null) => Promise<Array<{ id: string; title: string; updatedAt: number }>>;
+        listSessions?: (
+          workspaceFolder: string | null,
+          ctx: AgentMainContext
+        ) => Promise<Array<{ id: string; title: string; updatedAt: number }>>;
         loadSession?: (payload: {
           sessionId: string;
           workspaceFolder: string | null;
+          agentContext: AgentMainContext;
         }) => Promise<{
           sessionId: string;
           messages: Array<{
@@ -249,13 +258,21 @@ declare global {
             toolError?: string;
           }>;
         }>;
-        cancel: () => Promise<void>;
-        newSession: (sessionId: string) => Promise<void>;
-        getCurrentSessionId?: () => Promise<string | null>;
+        cancel: (ctx: AgentMainContext) => Promise<void>;
+        newSession: (sessionId: string, ctx: AgentMainContext) => Promise<void>;
+        getCurrentSessionId?: (ctx: AgentMainContext) => Promise<string | null>;
+        getProviderStatus?: (ctx: AgentMainContext) => Promise<{
+          kind: string;
+          installed: boolean;
+          version: string | null;
+          authenticated: boolean | null;
+          message?: string;
+        }>;
         permissionResponse?: (params: {
           sessionId: string;
           permissionId: string;
           response: 'once' | 'always' | 'reject';
+          agentContext: AgentMainContext;
         }) => Promise<void>;
         onStreamDelta?: (callback: (data: { kind?: 'text' | 'reasoning'; text?: string; delta?: string }) => void) => () => void;
         onPart?: (callback: (data: { type: string; text?: string }) => void) => () => void;
@@ -293,6 +310,7 @@ declare global {
           trackId?: string;
         }) => Promise<void>;
         onPlanUpdate?: (callback: (data: unknown) => void) => () => void;
+        onAssetProduced?: (callback: (data: { path: string; kind: 'frame' | 'clip' }) => void) => () => void;
       };
       videoUnderstanding?: {
         enqueue: (assetPath: string, options?: { workspaceId?: number | null; workspaceFolder?: string | null }) => Promise<{ queuePosition: number }>;

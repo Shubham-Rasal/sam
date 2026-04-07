@@ -1,5 +1,8 @@
 /** Shared settings types (global localStorage + per-workspace file). */
 
+/** In-editor agent backend — must match {@link ProviderKind} in `services/agent-provider.ts`. */
+export type AgentProviderKind = 'opencode' | 'codex' | 'claude';
+
 export const GLOBAL_SETTINGS_STORAGE_KEY = 'sam.settings.v1';
 
 /** Legacy keys migrated into {@link GLOBAL_SETTINGS_STORAGE_KEY} once. */
@@ -35,8 +38,14 @@ export interface GlobalSettings {
   itemsPerPage: number;
   performanceOverlayEnabled: boolean;
   editorLayout: EditorLayoutPrefs;
-  /** OpenCode default model id (optional). */
+  /** Active in-editor agent backend (OpenCode, Codex CLI, or Claude Code). */
+  agentProvider: AgentProviderKind;
+  /** Default model id for the active provider (OpenCode model id or Codex/Claude slug). */
   defaultModelId: string;
+  /** Path to `claude` executable (default name resolves via PATH). */
+  claudeBinaryPath: string;
+  /** Path to `codex` executable (default name resolves via PATH). */
+  codexBinaryPath: string;
 }
 
 export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
@@ -45,7 +54,10 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   itemsPerPage: DEFAULT_ITEMS_PER_PAGE,
   performanceOverlayEnabled: false,
   editorLayout: { ...DEFAULT_EDITOR_LAYOUT },
+  agentProvider: 'opencode',
   defaultModelId: '',
+  claudeBinaryPath: 'claude',
+  codexBinaryPath: 'codex',
 };
 
 export interface WorkspaceSettingsFile {

@@ -112,8 +112,6 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
           <DraggableVideoOverlay
             spec={spec}
             currentTime={currentTime}
-            width={compositionWidth}
-            height={compositionHeight}
             selectedClipId={selectedClipId ?? null}
             onSelectClip={onSelectClip}
             onClipChange={onClipChange}

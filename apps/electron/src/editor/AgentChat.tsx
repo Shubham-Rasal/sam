@@ -1,5 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import type { AgentMainContext } from '../services/agent-provider';
+import { getAgentMainContext, patchGlobalSettings, readGlobalSettings } from '../settings/global-settings';
+import type { AgentProviderKind } from '../settings/types';
 import { ChatMarkdown } from './ChatMarkdown';
 
 function formatModelDisplayName(model: string): string {
@@ -12,6 +15,12 @@ function agentModeLabel(mode: 'explore' | 'edit' | 'studio'): 'Explore' | 'Edit'
   if (mode === 'explore') return 'Explore';
   if (mode === 'studio') return 'Studio';
   return 'Edit';
+}
+
+function agentProviderLabel(p: AgentProviderKind): string {
+  if (p === 'opencode') return 'OpenCode';
+  if (p === 'codex') return 'Codex';
+  return 'Claude Code';
 }
 
 /** Electron: real path for a File from input/drag; empty if unavailable. */
@@ -356,6 +365,8 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
   const modeMenuRef = useRef<HTMLDivElement>(null);
   const modelMenuRef = useRef<HTMLDivElement>(null);
   const sessionsMenuRef = useRef<HTMLDivElement>(null);
+  /** Portal mounts the session list on `document.body`; clicks must not be treated as "outside" the menu. */
+  const sessionsDropdownPortalRef = useRef<HTMLUListElement>(null);
   const sessionsBtnRef = useRef<HTMLButtonElement>(null);
   const [sessionsDropdownPos, setSessionsDropdownPos] = useState<{ top: number; left: number; minWidth: number } | null>(null);
   const moreMenuRef = useRef<HTMLDivElement>(null);
@@ -374,6 +385,15 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [importBusy, setImportBusy] = useState(false);
   const [importNotice, setImportNotice] = useState<string | null>(null);
+  /** Bumps when global agent provider (or related settings) change so IPC uses fresh context. */
+  const [agentSettingsRev, setAgentSettingsRev] = useState(0);
+  const [providerMenuOpen, setProviderMenuOpen] = useState(false);
+  const providerMenuRef = useRef<HTMLDivElement>(null);
+
+  const agentCtx: AgentMainContext = useMemo(() => {
+    void agentSettingsRev;
+    return getAgentMainContext();
+  }, [agentSettingsRev]);
 
   const chatTitle = useMemo(() => {
     const first = messages.find((m) => m.role === 'user');
@@ -428,7 +448,15 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
       if (modeMenuRef.current && !modeMenuRef.current.contains(t)) setModeMenuOpen(false);
       if (modelMenuRef.current && !modelMenuRef.current.contains(t)) setModelMenuOpen(false);
       if (moreMenuRef.current && !moreMenuRef.current.contains(t)) setMoreMenuOpen(false);
-      if (sessionsMenuRef.current && !sessionsMenuRef.current.contains(t)) setSessionsMenuOpen(false);
+      if (providerMenuRef.current && !providerMenuRef.current.contains(t)) setProviderMenuOpen(false);
+      {
+        const inSessionsTrigger = sessionsMenuRef.current?.contains(t);
+        const inSessionsPortal = sessionsDropdownPortalRef.current?.contains(t);
+        if (!inSessionsTrigger && !inSessionsPortal) {
+          setSessionsMenuOpen(false);
+          setSessionsDropdownPos(null);
+        }
+      }
     };
     document.addEventListener('mousedown', onDown);
     return () => document.removeEventListener('mousedown', onDown);
@@ -445,45 +473,66 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, rawStreamingText, displayStreamingText, streamingReasoning, activeTools, streamingTodos]);
 
-  // Load available models and current model on mount
+  // Load available models and current model when provider settings change
   useEffect(() => {
     const api = window.electronAPI?.agent as
-      | { getModels?: () => Promise<string[]>; getCurrentModel?: () => Promise<string> }
+      | {
+          getModels?: (ctx: AgentMainContext) => Promise<string[]>;
+          getCurrentModel?: (ctx: AgentMainContext) => Promise<string>;
+        }
       | undefined;
     if (!api?.getModels || !api?.getCurrentModel) return;
     setModelsLoading(true);
-    Promise.all([api.getModels(), api.getCurrentModel()])
+    const ctx = getAgentMainContext();
+    Promise.all([api.getModels(ctx), api.getCurrentModel(ctx)])
       .then(([modelList, model]) => {
         setModels(modelList);
         setCurrentModel(model || '');
       })
       .catch(() => setModels([]))
       .finally(() => setModelsLoading(false));
-  }, []);
+  }, [agentSettingsRev]);
 
   const handleModelChange = useCallback(
     async (modelId: string) => {
-      const agent = window.electronAPI?.agent as { setModel?: (id: string) => Promise<{ success?: boolean }> } | undefined;
+      const agent = window.electronAPI?.agent as
+        | { setModel?: (id: string, ctx: AgentMainContext) => Promise<{ success?: boolean }> }
+        | undefined;
       if (!modelId || !agent?.setModel) return;
-      const result = await agent.setModel(modelId);
-      if (result?.success) setCurrentModel(modelId);
+      const ctx = getAgentMainContext();
+      const result = await agent.setModel(modelId, ctx);
+      if (result?.success) {
+        setCurrentModel(modelId);
+        patchGlobalSettings({ defaultModelId: modelId });
+      }
     },
     []
   );
 
-  // Load chat history from OpenCode session on mount
+  // Load chat history for the active agent provider when workspace or provider changes
   useEffect(() => {
-    const api = window.electronAPI?.agent;
+    const api = window.electronAPI?.agent as
+      | { fetchHistory?: (w: string | null, ctx: AgentMainContext) => Promise<{ sessionId: string; messages: unknown[] }> }
+      | undefined;
     if (!api?.fetchHistory) return;
+    const ctx = getAgentMainContext();
     api
-      .fetchHistory(workspaceFolder)
+      .fetchHistory(workspaceFolder, ctx)
       .then(({ sessionId, messages }) => {
         if (sessionId) {
           sessionIdRef.current = sessionId;
           setActiveSessionId(sessionId);
         }
         setMessages(
-          messages.map((m) => ({
+          (messages as Array<{
+            role: 'user' | 'assistant' | 'tool';
+            text: string;
+            toolName?: string;
+            toolStatus?: 'completed' | 'error';
+            toolInput?: Record<string, unknown>;
+            toolOutput?: string;
+            toolError?: string;
+          }>).map((m) => ({
             role: m.role,
             kind: m.role === 'tool' ? 'tool' : undefined,
             text: m.text,
@@ -498,15 +547,20 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
       .catch(() => {
         // No history or error — start with empty chat
       });
-  }, [workspaceFolder]);
+  }, [workspaceFolder, agentSettingsRev]);
 
   const refreshSessionsList = useCallback(async () => {
     const api = window.electronAPI?.agent as
-      | { listSessions?: (w: string | null) => Promise<Array<{ id: string; title: string; updatedAt: number }>> }
+      | {
+          listSessions?: (
+            w: string | null,
+            ctx: AgentMainContext
+          ) => Promise<Array<{ id: string; title: string; updatedAt: number }>>;
+        }
       | undefined;
     if (!api?.listSessions) return;
     try {
-      const list = await api.listSessions(workspaceFolderRef.current);
+      const list = await api.listSessions(workspaceFolderRef.current, getAgentMainContext());
       setSessions(list);
     } catch {
       /* ignore */
@@ -528,12 +582,17 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
       setSessionsDropdownPos({ top: r.bottom + 4, left: Math.max(8, left), minWidth: dropW });
     }
     const api = window.electronAPI?.agent as
-      | { listSessions?: (w: string | null) => Promise<Array<{ id: string; title: string; updatedAt: number }>> }
+      | {
+          listSessions?: (
+            w: string | null,
+            ctx: AgentMainContext
+          ) => Promise<Array<{ id: string; title: string; updatedAt: number }>>;
+        }
       | undefined;
     if (!api?.listSessions) return;
     setSessionsLoading(true);
     try {
-      setSessions(await api.listSessions(workspaceFolderRef.current));
+      setSessions(await api.listSessions(workspaceFolderRef.current, getAgentMainContext()));
     } finally {
       setSessionsLoading(false);
     }
@@ -546,6 +605,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
             loadSession?: (p: {
               sessionId: string;
               workspaceFolder: string | null;
+              agentContext: AgentMainContext;
             }) => Promise<{
               sessionId: string;
               messages: Array<{
@@ -566,6 +626,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
         const { sessionId: sid, messages: raw } = await api.loadSession({
           sessionId,
           workspaceFolder: workspaceFolderRef.current,
+          agentContext: getAgentMainContext(),
         });
         sessionIdRef.current = sid;
         setActiveSessionId(sid);
@@ -621,9 +682,9 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
     const unsubDone = api.onDone?.((donePayload?: { cancelled?: boolean }) => {
       void refreshSessionsList();
       const sync = window.electronAPI?.agent as
-        | { getCurrentSessionId?: () => Promise<string | null> }
+        | { getCurrentSessionId?: (ctx: AgentMainContext) => Promise<string | null> }
         | undefined;
-      void sync?.getCurrentSessionId?.().then((id) => {
+      void sync?.getCurrentSessionId?.(getAgentMainContext()).then((id) => {
         if (id) setActiveSessionId(id);
       });
       setIsRunning(false);
@@ -787,6 +848,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
           currentTime: currentTimeRef.current,
           workspaceFolder,
           agentMode,
+          agentContext: getAgentMainContext(),
           ...(agentMode === 'studio' && studioContext != null ? { studioContext } : {}),
         });
       } catch (err) {
@@ -806,7 +868,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
     onAgentChatClear?.();
     sessionIdRef.current = '';
     setActiveSessionId(null);
-    window.electronAPI?.agent?.newSession?.('');
+    window.electronAPI?.agent?.newSession?.('', getAgentMainContext());
     setMessages([]);
     setRawStreamingText('');
     setStreamingReasoning('');
@@ -819,7 +881,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
 
   const handleCancel = useCallback(async () => {
     try {
-      await window.electronAPI?.agent?.cancel?.();
+      await window.electronAPI?.agent?.cancel?.(getAgentMainContext());
     } catch {
       /* ignore */
     }
@@ -853,11 +915,22 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
         sessionId: pendingPermission.sessionId,
         permissionId: pendingPermission.permissionId,
         response,
+        agentContext: getAgentMainContext(),
       });
       setPendingPermission(null);
     },
     [pendingPermission]
   );
+
+  const handleProviderChange = useCallback((next: AgentProviderKind) => {
+    patchGlobalSettings({ agentProvider: next });
+    setAgentSettingsRev((n) => n + 1);
+    setProviderMenuOpen(false);
+    sessionIdRef.current = '';
+    setActiveSessionId(null);
+    setMessages([]);
+    window.electronAPI?.agent?.newSession?.('', getAgentMainContext());
+  }, []);
 
   // Allow input when agent is waiting for a question answer (question tool running/pending)
   const isWaitingForQuestion =
@@ -1002,8 +1075,8 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
               ref={sessionsBtnRef}
               type="button"
               className="editor-cursor-chat-icon-btn"
-              title="OpenCode sessions — each session is a separate chat thread"
-              aria-label="OpenCode sessions"
+              title="Past chats — switch between threads for this workspace"
+              aria-label="Past chat threads"
               aria-haspopup="listbox"
               aria-expanded={sessionsMenuOpen}
               onClick={() => void openSessionsMenu()}
@@ -1012,9 +1085,10 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
             </button>
             {sessionsMenuOpen && sessionsDropdownPos && createPortal(
               <ul
+                ref={sessionsDropdownPortalRef}
                 className="editor-cursor-chat-dropdown editor-cursor-chat-dropdown--sessions"
                 role="listbox"
-                aria-label="OpenCode chat sessions"
+                aria-label="Chat sessions"
                 style={{
                   position: 'fixed',
                   top: sessionsDropdownPos.top,
@@ -1305,6 +1379,39 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
                   </div>
                 )}
 
+                <div className="editor-cursor-chat-provider-wrap" ref={providerMenuRef}>
+                  <button
+                    type="button"
+                    className="editor-cursor-chat-model-trigger"
+                    aria-haspopup="listbox"
+                    aria-expanded={providerMenuOpen}
+                    title="Agent backend"
+                    onClick={() => {
+                      setProviderMenuOpen((o) => !o);
+                      setModeMenuOpen(false);
+                      setModelMenuOpen(false);
+                    }}
+                  >
+                    <span className="editor-cursor-chat-model-label">{agentProviderLabel(agentCtx.providerKind)}</span>
+                    <IconChevronDown className="editor-cursor-chat-chevron" />
+                  </button>
+                  {providerMenuOpen && (
+                    <ul className="editor-cursor-chat-dropdown" role="listbox" aria-label="Agent provider">
+                      {(['opencode', 'codex', 'claude'] as const).map((p) => (
+                        <li key={p}>
+                          <button
+                            type="button"
+                            className={`editor-cursor-chat-dropdown-item ${agentCtx.providerKind === p ? 'current' : ''}`}
+                            onClick={() => handleProviderChange(p)}
+                          >
+                            {agentProviderLabel(p)}
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+
                 <div className="editor-cursor-chat-model-wrap" ref={modelMenuRef}>
                   <button
                     type="button"
@@ -1315,6 +1422,7 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
                     onClick={() => {
                       setModelMenuOpen((o) => !o);
                       setModeMenuOpen(false);
+                      setProviderMenuOpen(false);
                     }}
                   >
                     <span className="editor-cursor-chat-model-label">

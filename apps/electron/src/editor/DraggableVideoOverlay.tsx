@@ -6,12 +6,9 @@ import {
   isTrackHidden,
   isTrackLocked,
 } from './spec-utils';
-import { getClipTimelineDurationSec, isImageClip } from './media-utils';
+import { getClipTimelineDurationSec } from './media-utils';
 
-const TRIM_SEC_PER_PX = 0.014;
-const MIN_SRC_DURATION = 0.08;
 const HANDLE = 11;
-const EDGE_TRIM = 14;
 const MIN_VISIBLE_PCT = 5;
 /** Match MainComposition timing tolerance so the overlay stays interactive at clip edges. */
 const TIME_COVER_EPS = 1e-3;
@@ -36,7 +33,7 @@ export function getFrontmostVideoClipAtTime(spec: EditSpec, t: number): Clip | n
   return null;
 }
 
-type DragMode = 'move' | 'scale' | 'trim-in' | 'trim-out' | 'crop-left' | 'crop-right' | 'crop-top' | 'crop-bottom';
+type DragMode = 'move' | 'scale' | 'crop-left' | 'crop-right' | 'crop-top' | 'crop-bottom';
 
 interface DragState {
   mode: DragMode;
@@ -46,16 +43,12 @@ interface DragState {
   initialX: number;
   initialY: number;
   initialScale: number;
-  initialStart: number;
-  initialEnd: number;
   initialCrop: Required<ClipCrop>;
 }
 
 interface DraggableVideoOverlayProps {
   spec: EditSpec;
   currentTime: number;
-  width: number;
-  height: number;
   selectedClipId: string | null;
   onSelectClip: (clipId: string | null) => void;
   onClipChange: (clipId: string, updates: Partial<Clip>) => void;
@@ -66,7 +59,6 @@ interface DraggableVideoOverlayProps {
 export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
   spec,
   currentTime,
-  height,
   selectedClipId,
   onSelectClip,
   onClipChange,
@@ -107,33 +99,24 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
       }
 
       if (state.mode.startsWith('crop-')) {
+        // Selection uses transform scale(previewScale); map screen deltas to crop % of the unscaled frame.
+        const sc = Math.max(0.08, state.initialScale);
         const nextCrop = { ...state.initialCrop };
         if (state.mode === 'crop-left') {
-          nextCrop.left = Math.max(0, Math.min(100 - state.initialCrop.right - MIN_VISIBLE_PCT, state.initialCrop.left + dxPct));
+          const d = ((clientX - state.startClientX) / rect.width) * 100 / sc;
+          nextCrop.left = Math.max(0, Math.min(100 - state.initialCrop.right - MIN_VISIBLE_PCT, state.initialCrop.left + d));
         } else if (state.mode === 'crop-right') {
-          nextCrop.right = Math.max(0, Math.min(100 - state.initialCrop.left - MIN_VISIBLE_PCT, state.initialCrop.right - dxPct));
+          const d = ((clientX - state.startClientX) / rect.width) * 100 / sc;
+          nextCrop.right = Math.max(0, Math.min(100 - state.initialCrop.left - MIN_VISIBLE_PCT, state.initialCrop.right - d));
         } else if (state.mode === 'crop-top') {
-          nextCrop.top = Math.max(0, Math.min(100 - state.initialCrop.bottom - MIN_VISIBLE_PCT, state.initialCrop.top + dyPct));
+          const d = ((clientY - state.startClientY) / rect.height) * 100 / sc;
+          nextCrop.top = Math.max(0, Math.min(100 - state.initialCrop.bottom - MIN_VISIBLE_PCT, state.initialCrop.top + d));
         } else if (state.mode === 'crop-bottom') {
-          nextCrop.bottom = Math.max(0, Math.min(100 - state.initialCrop.top - MIN_VISIBLE_PCT, state.initialCrop.bottom - dyPct));
+          const d = ((clientY - state.startClientY) / rect.height) * 100 / sc;
+          nextCrop.bottom = Math.max(0, Math.min(100 - state.initialCrop.top - MIN_VISIBLE_PCT, state.initialCrop.bottom - d));
         }
         onClipChange(state.clipId, { crop: nextCrop });
         return;
-      }
-
-      if (isImageClip(clip)) return;
-
-      const dt = (clientX - state.startClientX) * TRIM_SEC_PER_PX;
-      if (state.mode === 'trim-in') {
-        let start = state.initialStart + dt;
-        start = Math.max(0, Math.min(start, state.initialEnd - MIN_SRC_DURATION));
-        onClipChange(state.clipId, { start });
-        return;
-      }
-      if (state.mode === 'trim-out') {
-        let end = state.initialEnd + dt;
-        end = Math.max(state.initialStart + MIN_SRC_DURATION, end);
-        onClipChange(state.clipId, { end });
       }
     },
     [onClipChange, spec.clips, spec]
@@ -181,8 +164,6 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
       initialX: clip.previewX ?? 50,
       initialY: clip.previewY ?? 50,
       initialScale: clip.previewScale != null && clip.previewScale > 0 ? clip.previewScale : 1,
-      initialStart: clip.start,
-      initialEnd: clip.end,
       initialCrop: {
         left: clip.crop?.left ?? 0,
         right: clip.crop?.right ?? 0,
@@ -206,8 +187,6 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
         bottom: selectedClip.crop?.bottom ?? 0,
       }
     : { left: 0, right: 0, top: 0, bottom: 0 };
-  const isVideo = selectedClip && !isImageClip(selectedClip);
-
   return (
     <div
       ref={containerRef}
@@ -267,9 +246,15 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
             style={{
               position: 'absolute',
               inset: 0,
+              zIndex: 2,
               pointerEvents: 'none',
             }}
           >
+            {/*
+              Cropped-out (letterboxed) regions must capture pointer events. Otherwise hits fall through
+              to .editor-draggable-video-frame (full inset) and start a *move* drag — feels like the
+              video is sliding inside the frame instead of cropping.
+            */}
             <div
               className="editor-draggable-video-crop-mask-segment"
               style={{
@@ -278,6 +263,11 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
                 right: 0,
                 top: 0,
                 height: `${crop.top}%`,
+                pointerEvents: 'auto',
+                cursor: 'default',
+              }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
               }}
             />
             <div
@@ -288,6 +278,11 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
                 width: `${crop.left}%`,
                 top: `${crop.top}%`,
                 bottom: `${crop.bottom}%`,
+                pointerEvents: 'auto',
+                cursor: 'default',
+              }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
               }}
             />
             <div
@@ -298,6 +293,11 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
                 width: `${crop.right}%`,
                 top: `${crop.top}%`,
                 bottom: `${crop.bottom}%`,
+                pointerEvents: 'auto',
+                cursor: 'default',
+              }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
               }}
             />
             <div
@@ -308,6 +308,11 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
                 right: 0,
                 bottom: 0,
                 height: `${crop.bottom}%`,
+                pointerEvents: 'auto',
+                cursor: 'default',
+              }}
+              onMouseDown={(e) => {
+                e.stopPropagation();
               }}
             />
           </div>
@@ -401,41 +406,6 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
             title="Scale"
             onMouseDown={(e) => startDrag(e, 'scale', selectedClip)}
           />
-
-          {isVideo && (
-            <>
-              <div
-                className="editor-preview-video-handle editor-preview-video-handle-trim"
-                style={{
-                  position: 'absolute',
-                  left: -EDGE_TRIM / 2,
-                  top: '50%',
-                  width: EDGE_TRIM,
-                  height: Math.min(48, height * 0.2),
-                  transform: 'translateY(-50%)',
-                  pointerEvents: 'auto',
-                  cursor: 'ew-resize',
-                }}
-                title="Trim in (source)"
-                onMouseDown={(e) => startDrag(e, 'trim-in', selectedClip)}
-              />
-              <div
-                className="editor-preview-video-handle editor-preview-video-handle-trim"
-                style={{
-                  position: 'absolute',
-                  right: -EDGE_TRIM / 2,
-                  top: '50%',
-                  width: EDGE_TRIM,
-                  height: Math.min(48, height * 0.2),
-                  transform: 'translateY(-50%)',
-                  pointerEvents: 'auto',
-                  cursor: 'ew-resize',
-                }}
-                title="Trim out (source)"
-                onMouseDown={(e) => startDrag(e, 'trim-out', selectedClip)}
-              />
-            </>
-          )}
         </div>
       )}
     </div>

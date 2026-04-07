@@ -34,6 +34,11 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
     top: crop?.top ?? 0,
     bottom: crop?.bottom ?? 0,
   };
+  const hasCrop = cr.left > 0 || cr.right > 0 || cr.top > 0 || cr.bottom > 0;
+  const clipPath = hasCrop
+    ? `inset(${cr.top}% ${cr.right}% ${cr.bottom}% ${cr.left}%)`
+    : undefined;
+
   return (
     <AbsoluteFill>
       <div
@@ -45,20 +50,10 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
           height: '100%',
           transform: `translate(-50%, -50%) scale(${sc})`,
           transformOrigin: 'center center',
+          clipPath,
         }}
       >
-        <div
-          style={{
-            position: 'absolute',
-            left: `${cr.left}%`,
-            right: `${cr.right}%`,
-            top: `${cr.top}%`,
-            bottom: `${cr.bottom}%`,
-            overflow: 'hidden',
-          }}
-        >
-          <AbsoluteFill>{children}</AbsoluteFill>
-        </div>
+        <AbsoluteFill>{children}</AbsoluteFill>
       </div>
     </AbsoluteFill>
   );

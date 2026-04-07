@@ -3,6 +3,7 @@ import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import { ToolbarPanel } from '../ToolbarPanel';
 import { TransportBar } from '../TransportBar';
+import { DEFAULT_EDITOR_LAYOUT_PANEL_VISIBILITY } from '../editor-layout-visibility';
 import { EditorLayout } from '../EditorLayout';
 import {
   EditorProjectProvider,
@@ -100,8 +101,7 @@ describe('extracted editor panels', () => {
         >
           <EditorProjectProvider value={mockProject}>
             <EditorLayout
-              chatCollapsed={false}
-              onToggleChatCollapsed={vi.fn()}
+              panelVisibility={DEFAULT_EDITOR_LAYOUT_PANEL_VISIBILITY}
               chatColumnStyle={{ width: 200 }}
               topRowStyle={{ gridTemplateColumns: '1fr' }}
               onLeftPanelResizeStart={vi.fn()}

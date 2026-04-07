@@ -12,7 +12,7 @@ import {
   type GlobalSettings,
   type WorkspaceSettingsFile,
 } from '../settings/types';
-import { readGlobalSettings, writeGlobalSettings } from '../settings/global-settings';
+import { getAgentMainContext, readGlobalSettings, writeGlobalSettings } from '../settings/global-settings';
 import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
 import { IconClose, IconLayers, IconLock, IconSettings } from './EditorIcons';
 
@@ -152,7 +152,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (!open) return;
     const agent = window.electronAPI?.agent;
     if (!agent?.getModels) return;
-    void agent.getModels().then(setModels).catch(() => setModels([]));
+    void agent.getModels(getAgentMainContext()).then(setModels).catch(() => setModels([]));
   }, [open]);
 
   if (!open) return null;
@@ -181,12 +181,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
       const modelId = globalDraft.defaultModelId.trim();
       if (modelId && window.electronAPI.agent?.setModel) {
-        await window.electronAPI.agent.setModel(modelId);
+        await window.electronAPI.agent.setModel(modelId, getAgentMainContext());
       }
     } else {
       const modelId = globalDraft.defaultModelId.trim();
       if (modelId && window.electronAPI.agent?.setModel) {
-        await window.electronAPI.agent.setModel(modelId);
+        await window.electronAPI.agent.setModel(modelId, getAgentMainContext());
       }
     }
     onAfterSave?.();

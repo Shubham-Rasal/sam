@@ -577,6 +577,128 @@ body {
   height: 15px;
 }
 
+/* Layout modifiers (grid) — panel visibility + reset */
+.editor-layout-modifiers-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.editor-nav-icon-btn.editor-layout-modifiers-trigger--open {
+  color: #f4f4f5;
+  background: rgba(255, 255, 255, 0.09);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.editor-layout-modifiers-menu {
+  padding: 3px 4px;
+  border-radius: 8px;
+  background: #1a1a1c;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.42);
+}
+
+.editor-layout-modifiers-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.editor-layout-modifiers-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 3px;
+  min-height: 0;
+  border-radius: 4px;
+}
+
+.editor-layout-modifiers-eye {
+  flex-shrink: 0;
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.5);
+  cursor: pointer;
+  transition: background 0.12s, color 0.12s;
+}
+
+.editor-layout-modifiers-eye:hover {
+  background: rgba(255, 255, 255, 0.06);
+  color: #d4d4d8;
+}
+
+.editor-layout-modifiers-eye-icon {
+  width: 13px;
+  height: 13px;
+}
+
+.editor-layout-modifiers-cat-icon {
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.65);
+}
+
+.editor-layout-modifiers-cat-svg {
+  width: 13px;
+  height: 13px;
+}
+
+.editor-layout-modifiers-label {
+  flex: 1;
+  font-size: 0.72rem;
+  font-weight: 500;
+  letter-spacing: 0.01em;
+  color: rgba(244, 244, 245, 0.92);
+  text-align: left;
+  line-height: 1.2;
+}
+
+.editor-layout-modifiers-sep {
+  height: 1px;
+  margin: 3px 2px;
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.editor-layout-modifiers-reset {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 4px 5px;
+  margin-top: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.72);
+  font-size: 0.7rem;
+  font-weight: 500;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s;
+}
+
+.editor-layout-modifiers-reset:hover {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.editor-layout-modifiers-reset-icon {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  opacity: 0.75;
+}
+
 .editor-nav-pill-btn {
   min-height: 32px;
   padding: 0 12px;
@@ -7046,6 +7168,11 @@ body {
   overflow: hidden;
 }
 
+/* Scaled preview + crop/trim handles extend past the letterbox; allow them to paint (not clip). */
+.editor-player-panel.editor-player-panel-with-overlay {
+  overflow: visible;
+}
+
 .editor-player-empty {
   min-height: 220px;
   color: #a1a1aa;
@@ -7107,6 +7234,8 @@ body {
 .editor-player-panel-with-overlay .editor-player-wrapper {
   position: relative;
   z-index: 0;
+  /* Match panel overflow:visible so crop/scale handles are not clipped at edges */
+  overflow: visible;
 }
 
 /* Remotion Player / canvas capture mouse events; disable hit-testing so DraggableVideoOverlay receives drags */
@@ -7141,13 +7270,19 @@ body {
 }
 
 .editor-draggable-video-crop-box {
+  z-index: 2;
   box-shadow: inset 0 0 0 1px rgba(99, 102, 241, 0.2);
 }
 
 .editor-preview-video-handle-crop {
+  z-index: 4;
   background: rgba(99, 102, 241, 0.96);
   border-color: rgba(255, 255, 255, 0.6);
   border-radius: 999px;
+}
+
+.editor-draggable-video-frame {
+  z-index: 1;
 }
 
 .editor-timeline {
@@ -9776,7 +9911,8 @@ body {
 }
 
 .editor-cursor-chat-mode-wrap,
-.editor-cursor-chat-model-wrap {
+.editor-cursor-chat-model-wrap,
+.editor-cursor-chat-provider-wrap {
   position: relative;
 }
 

@@ -33,6 +33,49 @@ export const IconLayers: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
   </svg>
 );
 
+/** 2×2 grid — layout / panel modifiers trigger */
+export const IconLayoutGrid: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <rect x="3" y="3" width="7" height="7" rx="1.5" />
+    <rect x="14" y="3" width="7" height="7" rx="1.5" />
+    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    <rect x="14" y="14" width="7" height="7" rx="1.5" />
+  </svg>
+);
+
+/** Sparkle — AI agent panel */
+export const IconSparkles: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
+    <path d="M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M5.6 18.4l2.1-2.1" />
+    <circle cx="12" cy="12" r="2.5" fill="none" />
+  </svg>
+);
+
+export const IconFolder: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z" />
+  </svg>
+);
+
+/** Document with lines — transcript / properties */
+export const IconFileText: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+    <path d="M14 2v6h6" />
+    <line x1="8" y1="13" x2="16" y2="13" />
+    <line x1="8" y1="17" x2="16" y2="17" />
+    <line x1="8" y1="9" x2="12" y2="9" />
+  </svg>
+);
+
+export const IconRotateCcw: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+    <path d="M3 3v5h5" />
+  </svg>
+);
+
 export const IconHeart: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
   <svg {...defaultProps} {...props} viewBox="0 0 24 24">
     <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="currentColor" stroke="none" />

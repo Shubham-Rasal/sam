@@ -30,7 +30,9 @@ import { ExportProgressDialog } from './ExportProgressDialog';
 import { SilenceRemovalDialog } from './SilenceRemovalDialog';
 import { PerformanceOverlay, shouldShowPerformanceOverlay } from './PerformanceOverlay';
 import { SettingsModal, SETTINGS_OPEN_EVENT } from './SettingsModal';
-import { IconExport, IconClose, IconCode, IconLayers, IconRedo, IconSettings, IconUndo } from './EditorIcons';
+import { IconExport, IconClose, IconCode, IconRedo, IconSettings, IconUndo } from './EditorIcons';
+import { LayoutModifiersMenu } from './LayoutModifiersMenu';
+import { loadEditorLayoutPanelVisibility, saveEditorLayoutPanelVisibility } from './editor-layout-visibility';
 import { PropertiesPanel } from './PropertiesPanel';
 import { useThrottledValue } from './useThrottledValue';
 import { useEditStore } from './useEditStore';
@@ -505,16 +507,10 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [leftPanelWidth, setLeftPanelWidth] = useState(layoutPrefsInitial.leftPanelWidth);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<string | undefined>(undefined);
-  const [chatCollapsed, setChatCollapsed] = useState(() => {
-    try { return localStorage.getItem('sam:chat-collapsed') === '1'; } catch { return false; }
-  });
-  const handleToggleChatCollapsed = useCallback(() => {
-    setChatCollapsed((c) => {
-      const next = !c;
-      try { localStorage.setItem('sam:chat-collapsed', next ? '1' : '0'); } catch { /* ignore */ }
-      return next;
-    });
-  }, []);
+  const [panelVisibility, setPanelVisibility] = useState(() => loadEditorLayoutPanelVisibility());
+  useEffect(() => {
+    saveEditorLayoutPanelVisibility(panelVisibility);
+  }, [panelVisibility]);
 
   /** Bumped to restore DockView panels (Clips, Player, Agent, Timeline) after a tab close or drag-away. */
   const [editorLayoutResetSeq, setEditorLayoutResetSeq] = useState(0);
@@ -3796,15 +3792,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             <IconCode className="editor-nav-pill-icon" />
             Spec
           </button>
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Restore default panels (Clips, Player, Agent, Timeline)"
-            aria-label="Restore default panels"
-            onClick={() => setEditorLayoutResetSeq((n) => n + 1)}
-          >
-            <IconLayers className="editor-nav-icon" />
-          </button>
+          <LayoutModifiersMenu
+            visibility={panelVisibility}
+            onVisibilityChange={setPanelVisibility}
+            onResetDockLayout={() => setEditorLayoutResetSeq((n) => n + 1)}
+          />
           <button
             type="button"
             className="editor-nav-icon-btn"
@@ -3892,8 +3884,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             >
               <EditorLayout
                 layoutResetSeq={editorLayoutResetSeq}
-                chatCollapsed={chatCollapsed}
-                onToggleChatCollapsed={handleToggleChatCollapsed}
+                panelVisibility={panelVisibility}
                 chatColumnStyle={{
                   width: chatWidth,
                   minWidth: CHAT_WIDTH_MIN,
