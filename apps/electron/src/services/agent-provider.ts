@@ -7,7 +7,7 @@ import type { AgentProviderKind } from '../settings/types';
 
 export type ProviderKind = AgentProviderKind;
 
-export type AgentMode = 'explore' | 'edit' | 'studio';
+export type AgentMode = 'explore' | 'edit';
 
 export interface SessionSummary {
   id: string;
@@ -67,7 +67,6 @@ export interface RunAgentParams {
   sessionId: string;
   workspaceFolder: string | null;
   agentMode?: AgentMode;
-  studioContext?: unknown;
   /** Resolved default model for Codex/Claude (from global settings). */
   modelId?: string;
   ctx: AgentMainContext;

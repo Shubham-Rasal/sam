@@ -378,21 +378,13 @@ export async function fetchSessionHistory(workspaceFolder: string | null): Promi
  * This is the core function called for every user message.
  */
 export async function runAgent(params: RunAgentParams): Promise<void> {
-  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit', studioContext } = params;
+  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit' } = params;
   const cwd = workspaceFolder || process.cwd();
 
-  /** UI Explore / Studio → `plan`; UI Edit → `build` (see opencode.json). */
-  const ocAgent =
-    agentMode === 'explore' || agentMode === 'studio' ? 'plan' : 'build';
+  /** UI Explore → `plan`; UI Edit → `build` (see opencode.json). */
+  const ocAgent = agentMode === 'explore' ? 'plan' : 'build';
 
-  let fullPrompt = prompt;
-  if (agentMode === 'studio' && studioContext != null) {
-    try {
-      fullPrompt = `## Studio workspace (JSON)\n\`\`\`json\n${JSON.stringify(studioContext)}\n\`\`\`\n\nUser message:\n${prompt}`;
-    } catch {
-      fullPrompt = `## Studio workspace\n${String(studioContext)}\n\nUser message:\n${prompt}`;
-    }
-  }
+  const fullPrompt = prompt;
 
   log(
     `runAgent called — mode=${agentMode} ocAgent=${ocAgent} prompt="${fullPrompt.slice(0, 80)}"  cwd=${cwd}`

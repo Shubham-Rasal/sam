@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -12,20 +12,26 @@ const geistMono = Geist_Mono({
   subsets: ["latin"],
 });
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#080c14",
+};
+
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
-  title: "SAM — AI-assisted video editor (public beta)",
+  title: "Sam — The AI-native video editor",
   description:
-    "SAM is an agentic video editor in public beta — proprietary, not open source. Timeline and storyboard workflows with a local workspace and Remotion preview.",
+    "Desktop video editor with an AI that runs real timeline tools. DM on X for early access.",
   icons: {
     icon: [{ url: "/sam-logo.png", type: "image/png" }],
     apple: [{ url: "/sam-logo.png", type: "image/png" }],
   },
   openGraph: {
-    title: "SAM — AI-assisted video editor (public beta)",
-    description:
-      "Public beta: agentic editing, local workspace, Remotion preview. Not generally available; not open source.",
-    images: [{ url: "/images/editor.png", width: 1920, height: 1080, alt: "SAM video editor" }],
+    title: "Sam — The AI-native video editor",
+    description: "Desktop AI-native video editor. DM on X for early access.",
+    images: [{ url: "/images/editor.png", width: 1920, height: 1080, alt: "Sam video editor" }],
   },
   twitter: {
     card: "summary_large_image",
@@ -43,7 +49,7 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full scroll-smooth antialiased`}
     >
-      <body className="min-h-full flex flex-col font-sans text-neutral-950">
+      <body className="min-h-full flex flex-col font-sans text-white">
         {children}
       </body>
     </html>

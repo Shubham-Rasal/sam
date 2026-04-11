@@ -33,6 +33,14 @@ describe('normalizeWorkspaceSettingsFile', () => {
     expect(n.defaultAgentMode).toBe('edit');
     expect(n.defaultActiveTab).toBe('studio');
   });
+
+  it('maps legacy Studio agent mode to Explore', () => {
+    const n = normalizeWorkspaceSettingsFile({
+      version: 1,
+      defaultAgentMode: 'studio',
+    });
+    expect(n.defaultAgentMode).toBe('explore');
+  });
 });
 
 describe('clampPartialEditorLayout', () => {

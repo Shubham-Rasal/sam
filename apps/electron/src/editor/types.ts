@@ -320,4 +320,4 @@ export interface SearchResult {
   score: number;
 }
 
-export type AgentMode = 'explore' | 'edit' | 'studio';
+export type AgentMode = 'explore' | 'edit';

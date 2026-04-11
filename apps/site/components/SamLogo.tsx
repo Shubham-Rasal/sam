@@ -1,6 +1,6 @@
 import Image from "next/image";
 
-/** SAM brand mark — same asset as the app favicon (`apps/electron/public/favicon.png`) */
+/** Sam brand mark — same asset as the app favicon (`apps/electron/public/favicon.png`) */
 export function SamLogo({
   className = "",
   priority = false,
@@ -12,7 +12,7 @@ export function SamLogo({
   return (
     <Image
       src="/sam-logo.png"
-      alt="SAM"
+      alt="Sam"
       width={1024}
       height={1024}
       priority={priority}

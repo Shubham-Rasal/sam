@@ -199,6 +199,8 @@ export interface Workspace {
   created_at: string;
   last_accessed: string;
   asset_count: number;
+  /** First indexed video in this project (for home grid preview); not a DB column on `workspaces`. */
+  preview_video_path?: string | null;
 }
 
 // Search result type

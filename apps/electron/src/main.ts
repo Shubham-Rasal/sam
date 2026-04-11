@@ -18,6 +18,7 @@ import { bundle } from '@remotion/bundler';
 import { makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
 import type { EditSpec, ProjectFontEntry } from './editor/types';
 import { getEditSpecDurationFrames, normalizeSpec } from './editor/spec-utils';
+import { editSpecToFcpxml } from './editor/fcpxml-export';
 
 /**
  * Icons for window / taskbar / dock. Packaged builds use `extraResource` assets;
@@ -147,14 +148,7 @@ import {
   removeAssetFromProject,
 } from './services/project-service';
 import { randomUUID } from 'node:crypto';
-import {
-  parsePromptToJson,
-  generateImageFromPrompt,
-  refineStudioImage,
-} from './services/gemini-service';
-import { extForMime } from './services/studio-assemble-service';
-import type { StudioScene, StudioState, StudioVoiceover } from './studio/studio-types';
-import { generateTts } from './services/tts-service';
+import { parsePromptToJson } from './services/gemini-service';
 import { generateEmbedding } from './services/embedding-service';
 import {
   startBridge,
@@ -1141,195 +1135,6 @@ function registerIpcHandlers() {
     }
   });
 
-  function buildScenePrompt(scene: StudioScene, state: StudioState): string {
-    const refLabels = scene.refIds
-      .map((id) => state.refs.find((r) => r.id === id)?.label)
-      .filter(Boolean);
-    const refLine = refLabels.length ? `Honor these reference subjects: ${refLabels.join(', ')}.` : '';
-    return [
-      state.brief.visualStyle,
-      state.brief.styleNotes,
-      scene.imagePrompt || scene.description,
-      scene.cameraMotion ? `Camera movement: ${scene.cameraMotion}` : '',
-      refLine,
-    ]
-      .filter(Boolean)
-      .join('\n\n');
-  }
-
-  function mimeFromPath(filePath: string): string {
-    const ext = path.extname(filePath).toLowerCase();
-    if (ext === '.png') return 'image/png';
-    if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
-    if (ext === '.webp') return 'image/webp';
-    return 'image/png';
-  }
-
-  function replaceScene(scenes: StudioScene[], next: StudioScene): StudioScene[] {
-    return scenes.map((s) => (s.id === next.id ? next : s));
-  }
-
-  ipcMain.handle(
-    'studio:saveReference',
-    async (
-      _event,
-      payload: { workspaceFolder: string; sourcePath: string }
-    ): Promise<{ path: string; type: 'image' | 'video' }> => {
-      const { workspaceFolder, sourcePath } = payload;
-      if (!workspaceFolder || !sourcePath) throw new Error('workspaceFolder and sourcePath required');
-      const refDir = path.join(workspaceFolder, '.studio', 'refs');
-      await fs.mkdir(refDir, { recursive: true });
-      const ext = path.extname(sourcePath) || '.png';
-      const base = path.basename(sourcePath, ext).replace(/[^a-zA-Z0-9._-]/g, '_') || 'ref';
-      const dest = path.join(refDir, `${base}-${Date.now()}${ext}`);
-      await fs.copyFile(sourcePath, dest);
-      const isVideo = /\.(mp4|webm|mov|mkv|m4v|avi)$/i.test(dest);
-      return { path: dest, type: isVideo ? 'video' : 'image' };
-    }
-  );
-
-  ipcMain.handle(
-    'studio:generateSceneImage',
-    async (
-      event,
-      payload: { workspaceFolder: string; sceneId: string; studioState: StudioState }
-    ): Promise<{ scene: StudioScene }> => {
-      const { workspaceFolder, sceneId, studioState: state } = payload;
-      const scene = state.scenes.find((s) => s.id === sceneId);
-      if (!scene) throw new Error('Scene not found');
-      const styleRef = [state.brief.styleNotes, state.brief.visualStyle].filter(Boolean).join('\n');
-      const prompt = buildScenePrompt(scene, state);
-      const img = await generateImageFromPrompt(prompt, styleRef);
-      const dir = path.join(workspaceFolder, '.studio', 'scenes');
-      await fs.mkdir(dir, { recursive: true });
-      const fileName = `scene-${sceneId}-${Date.now()}${extForMime(img.mimeType)}`;
-      const outPath = path.join(dir, fileName);
-      await fs.writeFile(outPath, Buffer.from(img.base64, 'base64'));
-      const variation: { savedPath: string; previewUrl: string } = {
-        savedPath: outPath,
-        previewUrl: '',
-      };
-      const updated: StudioScene = {
-        ...scene,
-        variations: [variation],
-        activeVariationIndex: 0,
-        status: 'done',
-        errorMessage: undefined,
-      };
-      const nextScenes = replaceScene(state.scenes, updated);
-      event.sender.send('studio:studioContextUpdate', { scenes: nextScenes });
-      return { scene: updated };
-    }
-  );
-
-  ipcMain.handle(
-    'studio:generateImageBatch',
-    async (
-      event,
-      payload: { workspaceFolder: string; sceneId: string; count: number; studioState: StudioState }
-    ): Promise<{ scene: StudioScene }> => {
-      const { workspaceFolder, sceneId, studioState: state, count } = payload;
-      const scene = state.scenes.find((s) => s.id === sceneId);
-      if (!scene) throw new Error('Scene not found');
-      const styleRef = [state.brief.styleNotes, state.brief.visualStyle].filter(Boolean).join('\n');
-      const basePrompt = buildScenePrompt(scene, state);
-      const n = Math.min(4, Math.max(1, count || 4));
-      const dir = path.join(workspaceFolder, '.studio', 'scenes');
-      await fs.mkdir(dir, { recursive: true });
-      const variations: { savedPath: string; previewUrl: string }[] = [];
-      for (let i = 0; i < n; i++) {
-        const img = await generateImageFromPrompt(`${basePrompt}\n\n(Variation ${i + 1} of ${n}.)`, styleRef);
-        const fileName = `scene-${sceneId}-v${i}-${Date.now()}${extForMime(img.mimeType)}`;
-        const outPath = path.join(dir, fileName);
-        await fs.writeFile(outPath, Buffer.from(img.base64, 'base64'));
-        variations.push({ savedPath: outPath, previewUrl: '' });
-      }
-      const updated: StudioScene = {
-        ...scene,
-        variations,
-        activeVariationIndex: 0,
-        status: 'done',
-        errorMessage: undefined,
-      };
-      const nextScenes = replaceScene(state.scenes, updated);
-      event.sender.send('studio:studioContextUpdate', { scenes: nextScenes });
-      return { scene: updated };
-    }
-  );
-
-  ipcMain.handle(
-    'studio:refineSceneImage',
-    async (
-      event,
-      payload: {
-        workspaceFolder: string;
-        sceneId: string;
-        imagePath: string;
-        maskBase64: string;
-        maskMime: string;
-        instruction: string;
-        studioState: StudioState;
-      }
-    ): Promise<{ scene: StudioScene }> => {
-      const { imagePath, maskBase64, maskMime, instruction, studioState: state, sceneId } = payload;
-      const scene = state.scenes.find((s) => s.id === sceneId);
-      if (!scene) throw new Error('Scene not found');
-      const buf = await fs.readFile(imagePath);
-      const sourceBase64 = buf.toString('base64');
-      const sourceMime = mimeFromPath(imagePath);
-      const img = await refineStudioImage({
-        sourceBase64,
-        sourceMime,
-        maskBase64,
-        maskMime,
-        instruction,
-      });
-      const dir = path.join(payload.workspaceFolder, '.studio', 'scenes');
-      await fs.mkdir(dir, { recursive: true });
-      const fileName = `scene-${sceneId}-refine-${Date.now()}${extForMime(img.mimeType)}`;
-      const outPath = path.join(dir, fileName);
-      await fs.writeFile(outPath, Buffer.from(img.base64, 'base64'));
-      const variation = { savedPath: outPath, previewUrl: '' };
-      const updated: StudioScene = {
-        ...scene,
-        variations: [...scene.variations, variation],
-        activeVariationIndex: scene.variations.length,
-        status: 'done',
-        errorMessage: undefined,
-      };
-      const nextScenes = replaceScene(state.scenes, updated);
-      event.sender.send('studio:studioContextUpdate', { scenes: nextScenes });
-      return { scene: updated };
-    }
-  );
-
-  ipcMain.handle(
-    'studio:generateStudioVoiceover',
-    async (
-      event,
-      payload: {
-        workspaceFolder: string;
-        scriptText: string;
-        provider: 'gemini' | 'elevenlabs';
-      }
-    ): Promise<{ voiceover: StudioVoiceover }> => {
-      const res = await generateTts(payload.scriptText, payload.workspaceFolder, {
-        provider: payload.provider,
-      });
-      const voiceover: StudioVoiceover = {
-        scriptText: payload.scriptText,
-        provider: payload.provider,
-        voiceId: '',
-        voiceName: '',
-        savedPath: res.path,
-        durationSeconds: res.durationSeconds,
-        status: 'done',
-      };
-      event.sender.send('studio:studioContextUpdate', { voiceover });
-      return { voiceover };
-    }
-  );
-
   // Multi-provider agent IPC (OpenCode / Codex / Claude Code)
   ipcMain.handle(
     'agent:send',
@@ -1341,8 +1146,7 @@ function registerIpcHandlers() {
         spec: unknown;
         currentTime: number;
         workspaceFolder: string | null;
-        agentMode?: 'explore' | 'edit' | 'studio';
-        studioContext?: unknown;
+        agentMode?: 'explore' | 'edit';
         agentContext?: AgentMainContext;
       }
     ) => {
@@ -1359,7 +1163,6 @@ function registerIpcHandlers() {
           sessionId: params.sessionId,
           workspaceFolder: params.workspaceFolder,
           agentMode: params.agentMode,
-          studioContext: params.studioContext,
           modelId: ctx.defaultModelId || undefined,
           ctx,
         });
@@ -1815,6 +1618,48 @@ function registerIpcHandlers() {
       return null;
     }
   });
+
+  ipcMain.handle(
+    'editor:exportFCPXML',
+    async (
+      _event,
+      spec: unknown,
+      opts: unknown
+    ): Promise<
+      | { success: true; filePath: string }
+      | { success: false; cancelled?: boolean; error?: string }
+    > => {
+      try {
+        const result = await dialog.showSaveDialog({
+          title: 'Export Timeline for DaVinci Resolve',
+          defaultPath: path.join(os.homedir(), 'timeline.xml'),
+          filters: [
+            { name: 'XML (FCP / DaVinci)', extensions: ['xml', 'fcpxml'] },
+            { name: 'All Files', extensions: ['*'] },
+          ],
+        });
+        if (result.canceled || !result.filePath) {
+          return { success: false, cancelled: true };
+        }
+        const o = opts as { fps?: number; width?: number; height?: number; name?: string };
+        const xml = editSpecToFcpxml(spec as EditSpec, {
+          fps: typeof o.fps === 'number' && Number.isFinite(o.fps) && o.fps > 0 ? o.fps : 30,
+          width: typeof o.width === 'number' && Number.isFinite(o.width) && o.width > 0 ? o.width : 1920,
+          height: typeof o.height === 'number' && Number.isFinite(o.height) && o.height > 0 ? o.height : 1080,
+          name: typeof o.name === 'string' ? o.name : undefined,
+        });
+        await fs.writeFile(result.filePath, xml, 'utf-8');
+        shell.showItemInFolder(result.filePath);
+        return { success: true, filePath: result.filePath };
+      } catch (error) {
+        console.error('Error in editor:exportFCPXML:', error);
+        return {
+          success: false,
+          error: error instanceof Error ? error.message : String(error),
+        };
+      }
+    }
+  );
 
   ipcMain.handle('editor:showItemInFolder', async (_event, filePath: string) => {
     try {

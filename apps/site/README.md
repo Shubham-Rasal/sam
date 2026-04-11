@@ -1,11 +1,11 @@
-# SAM marketing site
+# Sam marketing site
 
-Static landing for **SAM** — AI-assisted video editor in **public beta** (**proprietary**, not open source). Next.js App Router, Tailwind CSS v4, `output: "export"` → `out/`.
+Static site for **Sam** — AI-native desktop video editor. Next.js App Router, Tailwind CSS v4, `output: "export"` → `out/`.
 
 ## Commands
 
 ```bash
-cd site
+cd apps/site
 pnpm install
 pnpm dev
 pnpm build
@@ -13,12 +13,13 @@ pnpm build
 
 Set `NEXT_PUBLIC_SITE_URL` when building for production so Open Graph URLs resolve correctly.
 
+“DM for access” uses **private DM compose** only (no public tweet). Set `NEXT_PUBLIC_X_DM_RECIPIENT_ID` to your numeric X user id so the link opens a DM to you with the message prefilled (see `.env.example`).
+
 ## Pages
 
-Footer and nav link to: `/features`, `/workflows`, `/beta`, `/docs`, `/faq`, `/privacy`, `/security`, `/contact`, `/terms`, `/agent-tools`, and `/use-cases/*`. Copy lives in [`lib/site-content.ts`](lib/site-content.ts).
-
-Wire `/contact` and beta signup to your real form or email when ready.
+- `/` — landing
+- `/about` — about Sam
 
 ## Images
 
-Hero visuals: `public/images/sam/`. Regenerate with Gemini nanobanana (see skill docs); copy outputs into that folder.
+Wallpaper: `public/sam_wallpaper.png`. Editor screenshot: `public/images/editor.png`.

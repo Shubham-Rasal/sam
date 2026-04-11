@@ -645,14 +645,34 @@ export function upsertWorkspace(folderPath: string, name?: string): Workspace {
 }
 
 /**
- * Get all workspaces, ordered by last accessed
+ * Get all workspaces, ordered by last accessed.
+ * Includes `preview_video_path`: first indexed video asset path per workspace (for home thumbnails).
  */
 export function getAllWorkspaces(): Workspace[] {
   const database = getDatabase();
-  return database.prepare(`
-    SELECT * FROM workspaces 
-    ORDER BY last_accessed DESC
-  `).all() as Workspace[];
+  return database
+    .prepare(
+      `
+    SELECT
+      w.id,
+      w.name,
+      w.folder_path,
+      w.context_prompt,
+      w.created_at,
+      w.last_accessed,
+      w.asset_count,
+      (
+        SELECT a.path
+        FROM assets a
+        WHERE a.workspace_id = w.id AND a.type = 'video'
+        ORDER BY a.path ASC
+        LIMIT 1
+      ) AS preview_video_path
+    FROM workspaces w
+    ORDER BY w.last_accessed DESC
+  `
+    )
+    .all() as Workspace[];
 }
 
 /**

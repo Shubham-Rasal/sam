@@ -11,9 +11,8 @@ function formatModelDisplayName(model: string): string {
   return tail.replace(/-/g, ' ');
 }
 
-function agentModeLabel(mode: 'explore' | 'edit' | 'studio'): 'Explore' | 'Edit' | 'Studio' {
+function agentModeLabel(mode: 'explore' | 'edit'): 'Explore' | 'Edit' {
   if (mode === 'explore') return 'Explore';
-  if (mode === 'studio') return 'Studio';
   return 'Edit';
 }
 
@@ -255,10 +254,8 @@ interface AgentChatProps {
   workspaceFolder: string | null;
   spec?: unknown;
   currentTime?: number;
-  agentMode?: 'explore' | 'edit' | 'studio';
-  onAgentModeChange?: (mode: 'explore' | 'edit' | 'studio') => void;
-  /** When agentMode is Studio, sent to the agent as JSON context. */
-  studioContext?: unknown;
+  agentMode?: 'explore' | 'edit';
+  onAgentModeChange?: (mode: 'explore' | 'edit') => void;
   /** Called after media is copied into the workspace and registered (refresh asset list). */
   onWorkspaceMediaImport?: () => void;
   /** Lifted from parent — OpenCode todo stream (single IPC subscription in VideoEditor). */
@@ -334,7 +331,6 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
   currentTime = 0,
   agentMode = 'edit',
   onAgentModeChange,
-  studioContext,
   onWorkspaceMediaImport,
   streamingTodos,
   setStreamingTodos,
@@ -468,9 +464,9 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
     };
   }, []);
 
-  // Auto-scroll to bottom
+  // Keep chat anchored at the latest message without visible travel.
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    messagesEndRef.current?.scrollIntoView({ behavior: 'auto', block: 'end' });
   }, [messages, rawStreamingText, displayStreamingText, streamingReasoning, activeTools, streamingTodos]);
 
   // Load available models and current model when provider settings change
@@ -849,7 +845,6 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
           workspaceFolder,
           agentMode,
           agentContext: getAgentMainContext(),
-          ...(agentMode === 'studio' && studioContext != null ? { studioContext } : {}),
         });
       } catch (err) {
         setIsRunning(false);
@@ -861,14 +856,19 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
         setIsRunning(false);
       }
     },
-    [workspaceFolder, spec, agentMode, studioContext, onAgentTurnStart]
+    [workspaceFolder, spec, agentMode, onAgentTurnStart]
   );
 
   const handleNewChat = useCallback(() => {
     onAgentChatClear?.();
-    sessionIdRef.current = '';
-    setActiveSessionId(null);
-    window.electronAPI?.agent?.newSession?.('', getAgentMainContext());
+    // Generate a new session ID so subsequent messages are associated with this
+    // chat and can resume context via the SDK's `resume` option. Without this,
+    // sessionIdRef stays '' and setResumeId is never called → every follow-up
+    // message starts a fresh Claude Code session with no conversation history.
+    const newId = `sam-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    sessionIdRef.current = newId;
+    setActiveSessionId(newId);
+    window.electronAPI?.agent?.newSession?.(newId, getAgentMainContext());
     setMessages([]);
     setRawStreamingText('');
     setStreamingReasoning('');
@@ -1359,21 +1359,6 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
                             <span className="editor-cursor-chat-dropdown-hint">Apply changes to the timeline</span>
                           </button>
                         </li>
-                        <li>
-                          <button
-                            type="button"
-                            className="editor-cursor-chat-dropdown-item"
-                            onClick={() => {
-                              onAgentModeChange('studio');
-                              setModeMenuOpen(false);
-                            }}
-                          >
-                            Studio
-                            <span className="editor-cursor-chat-dropdown-hint">
-                              Plan scenes with the AI Studio workspace
-                            </span>
-                          </button>
-                        </li>
                       </ul>
                     )}
                   </div>
@@ -1622,7 +1607,13 @@ function IconImage() {
 function IconSend() {
   return (
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
-      <path d="M3 8.5l10-4-4 10-.5-4.5L3 8.5z" fill="currentColor" />
+      <path
+        d="M8 12V5M5 8l3-3 3 3"
+        stroke="currentColor"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
     </svg>
   );
 }

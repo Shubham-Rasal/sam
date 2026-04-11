@@ -119,21 +119,14 @@ function handleStreamEventMessage(msg: SDKMessage, send: RunAgentParams['send'])
 }
 
 export async function runClaudeAgent(params: RunAgentParams): Promise<void> {
-  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit', studioContext, ctx } = params;
+  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit', ctx } = params;
   const cwd = workspaceFolder || process.cwd();
   const binaryPath = ctx.claudeBinaryPath.trim() || 'claude';
   const model = (await readModel(ctx, workspaceFolder)).trim() || DEFAULT_MODELS[1]!;
 
   if (sessionId) currentUiSessionId = sessionId;
 
-  let fullPrompt = prompt;
-  if (agentMode === 'studio' && studioContext != null) {
-    try {
-      fullPrompt = `## Studio workspace (JSON)\n\`\`\`json\n${JSON.stringify(studioContext)}\n\`\`\`\n\nUser message:\n${prompt}`;
-    } catch {
-      fullPrompt = `## Studio workspace\n${String(studioContext)}\n\nUser message:\n${prompt}`;
-    }
-  }
+  const fullPrompt = prompt;
 
   const resumeId = sessionId ? await getResumeId(workspaceFolder, sessionId) : undefined;
 
@@ -162,8 +155,7 @@ export async function runClaudeAgent(params: RunAgentParams): Promise<void> {
     });
   };
 
-  const permissionMode =
-    agentMode === 'explore' || agentMode === 'studio' ? 'plan' : 'bypassPermissions';
+  const permissionMode = agentMode === 'explore' ? 'plan' : 'bypassPermissions';
 
   const q = query({
     prompt: fullPrompt,
@@ -219,6 +211,10 @@ export async function runClaudeAgent(params: RunAgentParams): Promise<void> {
           'errors' in msg && Array.isArray((msg as { errors?: string[] }).errors)
             ? (msg as { errors: string[] }).errors.join('; ')
             : 'Claude error';
+        // Save resume ID before returning so the next message can still resume.
+        if (sessionId && sdkSessionId) {
+          await setResumeId(workspaceFolder, sessionId, sdkSessionId);
+        }
         send('agent:stream:error', { error: errText });
         return;
       }

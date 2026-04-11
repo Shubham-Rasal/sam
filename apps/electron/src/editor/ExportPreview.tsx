@@ -1,8 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import type { EditSpec, AspectRatioId, ExportFormatId } from './types';
 import { ASPECT_RATIO_PRESETS, EXPORT_FORMAT_PRESETS } from './types';
-
 const OUTPUT_FPS = 30;
+
+export type ExportConfirmPayload =
+  | { kind: 'video'; width: number; height: number }
+  | { kind: 'timeline-xml'; width: number; height: number };
 
 function formatDuration(seconds: number): string {
   const h = Math.floor(seconds / 3600);
@@ -15,11 +18,8 @@ function formatDuration(seconds: number): string {
   return parts.join(' ');
 }
 
-function getFileName(path: string): string {
-  const sep = path.includes('\\') ? '\\' : '/';
-  const parts = path.split(sep);
-  return parts[parts.length - 1] || path;
-}
+/** Preset id: social / custom video renders, or timeline XML for Resolve / FCP. */
+export type ExportPresetId = ExportFormatId | 'timeline-xml';
 
 interface ExportPreviewProps {
   spec: EditSpec;
@@ -27,13 +27,31 @@ interface ExportPreviewProps {
   inPoint?: number | null;
   outPoint?: number | null;
   aspectRatio?: AspectRatioId;
-  /** Same master output volume as the transport bar (preview and export). */
   outputAudioGain: number;
-  onConfirm: (format: { width: number; height: number }) => void;
+  onConfirm: (payload: ExportConfirmPayload) => void;
   onCancel: () => void;
 }
 
-const FORMAT_ORDER: ExportFormatId[] = ['youtube', 'instagram-reel', 'instagram-square', 'twitter', 'custom'];
+const PRESET_GRID: { id: ExportPresetId; accent?: boolean }[] = [
+  { id: 'youtube' },
+  { id: 'instagram-reel' },
+  { id: 'instagram-square' },
+  { id: 'twitter' },
+  { id: 'custom' },
+  { id: 'timeline-xml', accent: true },
+];
+
+function presetTitle(id: ExportPresetId): string {
+  if (id === 'timeline-xml') return 'DaVinci / FCP';
+  return EXPORT_FORMAT_PRESETS[id].label;
+}
+
+function presetSubtitle(id: ExportPresetId, aspectRatio: AspectRatioId): string {
+  if (id === 'timeline-xml') return 'Timeline XML';
+  if (id === 'custom') return ASPECT_RATIO_PRESETS[aspectRatio].label;
+  const p = EXPORT_FORMAT_PRESETS[id];
+  return p.description ?? `${p.width}×${p.height}`;
+}
 
 export const ExportPreview: React.FC<ExportPreviewProps> = ({
   spec,
@@ -45,133 +63,154 @@ export const ExportPreview: React.FC<ExportPreviewProps> = ({
   onConfirm,
   onCancel,
 }) => {
-  const [exportFormat, setExportFormat] = useState<ExportFormatId>('youtube');
-  const formatPreset = exportFormat === 'custom'
-    ? ASPECT_RATIO_PRESETS[aspectRatio]
-    : EXPORT_FORMAT_PRESETS[exportFormat];
+  const [preset, setPreset] = useState<ExportPresetId>('youtube');
+
+  const formatPreset =
+    preset === 'timeline-xml'
+      ? ASPECT_RATIO_PRESETS[aspectRatio]
+      : preset === 'custom'
+        ? ASPECT_RATIO_PRESETS[aspectRatio]
+        : EXPORT_FORMAT_PRESETS[preset];
+
   const hasRange = inPoint != null && outPoint != null && inPoint < outPoint;
   const exportDuration = hasRange ? outPoint - inPoint : totalDuration;
 
+  const isXml = preset === 'timeline-xml';
+
+  const videoClipCount = spec.clips?.length ?? 0;
+  const audioClipCount = spec.audioClips?.length ?? 0;
+
+  const detailTitle = useMemo(() => {
+    if (isXml) return 'FCPXML timeline';
+    if (preset === 'custom') return `Custom (${ASPECT_RATIO_PRESETS[aspectRatio].label})`;
+    return EXPORT_FORMAT_PRESETS[preset as ExportFormatId].label;
+  }, [isXml, preset, aspectRatio]);
+
   const handleConfirm = () => {
+    if (isXml) {
+      onConfirm({
+        kind: 'timeline-xml',
+        width: formatPreset.width,
+        height: formatPreset.height,
+      });
+      return;
+    }
     onConfirm({
+      kind: 'video',
       width: formatPreset.width,
       height: formatPreset.height,
     });
   };
 
   return (
-    <div className="editor-export-preview-overlay">
-      <div className="editor-export-preview">
-        <h3 className="editor-export-preview-title">Export Preview</h3>
-        <p className="editor-export-preview-subtitle">
-          Choose format and review settings before exporting
-        </p>
-
-        <div className="editor-export-preview-formats">
-          <h4 className="editor-export-preview-formats-title">Format</h4>
-          <div className="editor-export-preview-format-btns">
-            {FORMAT_ORDER.map((id) => {
-              const p = EXPORT_FORMAT_PRESETS[id];
-              const isCustom = id === 'custom';
-              const label = isCustom ? `${p.label} (${ASPECT_RATIO_PRESETS[aspectRatio].label})` : p.label;
-              return (
-                <button
-                  key={id}
-                  type="button"
-                  className={`editor-export-format-btn ${exportFormat === id ? 'active' : ''}`}
-                  onClick={() => setExportFormat(id)}
-                  title={p.description}
-                >
-                  {label}
-                </button>
-              );
-            })}
+    <div className="editor-export-preview-overlay" role="presentation">
+      <div
+        className="editor-export-preview-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="editor-export-dialog-title"
+      >
+        <header className="editor-export-preview-header">
+          <div>
+            <h2 id="editor-export-dialog-title" className="editor-export-preview-headline">
+              Quick export
+            </h2>
+            <p className="editor-export-preview-lede">Choose a destination and review settings</p>
           </div>
-        </div>
+        </header>
 
-        <div className="editor-export-preview-summary">
-          {hasRange && (
-            <div className="editor-export-preview-row editor-export-preview-range">
-              <span className="editor-export-preview-label">Export range</span>
-              <span className="editor-export-preview-value">
-                {formatDuration(inPoint)} – {formatDuration(outPoint)}
-              </span>
+        <div className="editor-export-preview-body">
+          <section className="editor-export-preview-col editor-export-preview-col--presets" aria-label="Render settings">
+            <h3 className="editor-export-section-label">Presets</h3>
+            <div className="editor-export-preset-grid">
+              {PRESET_GRID.map(({ id, accent }) => {
+                const selected = preset === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`editor-export-preset-tile ${selected ? 'editor-export-preset-tile--selected' : ''} ${accent ? 'editor-export-preset-tile--accent' : ''}`}
+                    onClick={() => setPreset(id)}
+                    aria-pressed={selected}
+                    title={id === 'timeline-xml' ? 'FCPXML for DaVinci Resolve or Final Cut Pro' : EXPORT_FORMAT_PRESETS[id as ExportFormatId]?.description}
+                  >
+                    <span className="editor-export-preset-tile-title">{presetTitle(id)}</span>
+                    <span className="editor-export-preset-tile-sub">{presetSubtitle(id, aspectRatio)}</span>
+                  </button>
+                );
+              })}
             </div>
-          )}
-          <div className="editor-export-preview-row">
-            <span className="editor-export-preview-label">
-              {hasRange ? 'Export duration' : 'Total duration'}
-            </span>
-            <span className="editor-export-preview-value">
-              {formatDuration(exportDuration)}
-            </span>
-          </div>
-          <div className="editor-export-preview-row">
-            <span className="editor-export-preview-label">Frame rate</span>
-            <span className="editor-export-preview-value">{OUTPUT_FPS} fps</span>
-          </div>
-          <div className="editor-export-preview-row">
-            <span className="editor-export-preview-label">Resolution</span>
-            <span className="editor-export-preview-value">
-              {formatPreset.width} × {formatPreset.height} ({formatPreset.label})
-            </span>
-          </div>
-          <div className="editor-export-preview-row">
-            <span className="editor-export-preview-label">Output volume</span>
-            <span className="editor-export-preview-value">
-              {Math.round(Math.min(8, Math.max(0.25, outputAudioGain)) * 100)}% (same as preview)
-            </span>
-          </div>
-          <div className="editor-export-preview-row">
-            <span className="editor-export-preview-label">Clips</span>
-            <span className="editor-export-preview-value">{spec.clips.length}</span>
-          </div>
-          {((spec.textClips?.length ?? 0) > 0 || spec.captions?.length > 0 || spec.overlays?.length > 0) && (
-            <div className="editor-export-preview-row">
-              <span className="editor-export-preview-label">Text / captions</span>
-              <span className="editor-export-preview-value">
-                {(spec.textClips?.length ?? 0) + spec.captions.length + spec.overlays.length}
-              </span>
-            </div>
-          )}
+          </section>
+
+          <section className="editor-export-preview-col editor-export-preview-col--details" aria-label="Export summary">
+            <h3 className="editor-export-detail-heading">{detailTitle}</h3>
+            <dl className="editor-export-detail-grid">
+              {isXml ? (
+                <>
+                  <dt>Filename</dt>
+                  <dd>timeline.xml (on save)</dd>
+                  <dt>Format</dt>
+                  <dd>FCPXML 1.11</dd>
+                  <dt>Sequence</dt>
+                  <dd>
+                    {formatPreset.width} × {formatPreset.height} @ {OUTPUT_FPS} fps
+                  </dd>
+                  <dt>Duration</dt>
+                  <dd>{formatDuration(exportDuration)}</dd>
+                  <dt>Video clips</dt>
+                  <dd>{videoClipCount}</dd>
+                  <dt>Audio clips</dt>
+                  <dd>{audioClipCount}</dd>
+                </>
+              ) : (
+                <>
+                  <dt>Filename</dt>
+                  <dd className="editor-export-detail-muted">Set when you save</dd>
+                  <dt>Resolution</dt>
+                  <dd>
+                    {formatPreset.width} × {formatPreset.height}
+                  </dd>
+                  <dt>Frame rate</dt>
+                  <dd>{OUTPUT_FPS} fps</dd>
+                  <dt>Video / audio</dt>
+                  <dd>H.264 · AAC</dd>
+                  <dt>Duration</dt>
+                  <dd>{formatDuration(exportDuration)}</dd>
+                  {hasRange && inPoint != null && outPoint != null && (
+                    <>
+                      <dt>Range</dt>
+                      <dd>
+                        {formatDuration(inPoint)} – {formatDuration(outPoint)}
+                      </dd>
+                    </>
+                  )}
+                  <dt>Output volume</dt>
+                  <dd>{Math.round(Math.min(8, Math.max(0.25, outputAudioGain)) * 100)}%</dd>
+                </>
+              )}
+            </dl>
+
+            {isXml && (
+              <p className="editor-export-xml-hint">
+                Exports edit decisions and media paths for DaVinci Resolve or Final Cut Pro. Text, effects, and color
+                grades are not included—finish those in the NLE.
+              </p>
+            )}
+          </section>
         </div>
 
-        <div className="editor-export-preview-clips">
-          <h4 className="editor-export-preview-clips-title">Clip sequence</h4>
-          <div className="editor-export-preview-clips-list">
-            {spec.clips.map((clip, i) => {
-              const duration = clip.end - clip.start;
-              return (
-                <div key={clip.id} className="editor-export-preview-clip">
-                  <span className="editor-export-preview-clip-index">{i + 1}.</span>
-                  <span className="editor-export-preview-clip-name" title={clip.videoPath}>
-                    {getFileName(clip.videoPath)}
-                  </span>
-                  <span className="editor-export-preview-clip-duration">
-                    {formatDuration(duration)}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-        <div className="editor-export-preview-actions">
-          <button
-            type="button"
-            className="editor-export-preview-btn editor-export-preview-cancel"
-            onClick={onCancel}
-          >
+        <footer className="editor-export-preview-footer">
+          <button type="button" className="editor-export-footer-btn editor-export-footer-btn--secondary" onClick={onCancel}>
             Cancel
           </button>
           <button
             type="button"
-            className="editor-export-preview-btn editor-export-preview-confirm"
+            className="editor-export-footer-btn editor-export-footer-btn--primary"
             onClick={handleConfirm}
           >
-            Export
+            {isXml ? 'Save XML…' : 'Export'}
           </button>
-        </div>
+        </footer>
       </div>
     </div>
   );

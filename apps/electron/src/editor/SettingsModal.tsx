@@ -558,14 +558,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           setWorkspaceDraft((d) => ({
                             ...d,
                             defaultAgentMode:
-                              v === 'explore' || v === 'edit' || v === 'studio' ? v : undefined,
+                              v === 'explore' || v === 'edit' ? v : undefined,
                           }));
                         }}
                       >
                         <option value="">(use app default)</option>
                         <option value="explore">Explore</option>
                         <option value="edit">Edit</option>
-                        <option value="studio">Studio</option>
                       </select>
                     </div>
                   </div>

@@ -7,7 +7,7 @@ import { SettingsModal } from './editor/SettingsModal';
 import type { AgentMainContext } from './services/agent-provider';
 import { readGlobalSettings } from './settings/global-settings';
 import { relativePathFromWorkspace } from './editor/workspace-path-utils';
-import { navIcons, navBrandImg } from './nav-icons';
+import { navIcons } from './nav-icons';
 
 console.log('Renderer script loaded!');
 
@@ -162,6 +162,13 @@ declare global {
           options?: { width?: number; height?: number; workspaceFolder?: string }
         ) => Promise<void>;
         cancelRender: () => void;
+        exportFCPXML?: (
+          spec: import('./editor/types').EditSpec,
+          opts: { fps: number; width: number; height: number; name?: string }
+        ) => Promise<
+          | { success: true; filePath: string }
+          | { success: false; cancelled?: boolean; error?: string }
+        >;
         onProgress: (callback: (data: import('./editor/types').RenderProgress) => void) => () => void;
         selectOutputPath: () => Promise<string | null>;
         showItemInFolder: (filePath: string) => Promise<void>;
@@ -373,6 +380,8 @@ interface Workspace {
   created_at: string;
   last_accessed: string;
   asset_count: number;
+  /** Set when listing workspaces for home (first indexed video in DB). */
+  preview_video_path?: string | null;
 }
 
 /** Row from `project:getAssets` / DB (subset used in renderer). */
@@ -423,6 +432,9 @@ class SamApp {
   /** Next `render()` of the main app adds a one-shot enter animation (after home exit transition). */
   private animateWorkspaceEnterNext = false;
 
+  /** Filters project cards on the home dashboard (persisted while on home). */
+  private homeProjectSearchQuery = '';
+
   // Search timestamp matches (for expand-timeline UI)
   private timestampSearchResults: Array<{ path: string; matches: Array<unknown> }> = [];
   /** Per-segment search results (assetPath -> matches) */
@@ -466,10 +478,23 @@ class SamApp {
     });
   };
 
+  private closeHomeProjectMenus(): void {
+    document.querySelectorAll('.home-project-card__menu-popover.is-open').forEach((node) => {
+      node.classList.remove('is-open');
+      (node as HTMLElement).hidden = true;
+    });
+    document.querySelectorAll('.home-project-card__menu-btn[aria-expanded="true"]').forEach((b) => {
+      b.setAttribute('aria-expanded', 'false');
+    });
+  }
+
   /** Stable refs so we can remove listeners — avoids duplicate handlers when `attachEventListeners` runs repeatedly. */
   private readonly handleGlobalDocumentClick = (e: MouseEvent): void => {
     const el = this.resolveEventTargetElement(e);
     if (!el) return;
+    if (!this.currentWorkspace && !el.closest('.home-project-card__sheet')) {
+      this.closeHomeProjectMenus();
+    }
     if (el.closest('.expand-timeline-btn')) return;
 
     const queueToggle = el.closest('[data-action="toggle-queue-panel"]');
@@ -642,6 +667,11 @@ class SamApp {
 
   private readonly handleGlobalEscapeKey = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape') return;
+    if (!this.currentWorkspace && document.querySelector('.home-project-card__menu-popover.is-open')) {
+      this.closeHomeProjectMenus();
+      e.preventDefault();
+      return;
+    }
     if (!this.queuePanelCollapsed) {
       this.queuePanelCollapsed = true;
       queueMicrotask(() => {
@@ -1060,6 +1090,12 @@ class SamApp {
       if (searchBar) {
         searchBar.focus();
         searchBar.select();
+        return;
+      }
+      const homeSearch = document.getElementById('homeProjectSearch') as HTMLInputElement | null;
+      if (homeSearch) {
+        homeSearch.focus();
+        homeSearch.select();
       }
     });
 
@@ -1127,10 +1163,6 @@ View:
           </div>
 
           <div id="editor-nav-slot" class="editor-nav-slot"></div>
-
-          <div class="nav-actions nav-actions--minimal">
-            <button class="nav-icon-btn nav-icon-btn--minimal workspace-context-btn workspace-context-btn--inline" title="Workspace settings" aria-label="Workspace settings" data-action="edit-context">${navIcons.settings}</button>
-          </div>
         </div>
 
         <!-- Content: video editor; project media lives in the editor left panel (library) -->
@@ -1155,52 +1187,228 @@ View:
     return `${this.formatTimestamp(startSec)} – ${this.formatTimestamp(endSec)}`;
   }
 
+  private workspacesMatchingHomeSearch(): Workspace[] {
+    const q = this.homeProjectSearchQuery.trim().toLowerCase();
+    if (!q) return this.workspaces;
+    return this.workspaces.filter(
+      (w) => w.name.toLowerCase().includes(q) || w.folder_path.toLowerCase().includes(q)
+    );
+  }
+
+  /** Relative label for `last_accessed` / `created_at` ISO strings. */
+  /** Thumbnail area: project video frame when indexed, else placeholder image. */
+  private homeProjectThumbInner(workspace: Workspace): string {
+    const raw = workspace.preview_video_path?.trim();
+    if (raw && window.electronAPI?.getFileUrl) {
+      const url = window.electronAPI.getFileUrl(raw);
+      const safe = this.escapeHtml(url);
+      return `<video class="home-project-card__thumb-video" muted playsinline preload="metadata" src="${safe}" data-home-preview="1" aria-hidden="true"></video>`;
+    }
+    return `<img class="home-project-card__thumb-img" src="/home-project-thumb-placeholder.png" alt="" loading="lazy" draggable="false" />`;
+  }
+
+  /** Seek home-card videos to a mid-ish frame so previews are not black. */
+  private attachHomeProjectMenus(): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-action="home-project-menu"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const pop = btn.nextElementSibling as HTMLElement | null;
+        const wasOpen = pop?.classList.contains('is-open') ?? false;
+        this.closeHomeProjectMenus();
+        if (!wasOpen && pop) {
+          pop.classList.add('is-open');
+          pop.hidden = false;
+          btn.setAttribute('aria-expanded', 'true');
+        }
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-action="home-delete-project"]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        e.preventDefault();
+        const id = parseInt(btn.getAttribute('data-workspace-id') || '0', 10);
+        const ws = this.workspaces.find((w) => w.id === id);
+        if (ws) void this.confirmDeleteProject(ws);
+      });
+    });
+  }
+
+  private async confirmDeleteProject(workspace: Workspace): Promise<void> {
+    this.closeHomeProjectMenus();
+    const ok = confirm(
+      `Remove “${workspace.name}” from SAM?\n\nYour project folder and files on disk are not deleted — only this entry and its library index.`
+    );
+    if (!ok) return;
+    try {
+      const res = await window.electronAPI.workspace.delete(workspace.id);
+      if (!res?.success) {
+        this.showNotification((res as { error?: string })?.error ?? 'Could not remove project');
+        return;
+      }
+      await this.loadWorkspaces();
+      this.render();
+      this.attachEventListeners();
+      this.showNotification('Project removed from SAM');
+    } catch (err) {
+      this.showNotification(err instanceof Error ? err.message : 'Could not remove project');
+    }
+  }
+
+  private primeHomeProjectCardVideos(): void {
+    document.querySelectorAll<HTMLVideoElement>('video.home-project-card__thumb-video[data-home-preview]').forEach((video) => {
+      if (video.dataset.homePreviewPrimed === '1') return;
+      video.dataset.homePreviewPrimed = '1';
+
+      const showFallback = (): void => {
+        const parent = video.parentElement;
+        if (!parent || parent.querySelector('.home-project-card__thumb-img')) return;
+        const img = document.createElement('img');
+        img.className = 'home-project-card__thumb-img';
+        img.src = '/home-project-thumb-placeholder.png';
+        img.alt = '';
+        img.draggable = false;
+        video.remove();
+        parent.appendChild(img);
+      };
+
+      video.addEventListener('error', showFallback, { once: true });
+
+      const runSeek = (): void => {
+        const d = video.duration;
+        const t =
+          Number.isFinite(d) && d > 0 ? Math.min(0.5, Math.max(0.05, d * 0.02)) : 0.1;
+        const onSeeked = (): void => {
+          video.pause();
+          video.removeEventListener('seeked', onSeeked);
+        };
+        video.addEventListener('seeked', onSeeked);
+        try {
+          video.currentTime = t;
+        } catch {
+          showFallback();
+        }
+      };
+
+      if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
+        runSeek();
+      } else {
+        video.addEventListener('loadedmetadata', runSeek, { once: true });
+      }
+    });
+  }
+
+  private formatLastEdited(iso: string): string {
+    const t = Date.parse(iso);
+    if (!Number.isFinite(t)) return '';
+    const diff = Date.now() - t;
+    if (diff < 0) return 'Just now';
+    const sec = Math.floor(diff / 1000);
+    if (sec < 60) return 'Just now';
+    const min = Math.floor(sec / 60);
+    if (min < 60) return `${min} min ago`;
+    const hr = Math.floor(min / 60);
+    if (hr < 24) return `${hr} hour${hr === 1 ? '' : 's'} ago`;
+    const day = Math.floor(hr / 24);
+    if (day < 14) return `${day} day${day === 1 ? '' : 's'} ago`;
+    return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  }
+
   private renderHomeScreen(): string {
-    const allWorkspaces = this.workspaces;
-    const recentItems =
-      allWorkspaces.length > 0
-        ? allWorkspaces
-            .map(
-              (workspace) => `
-                  <li>
-                    <button type="button" class="home-recent-row--cursor" data-workspace-id="${workspace.id}">
-                      <span class="home-workspace-name--cursor">${this.escapeHtml(workspace.name)}</span>
-                      <span class="home-workspace-path--cursor">${this.escapeHtml(this.shortenPath(workspace.folder_path))}</span>
-                    </button>
-                  </li>
-                `
-            )
-            .join('')
+    const sorted = [...this.workspacesMatchingHomeSearch()].sort((a, b) => {
+      const tb = Date.parse(b.last_accessed || b.created_at) || 0;
+      const ta = Date.parse(a.last_accessed || a.created_at) || 0;
+      return tb - ta;
+    });
+
+    const menuDotsSvg =
+      '<svg class="home-project-card__dots" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
+
+    const projectCards = sorted
+      .map((workspace) => {
+        const edited = this.formatLastEdited(workspace.last_accessed || workspace.created_at);
+        const meta = edited ? `last edited ${edited}` : `last edited ${this.shortenPath(workspace.folder_path)}`;
+        return `
+          <div
+            class="home-project-card"
+            data-workspace-id="${workspace.id}"
+            tabindex="0"
+            aria-label="Open ${this.escapeHtml(workspace.name)}"
+          >
+            <div class="home-project-card__thumb">
+              <div class="home-project-card__thumb-inner">
+                ${this.homeProjectThumbInner(workspace)}
+              </div>
+              <div class="home-project-card__sheet">
+                <button
+                  type="button"
+                  class="home-project-card__menu-btn"
+                  data-action="home-project-menu"
+                  data-workspace-id="${workspace.id}"
+                  aria-label="Project menu"
+                  aria-haspopup="menu"
+                  aria-expanded="false"
+                >${menuDotsSvg}</button>
+                <div class="home-project-card__menu-popover" hidden role="menu">
+                  <button
+                    type="button"
+                    class="home-project-card__menu-item home-project-card__menu-item--danger"
+                    role="menuitem"
+                    data-action="home-delete-project"
+                    data-workspace-id="${workspace.id}"
+                  >Delete project…</button>
+                </div>
+              </div>
+            </div>
+            <div class="home-project-card__body">
+              <div class="home-project-card__title">${this.escapeHtml(workspace.name)}</div>
+              <div class="home-project-card__meta">${this.escapeHtml(meta)}</div>
+            </div>
+          </div>`;
+      })
+      .join('');
+
+    const searchVal = this.escapeHtml(this.homeProjectSearchQuery);
+    const hasWorkspaces = this.workspaces.length > 0;
+    const emptyMessage = !hasWorkspaces
+      ? `<p class="home-dashboard__empty" role="status">No projects yet — use New project to get started.</p>`
+      : sorted.length === 0
+        ? `<p class="home-dashboard__empty" role="status">No projects match your search.</p>`
         : '';
 
     return `
-      <div class="home-screen home-screen--cursor home-screen--split">
-        <div class="home-split">
-          <div class="home-split__left">
-            <header class="home-split__header">
-              <div class="home-logo--cursor home-logo--cursor--split">
-                <span class="logo-icon--cursor">${navBrandImg}</span>
+      <div class="home-screen home-screen--cursor home-dashboard">
+        <header class="home-dashboard__top">
+          <label class="home-dashboard__search" aria-label="Search projects">
+            <span class="home-dashboard__search-icon">${navIcons.search}</span>
+            <input
+              id="homeProjectSearch"
+              class="home-dashboard__search-input"
+              type="search"
+              placeholder="Search projects..."
+              autocomplete="off"
+              value="${searchVal}"
+            />
+          </label>
+          <button type="button" class="home-dashboard__settings" id="homeSettingsLink" aria-label="Settings" title="Settings">
+            ${navIcons.settings}
+          </button>
+        </header>
+        <main class="home-dashboard__main">
+          <div class="home-project-grid" aria-label="Projects">
+            <button type="button" id="createWorkspaceBtn" class="home-project-card home-project-card--new" title="Create a new project">
+              <div class="home-project-card__thumb home-project-card__thumb--new" aria-hidden="true">
+                <span class="home-project-card__new-icon">${navIcons.plus}</span>
               </div>
-              <h1 class="home-split__title">Recent</h1>
-            </header>
-            <div class="home-split__list-wrap">
-              ${
-                allWorkspaces.length > 0
-                  ? `<ul class="home-recent-list--cursor home-recent-list--split" aria-label="Recent projects">${recentItems}</ul>`
-                  : `<div class="home-recent-empty" role="status">No projects yet — start one on the right.</div>`
-              }
-            </div>
-          </div>
-          <div class="home-split__right" aria-hidden="false">
-            <button type="button" id="createWorkspaceBtn" class="home-new-project-btn" title="Create a new project">
-              <span class="home-new-project-btn__circle" aria-hidden="true">
-                <span class="home-new-project-btn__icon">${navIcons.plus}</span>
-              </span>
-              <span class="home-new-project-btn__label">New project</span>
-              <span class="home-new-project-btn__sublabel">Choose a folder to get started</span>
+              <div class="home-project-card__body">
+                <div class="home-project-card__title">New project</div>
+                <div class="home-project-card__meta">Choose a folder or name to get started</div>
+              </div>
             </button>
+            ${projectCards}
           </div>
-        </div>
+          ${emptyMessage}
+        </main>
       </div>
     `;
   }
@@ -1855,15 +2063,47 @@ View:
         this.openSettingsModal();
       });
 
-      document.querySelectorAll('.home-recent-row--cursor').forEach((item) => {
-        const workspaceId = parseInt(item.getAttribute('data-workspace-id') || '0');
-        const workspace = this.workspaces.find(w => w.id === workspaceId);
-        if (workspace) {
-          item.addEventListener('click', async () => {
-            await this.openWorkspace(workspace);
-          });
-        }
+      const homeSearch = document.getElementById('homeProjectSearch') as HTMLInputElement | null;
+      homeSearch?.addEventListener('input', (e) => {
+        const el = e.target as HTMLInputElement;
+        const start = el.selectionStart;
+        const end = el.selectionEnd;
+        this.homeProjectSearchQuery = el.value;
+        this.render();
+        this.attachEventListeners();
+        requestAnimationFrame(() => {
+          const next = document.getElementById('homeProjectSearch') as HTMLInputElement | null;
+          if (next) {
+            next.focus();
+            if (start != null && end != null) next.setSelectionRange(start, end);
+          }
+        });
       });
+
+      document.querySelectorAll('.home-project-card:not(.home-project-card--new)').forEach((cardEl) => {
+        const workspaceId = parseInt(cardEl.getAttribute('data-workspace-id') || '0', 10);
+        const workspace = this.workspaces.find((w) => w.id === workspaceId);
+        if (!workspace) return;
+
+        const openIfNotMenu = (e: Event): void => {
+          const t = e.target;
+          if (t instanceof Element && t.closest('.home-project-card__sheet')) return;
+          e.preventDefault();
+          void this.openWorkspace(workspace);
+        };
+
+        cardEl.addEventListener('click', openIfNotMenu);
+        cardEl.addEventListener('keydown', (e) => {
+          if (e.key !== 'Enter' && e.key !== ' ') return;
+          const t = e.target;
+          if (t instanceof Element && t.closest('.home-project-card__sheet')) return;
+          e.preventDefault();
+          void this.openWorkspace(workspace);
+        });
+      });
+
+      this.attachHomeProjectMenus();
+      this.primeHomeProjectCardVideos();
 
       return; // Don't attach other listeners when showing home screen
     }
@@ -1874,20 +2114,13 @@ View:
       this.unmountVideoEditor();
       this.currentWorkspace = null;
       this.currentFolder = null;
+      this.homeProjectSearchQuery = '';
       this.mediaFiles = [];
       this.featuredFile = null;
       this.featuredSeekToSeconds = null;
       this.assetDetailTab = 'original';
       this.render();
       this.attachEventListeners();
-    });
-
-    // Workspace context button
-    const contextBtn = document.querySelector('.workspace-context-btn');
-    contextBtn?.addEventListener('click', () => {
-      if (this.currentWorkspace) {
-        this.showWorkspaceContextDialog();
-      }
     });
 
     // Select folder button (for adding assets to current workspace)

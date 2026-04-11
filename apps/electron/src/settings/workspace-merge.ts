@@ -12,10 +12,13 @@ export function mergeLayoutWithGlobal(
 export function normalizeWorkspaceSettingsFile(raw: unknown): WorkspaceSettingsFile {
   if (!raw || typeof raw !== 'object') return { version: 1 };
   const o = raw as Record<string, unknown>;
+  const rawAm = o.defaultAgentMode;
   const defaultAgentMode =
-    o.defaultAgentMode === 'edit' || o.defaultAgentMode === 'explore' || o.defaultAgentMode === 'studio'
-      ? o.defaultAgentMode
-      : undefined;
+    rawAm === 'edit' || rawAm === 'explore'
+      ? rawAm
+      : rawAm === 'studio'
+        ? 'explore'
+        : undefined;
   const defaultActiveTab =
     o.defaultActiveTab === 'timeline' || o.defaultActiveTab === 'studio'
       ? o.defaultActiveTab

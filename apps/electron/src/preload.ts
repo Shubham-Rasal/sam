@@ -281,8 +281,7 @@ try {
         spec: unknown;
         currentTime: number;
         workspaceFolder: string | null;
-        agentMode?: 'explore' | 'edit' | 'studio';
-        studioContext?: unknown;
+        agentMode?: 'explore' | 'edit';
         agentContext: AgentMainContext;
       }) => ipcRenderer.invoke('agent:send', params),
       fetchHistory: (workspaceFolder: string | null, ctx: AgentMainContext) =>
@@ -538,6 +537,15 @@ try {
       cancelRender: () =>
         ipcRenderer.invoke('editor:cancelRender'),
 
+      exportFCPXML: (
+        spec: unknown,
+        opts: { fps: number; width: number; height: number; name?: string }
+      ) =>
+        ipcRenderer.invoke('editor:exportFCPXML', spec, opts) as Promise<
+          | { success: true; filePath: string }
+          | { success: false; cancelled?: boolean; error?: string }
+        >,
+
       onProgress: (callback: EventCallback) => {
         const handler = (_event: Electron.IpcRendererEvent, data: unknown) =>
           callback(data);
@@ -554,48 +562,6 @@ try {
       loadProject: (workspaceFolder: string | null) =>
         ipcRenderer.invoke('editor:loadProject', workspaceFolder),
 
-    },
-
-    studio: {
-      saveReference: (payload: { workspaceFolder: string; sourcePath: string }) =>
-        ipcRenderer.invoke('studio:saveReference', payload) as Promise<{
-          path: string;
-          type: 'image' | 'video';
-        }>,
-      generateSceneImage: (payload: {
-        workspaceFolder: string;
-        sceneId: string;
-        studioState: unknown;
-      }) =>
-        ipcRenderer.invoke('studio:generateSceneImage', payload) as Promise<{ scene: unknown }>,
-      generateImageBatch: (payload: {
-        workspaceFolder: string;
-        sceneId: string;
-        count: number;
-        studioState: unknown;
-      }) =>
-        ipcRenderer.invoke('studio:generateImageBatch', payload) as Promise<{ scene: unknown }>,
-      refineSceneImage: (payload: {
-        workspaceFolder: string;
-        sceneId: string;
-        imagePath: string;
-        maskBase64: string;
-        maskMime: string;
-        instruction: string;
-        studioState: unknown;
-      }) =>
-        ipcRenderer.invoke('studio:refineSceneImage', payload) as Promise<{ scene: unknown }>,
-      generateStudioVoiceover: (payload: {
-        workspaceFolder: string;
-        scriptText: string;
-        provider: 'gemini' | 'elevenlabs';
-      }) =>
-        ipcRenderer.invoke('studio:generateStudioVoiceover', payload) as Promise<{ voiceover: unknown }>,
-      onStudioContextUpdate: (cb: (patch: unknown) => void) => {
-        const handler = (_e: Electron.IpcRendererEvent, data: unknown) => cb(data);
-        ipcRenderer.on('studio:studioContextUpdate', handler);
-        return () => ipcRenderer.removeListener('studio:studioContextUpdate', handler);
-      },
     },
 
     // ============ Local Whisper model management ============

@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { PlayerRef } from '@remotion/player';
 import { ClipBin, type VideoAsset } from './ClipBin';
@@ -7,30 +7,16 @@ import { PlayerPanel } from './PlayerPanel';
 import { EditorTimelineThrottled } from './EditorTimelineThrottled';
 import { PlaybackSync } from './PlaybackSync';
 import { clearWaveformRendererCache } from './AudioWaveform';
-import { splitAudioClipAtTimeline, mediaPathsEqual } from './media-utils';
 import { perfMark } from './perf-hooks';
-import { StudioView } from '../studio/StudioView';
-import {
-  studioReducer,
-  createDefaultStudioState,
-  StudioContextProvider,
-  type StudioPatch,
-} from '../studio/studio-store';
-import type { StudioState } from '../studio/studio-types';
-import {
-  stripStudioStateForPersistence,
-  hydrateStudioState,
-  isValidStudioState,
-  type StudioStatePersisted,
-} from '../studio/studio-types';
+import { StudioComingSoon } from './StudioComingSoon';
 import { SpecPanel } from './SpecPanel';
 import { RenderPanel } from './RenderPanel';
-import { ExportPreview } from './ExportPreview';
+import { ExportPreview, type ExportConfirmPayload } from './ExportPreview';
 import { ExportProgressDialog } from './ExportProgressDialog';
 import { SilenceRemovalDialog } from './SilenceRemovalDialog';
 import { PerformanceOverlay, shouldShowPerformanceOverlay } from './PerformanceOverlay';
 import { SettingsModal, SETTINGS_OPEN_EVENT } from './SettingsModal';
-import { IconExport, IconClose, IconCode, IconRedo, IconSettings, IconUndo } from './EditorIcons';
+import { IconExport, IconClose, IconLoader, IconRedo, IconSave, IconSettings, IconUndo } from './EditorIcons';
 import { LayoutModifiersMenu } from './LayoutModifiersMenu';
 import { loadEditorLayoutPanelVisibility, saveEditorLayoutPanelVisibility } from './editor-layout-visibility';
 import { PropertiesPanel } from './PropertiesPanel';
@@ -83,6 +69,9 @@ import {
   isVideoMediaPath,
   isTimelineMediaPath,
   getClipTimelineDurationSec,
+  splitAudioClipAtTimeline,
+  mediaPathsEqual,
+  TIMELINE_FPS,
 } from './media-utils';
 import {
   CHAT_WIDTH_MAX,
@@ -282,8 +271,6 @@ interface SavedProjectState {
   aspectRatio?: AspectRatioId;
   /** Master mix gain for preview + export (1 = 100%). */
   outputAudioGain?: number;
-  /** AI Studio panel state (paths only; previews rehydrated on load). */
-  studioState?: StudioStatePersisted;
 }
 
 /** Stable JSON for dirty detection (excludes playhead `currentTime` so playback does not flash Save). */
@@ -296,7 +283,6 @@ function computeProjectDigest(input: {
   outPoint: number | null;
   aspectRatio: AspectRatioId;
   outputAudioGain: number;
-  studioState: StudioState;
 }): string {
   const assets = [...input.videoAssets]
     .map((a) => ({
@@ -306,7 +292,6 @@ function computeProjectDigest(input: {
       displayName: a.displayName ?? null,
     }))
     .sort((a, b) => a.path.localeCompare(b.path));
-  const studioSummary = JSON.stringify(stripStudioStateForPersistence(input.studioState));
   return JSON.stringify({
     spec: input.spec,
     videoAssets: assets,
@@ -316,7 +301,6 @@ function computeProjectDigest(input: {
     outPoint: input.outPoint,
     aspectRatio: input.aspectRatio,
     outputAudioGain: input.outputAudioGain,
-    studioStateSummary: studioSummary,
   });
 }
 
@@ -342,9 +326,7 @@ function computeRestDigest(input: {
   outPoint: number | null;
   aspectRatio: AspectRatioId;
   outputAudioGain: number;
-  studioState: StudioState;
 }): string {
-  const studioSummary = JSON.stringify(stripStudioStateForPersistence(input.studioState));
   return JSON.stringify({
     spec: input.spec,
     timelineZoom: input.timelineZoom,
@@ -353,7 +335,6 @@ function computeRestDigest(input: {
     outPoint: input.outPoint,
     aspectRatio: input.aspectRatio,
     outputAudioGain: input.outputAudioGain,
-    studioStateSummary: studioSummary,
   });
 }
 
@@ -379,13 +360,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     agentUndo,
   } = useEditStore(initialSpec);
   const [isSaving, setIsSaving] = useState(false);
-  const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
   /** Increment when saved project JSON has been applied (or no file / no API). */
   const [projectHydrationVersion, setProjectHydrationVersion] = useState(0);
   /** Increment when workspace asset list has settled (or no scanner). */
   const [assetHydrationVersion, setAssetHydrationVersion] = useState(0);
   const [lastSavedDigest, setLastSavedDigest] = useState<string | null>(null);
-  /** Baseline for Save / dirty UI: timeline + studio + layout, not library list. */
+  /** Baseline for Save / dirty UI: timeline + layout, not library list. */
   const [lastSavedRestDigest, setLastSavedRestDigest] = useState<string | null>(null);
   /** Baseline for library-only autosave (does not include timeline/spec). */
   const [lastSavedAssetsDigest, setLastSavedAssetsDigest] = useState<string | null>(null);
@@ -417,7 +397,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [timecodeInput, setTimecodeInput] = useState('');
   const [showShortcutsHelp, setShowShortcutsHelp] = useState(false);
   const [activeTab, setActiveTab] = useState<'timeline' | 'studio'>('timeline');
-  const [agentMode, setAgentMode] = useState<'explore' | 'edit' | 'studio'>('explore');
+  const [agentMode, setAgentMode] = useState<'explore' | 'edit'>('explore');
   /** OpenCode native todos — streamed from main; ref kept in sync for AgentChat onDone snapshot. */
   const [agentStreamingTodos, setAgentStreamingTodos] = useState<AgentTodoItem[]>([]);
   const [agentLastTodos, setAgentLastTodos] = useState<AgentTodoItem[] | null>(null);
@@ -427,7 +407,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [aspectRatio, setAspectRatio] = useState<AspectRatioId>('16:9');
   /** Master output volume for preview and export (1 = 100%, same as Remotion gain multiplier). */
   const [outputAudioGain, setOutputAudioGain] = useState(1);
-  const [studioState, studioDispatch] = useReducer(studioReducer, createDefaultStudioState());
   const projectDigestInputsRef = useRef<{
     spec: EditSpec;
     videoAssets: VideoAsset[];
@@ -437,7 +416,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     outPoint: number | null;
     aspectRatio: AspectRatioId;
     outputAudioGain: number;
-    studioState: StudioState;
   }>({
     spec: initialSpec,
     videoAssets: initialVideoAssets,
@@ -447,7 +425,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     outPoint: null,
     aspectRatio: '16:9',
     outputAudioGain: 1,
-    studioState: createDefaultStudioState(),
   });
   const [activityBanner, setActivityBanner] = useState<{ text: string; kind: 'info' | 'success' } | null>(null);
   const [copiedClip, setCopiedClip] = useState<{
@@ -491,16 +468,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     });
   }, []);
 
-  useEffect(() => {
-    const api = window.electronAPI?.studio as
-      | { onStudioContextUpdate?: (cb: (patch: unknown) => void) => () => void }
-      | undefined;
-    if (!api?.onStudioContextUpdate) return;
-    return api.onStudioContextUpdate((patch) => {
-      studioDispatch({ type: 'merge', patch: patch as StudioPatch });
-    });
-  }, []);
-
   const layoutPrefsInitial = useMemo(() => loadEditorLayoutFromGlobal(), []);
   const [timelineHeight, setTimelineHeight] = useState(layoutPrefsInitial.timelineHeight);
   const [chatWidth, setChatWidth] = useState(layoutPrefsInitial.chatWidth);
@@ -519,11 +486,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     setLastSavedDigest(null);
     setLastSavedRestDigest(null);
     setLastSavedAssetsDigest(null);
-    setLastSavedAt(null);
     setProjectHydrationVersion(0);
     setAssetHydrationVersion(0);
     setOutputAudioGain(1);
-    studioDispatch({ type: 'replace', state: createDefaultStudioState() });
   }, [workspaceFolder]);
 
   // Load saved project + workspace UI settings
@@ -580,14 +545,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         saved.outputAudioGain >= 0
       ) {
         setOutputAudioGain(Math.max(0.25, Math.min(8, saved.outputAudioGain)));
-      }
-      if (saved.studioState && isValidStudioState(saved.studioState)) {
-        const hydrated = hydrateStudioState(saved.studioState, (p) =>
-          window.electronAPI!.getFileUrl(p)
-        );
-        studioDispatch({ type: 'replace', state: hydrated });
-      } else {
-        studioDispatch({ type: 'replace', state: createDefaultStudioState() });
       }
       setProjectHydrationVersion((v) => v + 1);
     });
@@ -783,9 +740,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       outPoint,
       aspectRatio,
       outputAudioGain,
-      studioState,
     };
-  }, [spec, videoAssets, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, outputAudioGain, studioState]);
+  }, [spec, videoAssets, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, outputAudioGain]);
 
   const currentRestDigest = useMemo(
     () =>
@@ -797,9 +753,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         outPoint,
         aspectRatio,
         outputAudioGain,
-        studioState,
       }),
-    [spec, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, outputAudioGain, studioState]
+    [spec, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, outputAudioGain]
   );
 
   const hasUnsavedChanges =
@@ -831,7 +786,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         outPoint: inputs.outPoint,
         aspectRatio: inputs.aspectRatio,
         outputAudioGain: inputs.outputAudioGain,
-        studioState: inputs.studioState,
       })
     );
     setLastSavedAssetsDigest(computeAssetsDigest(inputs.videoAssets));
@@ -857,11 +811,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         outPoint,
         aspectRatio,
         outputAudioGain,
-        studioState: stripStudioStateForPersistence(studioState),
       };
       const result = await window.electronAPI.editor.saveProject(workspaceFolder, state);
       if (result?.success) {
-        setLastSavedAt(new Date());
         const inputs = projectDigestInputsRef.current;
         setLastSavedDigest(computeProjectDigest(inputs));
         setLastSavedRestDigest(
@@ -873,7 +825,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             outPoint: inputs.outPoint,
             aspectRatio: inputs.aspectRatio,
             outputAudioGain: inputs.outputAudioGain,
-            studioState: inputs.studioState,
           })
         );
         setLastSavedAssetsDigest(computeAssetsDigest(inputs.videoAssets));
@@ -896,7 +847,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     outPoint,
     aspectRatio,
     outputAudioGain,
-    studioState,
     lastSavedDigest,
   ]);
 
@@ -2390,82 +2340,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     }
   }, [workspaceFolder, workspaceId, loadWorkspaceAssetsList]);
 
-  const handleAddAudioClip = useCallback(
-    async (targetTrackId?: string) => {
-      const path = await window.electronAPI?.editor?.selectAudioFile?.();
-      if (!path) return;
-
-      const projectApi = window.electronAPI.project;
-      if (
-        workspaceId != null &&
-        workspaceFolder &&
-        typeof projectApi?.addAssets === 'function' &&
-        !isPathUnderWorkspaceAssets(workspaceFolder, path)
-      ) {
-        if (activityBannerTimeoutRef.current) {
-          clearTimeout(activityBannerTimeoutRef.current);
-          activityBannerTimeoutRef.current = null;
-        }
-        try {
-          const res = await projectApi.addAssets(workspaceId, workspaceFolder, [path]);
-          if (!res.success) {
-            setActivityBanner({
-              text: res.error ?? 'Could not import audio into project',
-              kind: 'info',
-            });
-            activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
-            return;
-          }
-          await handleLoadFromWorkspace();
-          const label = res.imported?.[0]?.name ?? path.split(/[/\\]/).pop() ?? path;
-          const shortLabel = label.length > 52 ? `${label.slice(0, 49)}…` : label;
-          setActivityBanner({
-            text: `Added to project library — ${shortLabel}. Drag it to the timeline when you're ready.`,
-            kind: 'success',
-          });
-          activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
-        } catch (e) {
-          setActivityBanner({
-            text: e instanceof Error ? e.message : String(e),
-            kind: 'info',
-          });
-          activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
-        }
-        return;
-      }
-
-      let duration = 10;
-      try {
-        if (window.electronAPI?.getVideoDuration) {
-          const d = await window.electronAPI.getVideoDuration(path);
-          if (d != null && d > 0) duration = d;
-        }
-      } catch {
-        /* use default */
-      }
-      const audioTracks = getAudioTracks(spec);
-      const tid = typeof targetTrackId === 'string' && targetTrackId.trim() ? targetTrackId : undefined;
-      const trackId = tid ?? selectedTrackId ?? audioTracks[0]?.id ?? 'track_audio_0';
-      const start = currentTimeRef.current;
-      const end = start + duration;
-      commit((prev) => ({
-        ...prev,
-        audioClips: [
-          ...(prev.audioClips ?? []),
-          {
-            id: generateId(),
-            trackId,
-            audioPath: path,
-            start,
-            end,
-            volume: 1,
-          },
-        ],
-      }));
-    },
-    [spec, selectedTrackId, workspaceId, workspaceFolder, handleLoadFromWorkspace]
-  );
-
   const projectLibraryActionsAvailable =
     workspaceId != null &&
     typeof (window.electronAPI as { project?: { addAssets?: unknown; indexAll?: unknown } }).project?.addAssets ===
@@ -2894,18 +2768,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         console.warn('[VideoEditor] getVideoDuration failed, clip added with default duration:', err);
       }
     }, [spec, selectedTrackId, workspaceFolder, workspaceId, handleLoadFromWorkspace]
-  );
-
-  const handleAddImage = useCallback(
-    async (targetTrackId?: string) => {
-      const path = await window.electronAPI?.editor?.selectImageFile?.();
-      if (!path) return;
-      const tid = typeof targetTrackId === 'string' && targetTrackId.trim() ? targetTrackId : undefined;
-      await handleAddClip(path, 0, DEFAULT_CLIP_DURATION, tid, currentTimeRef.current, {
-        addImportedToTimeline: true,
-      });
-    },
-    [handleAddClip]
   );
 
   // Sync spec to OpenCode bridge for tool access (retry on "No handler" race at startup)
@@ -3392,7 +3254,27 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   }, [spec.clips.length, spec.audioClips, spec.textClips, spec.captions, spec.overlays]);
 
   const handleExportConfirm = useCallback(
-    async (format: { width: number; height: number }) => {
+    async (payload: ExportConfirmPayload) => {
+      if (payload.kind === 'timeline-xml') {
+        setShowExportPreview(false);
+        const api = window.electronAPI?.editor?.exportFCPXML;
+        if (!api) return;
+        try {
+          const result = await api(spec, {
+            fps: TIMELINE_FPS,
+            width: payload.width,
+            height: payload.height,
+            name: 'SAM Timeline',
+          });
+          if (!result.success && result.error) {
+            console.error('[export FCPXML]', result.error);
+          }
+        } catch (err) {
+          console.error('[export FCPXML]', err);
+        }
+        return;
+      }
+
       if (!window.electronAPI?.editor?.render) return;
       setShowExportPreview(false);
       setProgress({ status: 'queued', progress: 0 });
@@ -3407,8 +3289,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             ? trimSpecToRange(spec, inPoint, outPoint)
             : spec;
         await window.electronAPI.editor.render(exportSpec, outputPath, {
-          width: format.width,
-          height: format.height,
+          width: payload.width,
+          height: payload.height,
           workspaceFolder: workspaceFolder ?? undefined,
           exportAudioGain: outputAudioGain,
         });
@@ -3767,31 +3649,24 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           >
             <IconRedo className="editor-nav-icon" />
           </button>
-          {workspaceFolder && hasUnsavedChanges ? (
+          {workspaceFolder ? (
             <button
               type="button"
-              className="editor-nav-pill-btn"
-              title="Save (Ctrl+S)"
-              disabled={isSaving}
+              className={`editor-nav-icon-btn editor-nav-save-btn${
+                isSaving ? ' editor-nav-save-btn--saving' : hasUnsavedChanges ? ' editor-nav-save-btn--dirty' : ' editor-nav-save-btn--synced'
+              }`}
+              title={isSaving ? 'Saving…' : hasUnsavedChanges ? 'Save (Ctrl+S)' : 'All changes saved'}
+              aria-label={isSaving ? 'Saving project' : hasUnsavedChanges ? 'Save project' : 'All changes saved'}
+              disabled={isSaving || !hasUnsavedChanges}
               onClick={() => void handleSave()}
             >
-              {isSaving ? 'Saving…' : 'Save'}
+              {isSaving ? (
+                <IconLoader className="editor-nav-icon editor-nav-save-icon editor-nav-save-loader" />
+              ) : (
+                <IconSave className="editor-nav-icon editor-nav-save-icon" />
+              )}
             </button>
           ) : null}
-          {workspaceFolder && !hasUnsavedChanges && lastSavedAt !== null ? (
-            <span className="editor-nav-pill-btn editor-nav-pill-btn--saved" aria-live="polite">
-              Saved
-            </span>
-          ) : null}
-          <button
-            type="button"
-            className="editor-nav-pill-btn editor-nav-pill-btn-secondary"
-            title="Spec & render"
-            onClick={() => setShowSpecPanel(true)}
-          >
-            <IconCode className="editor-nav-pill-icon" />
-            Spec
-          </button>
           <LayoutModifiersMenu
             visibility={panelVisibility}
             onVisibilityChange={setPanelVisibility}
@@ -3830,11 +3705,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const editorNavSlot = typeof document !== 'undefined' ? document.getElementById('editor-nav-slot') : null;
 
   return (
-    <StudioContextProvider
-      workspaceFolder={workspaceFolder}
-      state={studioState}
-      dispatch={studioDispatch}
-    >
     <div className="editor-layout">
       {activityBanner && (
         <div
@@ -3904,8 +3774,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   <ClipBin
                     videos={projectPanelMedia}
                     clipsInTimeline={clipsInTimeline}
-                    onAddAudio={handleAddAudioClip}
-                    onAddImage={handleAddImage}
                     onAddCaption={addCaptionAtPlayhead}
                     onAddTextClip={addTextClipAtPlayhead}
                     assetTags={assetTags}
@@ -3962,7 +3830,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                     currentTime={throttledCurrentTimeForChat}
                     agentMode={agentMode}
                     onAgentModeChange={setAgentMode}
-                    studioContext={studioState}
                     onWorkspaceMediaImport={handleLoadFromWorkspace}
                     streamingTodos={agentStreamingTodos}
                     setStreamingTodos={setAgentStreamingTodos}
@@ -4083,30 +3950,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           </PlaybackSync>
         </EditorProjectProvider>
       ) : (
-        <div className="editor-studio-full">
-          <StudioView
-            workspaceFolder={workspaceFolder}
-            spec={spec}
-            studioContext={studioState}
-            onApplyStudioToTimeline={(next) => {
-              pushAgentSnapshot();
-              commit(next);
-            }}
-            onAspectRatioFromStudio={setAspectRatio}
-            chatWidth={chatWidth}
-            onChatResizeStart={handleChatResizeStart}
-            currentTime={currentTimeState}
-            agentMode={agentMode}
-            onAgentModeChange={setAgentMode}
-            streamingTodos={agentStreamingTodos}
-            setStreamingTodos={setAgentStreamingTodos}
-            streamingTodosRef={agentStreamingTodosRef}
-            onTodoTurnComplete={handleAgentTodoTurnComplete}
-            onAgentTurnStart={handleAgentTurnStart}
-            onAgentChatClear={handleAgentChatClear}
-            onWorkspaceMediaImport={handleLoadFromWorkspace}
-          />
-        </div>
+        <StudioComingSoon />
       )}
       <SettingsModal
         open={showSettingsModal}
@@ -4247,6 +4091,5 @@ Cmd/Ctrl++ / Cmd/Ctrl+-: Zoom timeline
         <PerformanceOverlay renderCountRef={renderCountRef} />
       )}
     </div>
-    </StudioContextProvider>
   );
 };

@@ -50,21 +50,14 @@ async function writeModel(workspaceFolder: string | null, model: string): Promis
 }
 
 export async function runCodexAgent(params: RunAgentParams): Promise<void> {
-  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit', studioContext, ctx } = params;
+  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit', ctx } = params;
   const cwd = workspaceFolder || process.cwd();
   const binaryPath = ctx.codexBinaryPath.trim() || 'codex';
   const model = (await readModel(ctx, workspaceFolder)).trim() || DEFAULT_MODELS[0]!;
 
   if (sessionId) currentUiSessionId = sessionId;
 
-  let fullPrompt = prompt;
-  if (agentMode === 'studio' && studioContext != null) {
-    try {
-      fullPrompt = `## Studio workspace (JSON)\n\`\`\`json\n${JSON.stringify(studioContext)}\n\`\`\`\n\nUser message:\n${prompt}`;
-    } catch {
-      fullPrompt = `## Studio workspace\n${String(studioContext)}\n\nUser message:\n${prompt}`;
-    }
-  }
+  const fullPrompt = prompt;
 
   const shell = process.platform === 'win32';
   /** Codex CLI flags vary by version; model is passed via env for compatibility. */
