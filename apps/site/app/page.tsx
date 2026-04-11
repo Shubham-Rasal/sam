@@ -76,9 +76,13 @@ export default function Home() {
         <h1 className="max-w-[min(20ch,100%)] text-balance text-[clamp(1.65rem,5.4vw+0.6rem,4.25rem)] font-semibold leading-[1.08] tracking-[-0.03em] text-white sm:max-w-[18ch] sm:leading-[1.05] md:text-6xl lg:text-[4.25rem]">
           The AI-native video editor
         </h1>
-        <p className="mx-auto mt-4 max-w-md text-pretty px-1 text-[14px] leading-relaxed text-white/38 sm:mt-5 sm:text-base">
-          Describe the cut. The agent runs real timeline edits — on your machine.
-        </p>
+        <div className="mt-4 flex w-full min-w-0 justify-center sm:mt-5">
+          <div className="max-w-full overflow-x-auto overflow-y-visible [scrollbar-width:none] sm:overflow-visible [&::-webkit-scrollbar]:hidden">
+            <p className="mx-auto w-max whitespace-nowrap px-3 text-center text-[clamp(0.625rem,2.25vw+0.125rem,1.0625rem)] leading-snug tracking-[-0.015em] text-white/38 sm:px-4 sm:text-[clamp(0.8125rem,1.2vw+0.5rem,1.0625rem)]">
+              Describe the cut — the agent runs real timeline edits — local-first — on your machine.
+            </p>
+          </div>
+        </div>
 
         <a
           href={accessUrl}
