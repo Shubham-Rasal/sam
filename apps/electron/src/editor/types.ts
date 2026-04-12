@@ -74,7 +74,13 @@ export type CaptionStyle =
   | 'gradient'   // Rainbow gradient fill
   | 'glass'      // Frosted glass panel
   | 'sticker'    // Bold border + offset shadow
-  | 'comic';     // Pop art / comic bubble
+  | 'comic'      // Pop art / comic bubble
+  | 'cinematic'  // Editorial: letter-spaced, light weight, no bg
+  | 'brand-bold' // Solid brand purple, bold white text
+  | 'gold-pop'   // Gold text, heavy shadow, no bg (motivational)
+  | 'cta-pill'   // Compact white pill, serif (CTA / URL)
+  | 'vintage'    // CRT scanline texture, warm tint
+  | 'lower-third'; // Left bar, name / title lower-third
 
 export const CAPTION_STYLE_LABELS: Record<CaptionStyle, string> = {
   default: 'Default',
@@ -89,6 +95,12 @@ export const CAPTION_STYLE_LABELS: Record<CaptionStyle, string> = {
   glass: 'Glass',
   sticker: 'Sticker',
   comic: 'Comic',
+  cinematic: 'Cinematic',
+  'brand-bold': 'Brand bold',
+  'gold-pop': 'Gold pop',
+  'cta-pill': 'CTA pill',
+  vintage: 'Vintage',
+  'lower-third': 'Lower third',
 };
 
 /** Font file registered on the project (stored under `.sam/fonts/`). */

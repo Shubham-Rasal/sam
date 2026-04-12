@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import type { EditSpec, Track, TrackType } from './types';
+import type { AudioClip, Clip, EditSpec, TextClip, Track, TrackType } from './types';
+import {
+  TIMELINE_CLIP_TRANSFER_MIME,
+  parseTimelineClipTransfer,
+  serializeTimelineClipTransfer,
+  type TimelineClipTransferPayload,
+  type TimelineTransferSource,
+} from './timeline-transfer';
 import { playheadState } from './playheadState';
 import { IconEye, IconEyeOff, IconLock, IconTrash, IconVolume2, IconVolumeX } from './EditorIcons';
 import {
@@ -411,6 +418,14 @@ export interface TimelineProps {
   isPlaying?: boolean;
   /** Called when an asset is dropped from ClipBin onto a video track */
   onDropClip?: (path: string, timelineStart: number, trackId: string) => void;
+  /** When set, clips show a handle to drag to the other timeline (Main ↔ Playground). */
+  timelineTransferSource?: TimelineTransferSource;
+  /** Drop a clip payload from the other timeline (see {@link TIMELINE_CLIP_TRANSFER_MIME}). */
+  onDropTimelineClipTransfer?: (
+    payload: TimelineClipTransferPayload,
+    timelineStart: number,
+    trackId: string
+  ) => void;
 }
 
 interface DragRef {
@@ -461,6 +476,8 @@ const TimelineInner: React.FC<TimelineProps> = ({
   outPoint = null,
   isPlaying = false,
   onDropClip,
+  timelineTransferSource,
+  onDropTimelineClipTransfer,
 }) => {
   const patchTrack = useCallback(
     (trackId: string, patch: Partial<Pick<Track, 'hidden' | 'muted' | 'locked'>>) => {
@@ -639,6 +656,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
 
   const handleClipMouseDown = useCallback(
     (e: React.MouseEvent, clipId: string, handle: 'left' | 'right' | 'body') => {
+      if ((e.target as HTMLElement).closest('.editor-timeline-clip-transfer-handle')) return;
       e.preventDefault();
       e.stopPropagation();
       didDragRef.current = false;
@@ -670,6 +688,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
 
   const handleTextClipMouseDown = useCallback(
     (e: React.MouseEvent, textClipId: string, handle: 'left' | 'right' | 'body') => {
+      if ((e.target as HTMLElement).closest('.editor-timeline-clip-transfer-handle')) return;
       e.preventDefault();
       e.stopPropagation();
       didDragRef.current = false;
@@ -700,6 +719,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
 
   const handleAudioClipMouseDown = useCallback(
     (e: React.MouseEvent, audioClipId: string) => {
+      if ((e.target as HTMLElement).closest('.editor-timeline-clip-transfer-handle')) return;
       e.preventDefault();
       e.stopPropagation();
       didDragRef.current = false;
@@ -1334,30 +1354,99 @@ const TimelineInner: React.FC<TimelineProps> = ({
     [onSeek, totalDuration, computeTimeFromClick, movePlayheadTo]
   );
 
+  const onVideoClipTransferDragStart = useCallback(
+    (e: React.DragEvent, clip: Clip) => {
+      if (!timelineTransferSource) return;
+      e.stopPropagation();
+      const linked = (spec.audioClips ?? []).find((a) => a.linkedClipId === clip.id);
+      const payload: TimelineClipTransferPayload = linked
+        ? { source: timelineTransferSource, kind: 'video', clip, linkedAudio: linked }
+        : { source: timelineTransferSource, kind: 'video', clip };
+      e.dataTransfer.setData(TIMELINE_CLIP_TRANSFER_MIME, serializeTimelineClipTransfer(payload));
+      e.dataTransfer.effectAllowed = 'copyMove';
+    },
+    [spec.audioClips, timelineTransferSource]
+  );
+
+  const onAudioClipTransferDragStart = useCallback(
+    (e: React.DragEvent, audioClip: AudioClip) => {
+      if (!timelineTransferSource || audioClip.linkedClipId) return;
+      e.stopPropagation();
+      const payload: TimelineClipTransferPayload = {
+        source: timelineTransferSource,
+        kind: 'audio',
+        clip: audioClip,
+      };
+      e.dataTransfer.setData(TIMELINE_CLIP_TRANSFER_MIME, serializeTimelineClipTransfer(payload));
+      e.dataTransfer.effectAllowed = 'copyMove';
+    },
+    [timelineTransferSource]
+  );
+
+  const onTextClipTransferDragStart = useCallback(
+    (e: React.DragEvent, tc: TextClip) => {
+      if (!timelineTransferSource) return;
+      e.stopPropagation();
+      const payload: TimelineClipTransferPayload = {
+        source: timelineTransferSource,
+        kind: 'text',
+        clip: tc,
+      };
+      e.dataTransfer.setData(TIMELINE_CLIP_TRANSFER_MIME, serializeTimelineClipTransfer(payload));
+      e.dataTransfer.effectAllowed = 'copyMove';
+    },
+    [timelineTransferSource]
+  );
+
   const isAssetDrag = useCallback((e: React.DragEvent) => {
     const types = e.dataTransfer.types;
     return types.includes('application/x-sam-video-path') || types.includes('Files');
   }, []);
 
+  const isTimelineTransferDrag = useCallback((e: React.DragEvent) => {
+    return e.dataTransfer.types.includes(TIMELINE_CLIP_TRANSFER_MIME);
+  }, []);
+
   const handleTrackDragEnter = useCallback(
     (e: React.DragEvent, trackId: string) => {
-      if (!onDropClip || !isAssetDrag(e) || isTrackLocked(spec, trackId)) return;
+      if (isTrackLocked(spec, trackId)) return;
+      if (
+        timelineTransferSource &&
+        onDropTimelineClipTransfer &&
+        isTimelineTransferDrag(e)
+      ) {
+        e.preventDefault();
+        setDragOverTrackId(trackId);
+        return;
+      }
+      if (!onDropClip || !isAssetDrag(e)) return;
       e.preventDefault();
       setDragOverTrackId(trackId);
     },
-    [onDropClip, isAssetDrag, spec]
+    [onDropClip, isAssetDrag, isTimelineTransferDrag, isTrackLocked, onDropTimelineClipTransfer, spec, timelineTransferSource]
   );
 
   const handleTrackDragOver = useCallback(
     (e: React.DragEvent, trackId: string) => {
-      if (!onDropClip || isTrackLocked(spec, trackId)) return;
+      if (isTrackLocked(spec, trackId)) return;
+      if (
+        timelineTransferSource &&
+        onDropTimelineClipTransfer &&
+        isTimelineTransferDrag(e)
+      ) {
+        e.preventDefault();
+        e.dataTransfer.dropEffect = 'move';
+        setDragOverTrackId(trackId);
+        return;
+      }
+      if (!onDropClip) return;
       if (isAssetDrag(e)) {
         e.preventDefault();
         e.dataTransfer.dropEffect = 'copy';
         setDragOverTrackId(trackId);
       }
     },
-    [onDropClip, isAssetDrag, spec]
+    [onDropClip, isAssetDrag, isTimelineTransferDrag, isTrackLocked, onDropTimelineClipTransfer, spec, timelineTransferSource]
   );
 
   const handleTrackDragLeave = useCallback((e: React.DragEvent) => {
@@ -1372,6 +1461,24 @@ const TimelineInner: React.FC<TimelineProps> = ({
       e.preventDefault();
       setDragOverTrackId(null);
       if (isTrackLocked(spec, trackId)) return;
+
+      const transferRaw = e.dataTransfer.getData(TIMELINE_CLIP_TRANSFER_MIME);
+      if (transferRaw && onDropTimelineClipTransfer && timelineTransferSource) {
+        const payload = parseTimelineClipTransfer(transferRaw);
+        if (payload && payload.source !== timelineTransferSource) {
+          const tr = spec.tracks?.find((t) => t.id === trackId);
+          if (payload.kind === 'video' && tr?.type !== 'video') return;
+          if (payload.kind === 'audio' && tr?.type !== 'audio') return;
+          if (payload.kind === 'text' && tr?.type !== 'text') return;
+          const scrollEl = scrollRef.current;
+          if (!scrollEl) return;
+          const rect = scrollEl.getBoundingClientRect();
+          const timelineStart = computeTimeFromClick(e.clientX, rect);
+          onDropTimelineClipTransfer(payload, Math.max(0, timelineStart), trackId);
+        }
+        return;
+      }
+
       const path = resolveDroppedAssetPath(e);
       if (!path || !onDropClip) return;
       const scrollEl = scrollRef.current;
@@ -1380,7 +1487,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
       const timelineStart = computeTimeFromClick(e.clientX, rect);
       onDropClip(path, Math.max(0, timelineStart), trackId);
     },
-    [onDropClip, computeTimeFromClick, spec]
+    [computeTimeFromClick, isTrackLocked, onDropClip, onDropTimelineClipTransfer, spec, timelineTransferSource]
   );
 
   if (totalDuration <= 0) {
@@ -1522,7 +1629,14 @@ const TimelineInner: React.FC<TimelineProps> = ({
               ))}
               {textTracks.map((track) => (
                 <div key={track.id} className="editor-timeline-track">
-                  <div className="editor-timeline-track-content" style={{ minWidth: 200 }} />
+                  <div
+                    className={`editor-timeline-track-content editor-timeline-track-dropzone ${dragOverTrackId === track.id ? 'editor-timeline-track-dropzone--active' : ''}`}
+                    style={{ minWidth: 200 }}
+                    onDragEnter={(e) => handleTrackDragEnter(e, track.id)}
+                    onDragOver={(e) => handleTrackDragOver(e, track.id)}
+                    onDragLeave={handleTrackDragLeave}
+                    onDrop={(e) => handleTrackDrop(e, track.id)}
+                  />
                 </div>
               ))}
             </div>
@@ -1986,6 +2100,19 @@ const TimelineInner: React.FC<TimelineProps> = ({
                               }
                             }}
                           >
+                            {timelineTransferSource && widthPx >= 18 && (
+                              <button
+                                type="button"
+                                className="editor-timeline-clip-transfer-handle"
+                                draggable
+                                title="Drag to the other timeline"
+                                aria-label="Drag clip to the other timeline"
+                                onMouseDown={(e) => e.stopPropagation()}
+                                onDragStart={(e) => onVideoClipTransferDragStart(e, clip)}
+                              >
+                                <span aria-hidden>↔</span>
+                              </button>
+                            )}
                             <div
                               className="editor-timeline-clip-handle editor-handle-left"
                               onMouseDown={(e) => handleClipMouseDown(e, clip.id, 'left')}
@@ -2095,6 +2222,19 @@ const TimelineInner: React.FC<TimelineProps> = ({
                       }
                     }}
                   >
+                    {timelineTransferSource && !audioClip.linkedClipId && widthPx >= 18 && (
+                      <button
+                        type="button"
+                        className="editor-timeline-clip-transfer-handle editor-timeline-clip-transfer-handle--audio"
+                        draggable
+                        title="Drag to the other timeline"
+                        aria-label="Drag audio clip to the other timeline"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onDragStart={(e) => onAudioClipTransferDragStart(e, audioClip)}
+                      >
+                        <span aria-hidden>↔</span>
+                      </button>
+                    )}
                     {showWaveform && audioInViewport && (
                       <AudioWaveform
                         src={getFileUrl(audioClip.audioPath)}
@@ -2134,6 +2274,10 @@ const TimelineInner: React.FC<TimelineProps> = ({
                       handleTrackContentClick(e);
                     }}
                     onMouseDown={handleTrackContentMouseDown}
+                    onDragEnter={(e) => handleTrackDragEnter(e, track.id)}
+                    onDragOver={(e) => handleTrackDragOver(e, track.id)}
+                    onDragLeave={handleTrackDragLeave}
+                    onDrop={(e) => handleTrackDrop(e, track.id)}
                   >
                     {(spec.textClips ?? [])
                       .filter((tc) => {
@@ -2170,6 +2314,7 @@ const TimelineInner: React.FC<TimelineProps> = ({
                           }}
                           onMouseDown={(e) => {
                             if ((e.target as HTMLElement).closest('.editor-timeline-clip-handle')) return;
+                            if ((e.target as HTMLElement).closest('.editor-timeline-clip-transfer-handle')) return;
                             handleTextClipMouseDown(e, tc.id, 'body');
                           }}
                           onClick={(e) => {
@@ -2189,6 +2334,19 @@ const TimelineInner: React.FC<TimelineProps> = ({
                             }
                           }}
                         >
+                          {timelineTransferSource && widthPx >= 18 && (
+                            <button
+                              type="button"
+                              className="editor-timeline-clip-transfer-handle"
+                              draggable
+                              title="Drag to the other timeline"
+                              aria-label="Drag text clip to the other timeline"
+                              onMouseDown={(e) => e.stopPropagation()}
+                              onDragStart={(e) => onTextClipTransferDragStart(e, tc)}
+                            >
+                              <span aria-hidden>↔</span>
+                            </button>
+                          )}
                           <div
                             className="editor-timeline-clip-handle editor-handle-left"
                             onMouseDown={(e) => handleTextClipMouseDown(e, tc.id, 'left')}

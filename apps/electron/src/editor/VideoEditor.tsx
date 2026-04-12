@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { DockviewApi } from 'dockview';
 import { createPortal } from 'react-dom';
 import type { PlayerRef } from '@remotion/player';
-import { ClipBin, type VideoAsset } from './ClipBin';
+import { ClipBin, type TextTemplateInsertPayload, type VideoAsset } from './ClipBin';
 import { AgentChat, type AgentTodoItem } from './AgentChat';
 import { PlayerPanel } from './PlayerPanel';
 import { EditorTimelineThrottled } from './EditorTimelineThrottled';
@@ -16,17 +17,34 @@ import { ExportProgressDialog } from './ExportProgressDialog';
 import { SilenceRemovalDialog } from './SilenceRemovalDialog';
 import { PerformanceOverlay, shouldShowPerformanceOverlay } from './PerformanceOverlay';
 import { SettingsModal, SETTINGS_OPEN_EVENT } from './SettingsModal';
-import { IconExport, IconClose, IconLoader, IconRedo, IconSave, IconSettings, IconUndo } from './EditorIcons';
+import {
+  IconExport,
+  IconClose,
+  IconLoader,
+  IconLayers,
+  IconRedo,
+  IconSave,
+  IconSettings,
+  IconUndo,
+} from './EditorIcons';
 import { LayoutModifiersMenu } from './LayoutModifiersMenu';
 import { loadEditorLayoutPanelVisibility, saveEditorLayoutPanelVisibility } from './editor-layout-visibility';
 import { PropertiesPanel } from './PropertiesPanel';
 import { useThrottledValue } from './useThrottledValue';
 import { useEditStore } from './useEditStore';
+import { createEditStore } from './edit-store';
+import { PlaygroundPanel } from './PlaygroundPanel';
+import {
+  insertTransferPayloadIntoSpec,
+  removeTransferPayloadFromSpec,
+  type TimelineClipTransferPayload,
+} from './timeline-transfer';
 import { computeSpecMetrics } from '../shared/spec-metrics';
 import {
   EditorProjectProvider,
   EditorPlaybackProvider,
   EditorSelectionProvider,
+  PlaygroundProjectProvider,
 } from './EditorContext';
 import { TransportBar } from './TransportBar';
 import { EditorLayout } from './EditorLayout';
@@ -262,6 +280,8 @@ interface SavedProjectState {
   version: number;
   savedAt: string;
   spec: EditSpec;
+  /** Scratch timeline — optional for older saves. */
+  playgroundSpec?: EditSpec;
   videoAssets: VideoAsset[];
   currentTime?: number;
   timelineZoom?: number;
@@ -276,6 +296,7 @@ interface SavedProjectState {
 /** Stable JSON for dirty detection (excludes playhead `currentTime` so playback does not flash Save). */
 function computeProjectDigest(input: {
   spec: EditSpec;
+  playgroundSpec: EditSpec;
   videoAssets: VideoAsset[];
   timelineZoom: number;
   activeTab: 'timeline' | 'studio';
@@ -294,6 +315,7 @@ function computeProjectDigest(input: {
     .sort((a, b) => a.path.localeCompare(b.path));
   return JSON.stringify({
     spec: input.spec,
+    playgroundSpec: input.playgroundSpec,
     videoAssets: assets,
     timelineZoom: input.timelineZoom,
     activeTab: input.activeTab,
@@ -320,6 +342,7 @@ function computeAssetsDigest(videoAssets: VideoAsset[]): string {
 /** Timeline + UI dirty detection (excludes library list so asset-only edits don't require Save). */
 function computeRestDigest(input: {
   spec: EditSpec;
+  playgroundSpec: EditSpec;
   timelineZoom: number;
   activeTab: 'timeline' | 'studio';
   inPoint: number | null;
@@ -329,6 +352,7 @@ function computeRestDigest(input: {
 }): string {
   return JSON.stringify({
     spec: input.spec,
+    playgroundSpec: input.playgroundSpec,
     timelineZoom: input.timelineZoom,
     activeTab: input.activeTab,
     inPoint: input.inPoint,
@@ -359,6 +383,64 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     pushAgentSnapshot,
     agentUndo,
   } = useEditStore(initialSpec);
+
+  const playgroundStore = useMemo(() => createEditStore(normalizeSpec(initialSpec)), []);
+  const playgroundSpec = useSyncExternalStore(
+    playgroundStore.subscribe,
+    playgroundStore.getSpec,
+    playgroundStore.getSpec
+  );
+  const playgroundCommit = useCallback(
+    (updater: EditSpec | ((prev: EditSpec) => EditSpec)) => {
+      playgroundStore.commit(updater);
+    },
+    [playgroundStore]
+  );
+
+  const handleTimelineClipTransfer = useCallback(
+    (payload: TimelineClipTransferPayload, timelineStart: number, trackId: string) => {
+      const from = payload.source;
+      const fromCommit = from === 'main' ? commit : playgroundCommit;
+      const toCommit = from === 'main' ? playgroundCommit : commit;
+      fromCommit((prev) => removeTransferPayloadFromSpec(prev, payload));
+      toCommit((prev) => insertTransferPayloadIntoSpec(prev, payload, trackId, timelineStart));
+    },
+    [commit, playgroundCommit]
+  );
+
+  const playgroundProjectValue = useMemo(
+    () => ({
+      spec: playgroundSpec,
+      commit: playgroundCommit,
+      undo: () => playgroundStore.undo(),
+      redo: () => playgroundStore.redo(),
+      canUndo: playgroundStore.getCanUndo(),
+      canRedo: playgroundStore.getCanRedo(),
+    }),
+    [playgroundCommit, playgroundSpec, playgroundStore]
+  );
+
+  const dockApiRef = useRef<DockviewApi | null>(null);
+  const handleDockApiReady = useCallback((api: DockviewApi) => {
+    dockApiRef.current = api;
+  }, []);
+
+  const togglePlaygroundPanel = useCallback(() => {
+    const api = dockApiRef.current;
+    if (!api) return;
+    const existing = api.getPanel('playground');
+    if (existing) {
+      existing.api.close();
+      return;
+    }
+    api.addPanel({
+      id: 'playground',
+      component: 'playground',
+      title: 'Playground',
+      position: { direction: 'right', referencePanel: 'timeline' },
+    });
+  }, []);
+
   const [isSaving, setIsSaving] = useState(false);
   /** Increment when saved project JSON has been applied (or no file / no API). */
   const [projectHydrationVersion, setProjectHydrationVersion] = useState(0);
@@ -386,6 +468,10 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [selectedAudioClipId, setSelectedAudioClipId] = useState<string | null>(null);
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const [currentTimeState, setCurrentTimeState] = useState(0);
+  /** Playhead time for the playground timeline (independent of main `currentTimeState`). */
+  const [playgroundCurrentTime, setPlaygroundCurrentTime] = useState(0);
+  /** Which timeline the preview player and transport follow (main vs playground scratch pad). */
+  const [previewTimeline, setPreviewTimeline] = useState<'main' | 'playground'>('main');
   const [isPlaying, setIsPlaying] = useState(false);
   const TIMELINE_ZOOM_MIN = 0.05;
   const TIMELINE_ZOOM_MAX = 50;
@@ -409,6 +495,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [outputAudioGain, setOutputAudioGain] = useState(1);
   const projectDigestInputsRef = useRef<{
     spec: EditSpec;
+    playgroundSpec: EditSpec;
     videoAssets: VideoAsset[];
     timelineZoom: number;
     activeTab: 'timeline' | 'studio';
@@ -418,6 +505,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     outputAudioGain: number;
   }>({
     spec: initialSpec,
+    playgroundSpec: initialSpec,
     videoAssets: initialVideoAssets,
     timelineZoom: 1,
     activeTab: 'timeline',
@@ -438,6 +526,10 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const playbackTimeRef = useRef(0);
   const lastPlaybackUiRef = useRef(0);
   const [livePlaybackForHooks, setLivePlaybackForHooks] = useState(0);
+  const playgroundCurrentTimeRef = useRef(0);
+  playgroundCurrentTimeRef.current = playgroundCurrentTime;
+  const currentTimeStateRef = useRef(0);
+  currentTimeStateRef.current = currentTimeState;
 
   useEffect(() => {
     agentStreamingTodosRef.current = agentStreamingTodos;
@@ -515,6 +607,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
       if (!data || typeof data !== 'object') {
         if (ws.defaultActiveTab) setActiveTab(ws.defaultActiveTab);
+        playgroundStore.loadProject(normalizeSpec(initialSpec));
         setProjectHydrationVersion((v) => v + 1);
         return;
       }
@@ -522,6 +615,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       if (saved.spec && typeof saved.spec === 'object') {
         const loadedSpec = normalizeSpec(saved.spec as EditSpec);
         loadEditProject(loadedSpec);
+      }
+      if (saved.playgroundSpec && typeof saved.playgroundSpec === 'object') {
+        playgroundStore.loadProject(normalizeSpec(saved.playgroundSpec as EditSpec));
+      } else {
+        playgroundStore.loadProject(normalizeSpec(initialSpec));
       }
       if (typeof saved.currentTime === 'number' && saved.currentTime >= 0) {
         setCurrentTimeState(saved.currentTime);
@@ -551,7 +649,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [workspaceFolder, loadEditProject]);
+  }, [workspaceFolder, loadEditProject, playgroundStore]);
 
   useEffect(() => {
     patchGlobalSettings({
@@ -642,11 +740,30 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     document.body.style.userSelect = 'none';
   }, [timelineHeight]);
 
-  const hasRenderableContent =
+  const hasRenderableMainTimeline =
     spec.clips.length > 0 ||
     (spec.audioClips?.length ?? 0) > 0 ||
     (spec.textClips?.length ?? 0) > 0;
-  const hasPlayer = hasRenderableContent;
+  const hasRenderablePlayground =
+    playgroundSpec.clips.length > 0 ||
+    (playgroundSpec.audioClips?.length ?? 0) > 0 ||
+    (playgroundSpec.textClips?.length ?? 0) > 0;
+  const previewSpec = previewTimeline === 'playground' ? playgroundSpec : spec;
+  const hasPlayer =
+    previewTimeline === 'playground' ? hasRenderablePlayground : hasRenderableMainTimeline;
+
+  useEffect(() => {
+    if (!hasRenderableMainTimeline && hasRenderablePlayground && previewTimeline === 'main') {
+      setPreviewTimeline('playground');
+    }
+  }, [hasRenderableMainTimeline, hasRenderablePlayground, previewTimeline]);
+
+  useEffect(() => {
+    if (!hasRenderablePlayground && hasRenderableMainTimeline && previewTimeline === 'playground') {
+      setPreviewTimeline('main');
+    }
+  }, [hasRenderablePlayground, hasRenderableMainTimeline, previewTimeline]);
+
   const renderCountRef = useRef(0);
   const [showPerfOverlay, setShowPerfOverlay] = useState(() => shouldShowPerformanceOverlay());
 
@@ -710,7 +827,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   React.useEffect(() => {
     const hasRange = inPoint != null && outPoint != null && inPoint < outPoint;
-    if (!hasPlayer || !isPlaying || !hasRange) return;
+    if (!hasPlayer || !isPlaying || !hasRange || previewTimeline !== 'main') return;
     const id = window.setInterval(() => {
       const t = playbackTimeRef.current;
       if (t >= outPoint!) {
@@ -724,15 +841,18 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       }
     }, 50);
     return () => clearInterval(id);
-  }, [hasPlayer, isPlaying, inPoint, outPoint]);
+  }, [hasPlayer, isPlaying, inPoint, outPoint, previewTimeline]);
 
-  const currentTime = hasPlayer && isPlaying ? livePlaybackForHooks : currentTimeState;
+  const activeScrubTime = previewTimeline === 'playground' ? playgroundCurrentTime : currentTimeState;
+  const currentTime = hasPlayer && isPlaying ? livePlaybackForHooks : activeScrubTime;
 
-  const throttledCurrentTimeForChat = useThrottledValue(currentTime, 250);
+  const chatPlayheadTime = previewTimeline === 'playground' ? currentTimeState : currentTime;
+  const throttledCurrentTimeForChat = useThrottledValue(chatPlayheadTime, 250);
 
   useLayoutEffect(() => {
     projectDigestInputsRef.current = {
       spec,
+      playgroundSpec,
       videoAssets,
       timelineZoom,
       activeTab,
@@ -741,12 +861,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       aspectRatio,
       outputAudioGain,
     };
-  }, [spec, videoAssets, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, outputAudioGain]);
+  }, [spec, playgroundSpec, videoAssets, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, outputAudioGain]);
 
   const currentRestDigest = useMemo(
     () =>
       computeRestDigest({
         spec,
+        playgroundSpec,
         timelineZoom,
         activeTab,
         inPoint,
@@ -754,7 +875,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         aspectRatio,
         outputAudioGain,
       }),
-    [spec, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, outputAudioGain]
+    [spec, playgroundSpec, timelineZoom, activeTab, inPoint, outPoint, aspectRatio, outputAudioGain]
   );
 
   const hasUnsavedChanges =
@@ -780,6 +901,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     setLastSavedRestDigest(
       computeRestDigest({
         spec: inputs.spec,
+        playgroundSpec: inputs.playgroundSpec,
         timelineZoom: inputs.timelineZoom,
         activeTab: inputs.activeTab,
         inPoint: inputs.inPoint,
@@ -803,6 +925,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         version: SAVED_STATE_VERSION,
         savedAt: new Date().toISOString(),
         spec,
+        playgroundSpec: playgroundStore.getSpec(),
         videoAssets,
         currentTime: timeSnapshot,
         timelineZoom,
@@ -819,6 +942,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         setLastSavedRestDigest(
           computeRestDigest({
             spec: inputs.spec,
+            playgroundSpec: inputs.playgroundSpec,
             timelineZoom: inputs.timelineZoom,
             activeTab: inputs.activeTab,
             inPoint: inputs.inPoint,
@@ -837,6 +961,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   }, [
     workspaceFolder,
     spec,
+    playgroundStore,
     videoAssets,
     hasPlayer,
     isPlaying,
@@ -939,25 +1064,27 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   }, [currentTime]);
 
   const handleSetInPoint = useCallback(() => {
-    const t = Math.max(0, Math.min(currentTime, totalDurationRef.current));
+    const playheadMain = previewTimeline === 'playground' ? currentTimeState : currentTime;
+    const t = Math.max(0, Math.min(playheadMain, mainTotalDurationRef.current));
     setInPoint(t);
     if (outPoint != null && t >= outPoint) setOutPoint(null);
-  }, [currentTime, outPoint]);
+  }, [currentTime, currentTimeState, previewTimeline, outPoint]);
 
   const handleSetOutPoint = useCallback(() => {
-    const t = Math.max(0, Math.min(currentTime, totalDurationRef.current));
+    const playheadMain = previewTimeline === 'playground' ? currentTimeState : currentTime;
+    const t = Math.max(0, Math.min(playheadMain, mainTotalDurationRef.current));
     setOutPoint(t);
     if (inPoint != null && t <= inPoint) setInPoint(null);
-  }, [currentTime, inPoint]);
+  }, [currentTime, currentTimeState, previewTimeline, inPoint]);
 
   const handleSetInPointAt = useCallback((time: number) => {
-    const t = Math.max(0, Math.min(time, totalDurationRef.current));
+    const t = Math.max(0, Math.min(time, mainTotalDurationRef.current));
     setInPoint(t);
     setOutPoint((prev) => (prev != null && t >= prev ? null : prev));
   }, []);
 
   const handleSetOutPointAt = useCallback((time: number) => {
-    const t = Math.max(0, Math.min(time, totalDurationRef.current));
+    const t = Math.max(0, Math.min(time, mainTotalDurationRef.current));
     setOutPoint(t);
     setInPoint((prev) => (prev != null && t <= prev ? null : prev));
   }, []);
@@ -1114,8 +1241,30 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     return Math.max(maxEnd, 0.001);
   }, [spec.clips, spec.audioClips, spec.textClips]);
 
-  const totalDurationRef = useRef(totalDuration);
-  totalDurationRef.current = totalDuration;
+  const playgroundTotalDuration = useMemo(() => {
+    let maxEnd = 0;
+    for (const clip of playgroundSpec.clips) {
+      const clipEnd = clip.timelineStart + (clip.end - clip.start);
+      maxEnd = Math.max(maxEnd, clipEnd);
+    }
+    const audioClips = playgroundSpec.audioClips ?? [];
+    for (const a of audioClips) {
+      maxEnd = Math.max(maxEnd, a.end);
+    }
+    const textClips = playgroundSpec.textClips ?? [];
+    for (const tc of textClips) {
+      maxEnd = Math.max(maxEnd, tc.end);
+    }
+    return Math.max(maxEnd, 0.001);
+  }, [playgroundSpec.clips, playgroundSpec.audioClips, playgroundSpec.textClips]);
+
+  const activeTimelineDuration =
+    previewTimeline === 'playground' ? playgroundTotalDuration : totalDuration;
+
+  const mainTotalDurationRef = useRef(totalDuration);
+  mainTotalDurationRef.current = totalDuration;
+  const activeTimelineDurationRef = useRef(activeTimelineDuration);
+  activeTimelineDurationRef.current = activeTimelineDuration;
 
   /** Video + audio file paths currently on the timeline (for “In timeline” in the Project panel). */
   const timelineMediaPaths = useMemo(() => {
@@ -1150,56 +1299,127 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     return out;
   }, [videoAssets, timelineMediaPaths, workspaceFolder]);
 
-  const handleSeek = useCallback((time: number) => {
-    const t = Math.max(0, Math.min(time, totalDuration));
-    const frame = Math.round(t * FPS);
-    setCurrentTimeState(t);
+  const handleSeek = useCallback(
+    (time: number) => {
+      const t = Math.max(0, Math.min(time, activeTimelineDuration));
+      const frame = Math.round(t * FPS);
+      if (previewTimeline === 'playground') {
+        setPlaygroundCurrentTime(t);
+      } else {
+        setCurrentTimeState(t);
+      }
+      playbackTimeRef.current = t;
+      setLivePlaybackForHooks(t);
+      playerRef.current?.seekTo(frame);
+    },
+    [activeTimelineDuration, previewTimeline]
+  );
+
+  const handleSeekMainTimeline = useCallback(
+    (time: number) => {
+      setPreviewTimeline('main');
+      const t = Math.max(0, Math.min(time, totalDuration));
+      const frame = Math.round(t * FPS);
+      setCurrentTimeState(t);
+      playbackTimeRef.current = t;
+      setLivePlaybackForHooks(t);
+      playerRef.current?.seekTo(frame);
+    },
+    [totalDuration]
+  );
+
+  const handleSeekPlaygroundTimeline = useCallback(
+    (time: number) => {
+      setPreviewTimeline('playground');
+      const t = Math.max(0, Math.min(time, playgroundTotalDuration));
+      const frame = Math.round(t * FPS);
+      setPlaygroundCurrentTime(t);
+      playbackTimeRef.current = t;
+      setLivePlaybackForHooks(t);
+      playerRef.current?.seekTo(frame);
+    },
+    [playgroundTotalDuration]
+  );
+
+  const handleActivatePlaygroundPreview = useCallback(() => {
+    setPreviewTimeline('playground');
+  }, []);
+
+  useLayoutEffect(() => {
+    const t =
+      previewTimeline === 'playground'
+        ? playgroundCurrentTimeRef.current
+        : currentTimeStateRef.current;
     playbackTimeRef.current = t;
     setLivePlaybackForHooks(t);
-    playerRef.current?.seekTo(frame);
-  }, [totalDuration]);
+    playerRef.current?.seekTo(Math.round(t * FPS));
+  }, [previewTimeline]);
 
   /** After pause, copy the Remotion playhead into scrub state so the timeline and PlaybackSync stay aligned. */
   const syncScrubTimeFromPlayer = useCallback(() => {
     if (!hasPlayer) return;
     const fr = playerRef.current?.getCurrentFrame() ?? 0;
-    const t = Math.max(0, Math.min(fr / FPS, totalDuration));
+    const t = Math.max(0, Math.min(fr / FPS, activeTimelineDuration));
     playbackTimeRef.current = t;
     setLivePlaybackForHooks(t);
-    setCurrentTimeState(t);
-  }, [hasPlayer, totalDuration]);
+    if (previewTimeline === 'playground') {
+      setPlaygroundCurrentTime(t);
+    } else {
+      setCurrentTimeState(t);
+    }
+  }, [hasPlayer, activeTimelineDuration, previewTimeline]);
 
   /** Razor / split at the real playhead time. While playing, use the player ref (frame-accurate). When paused, use timeline state — ref is still 0 after load until seek/sync. */
   const getSplitTime = useCallback(() => {
-    const raw = hasPlayer && isPlaying ? playbackTimeRef.current : currentTimeState;
-    return Math.max(0, Math.min(raw, totalDuration));
-  }, [hasPlayer, isPlaying, currentTimeState, totalDuration]);
+    const raw =
+      hasPlayer && isPlaying
+        ? playbackTimeRef.current
+        : previewTimeline === 'playground'
+          ? playgroundCurrentTime
+          : currentTimeState;
+    return Math.max(0, Math.min(raw, activeTimelineDuration));
+  }, [
+    hasPlayer,
+    isPlaying,
+    previewTimeline,
+    playgroundCurrentTime,
+    currentTimeState,
+    activeTimelineDuration,
+  ]);
 
   const cutPoints = useMemo(() => {
-    const points = new Set<number>([0, totalDuration]);
-    for (const c of spec.clips) {
+    const s = previewTimeline === 'playground' ? playgroundSpec : spec;
+    const dur = previewTimeline === 'playground' ? playgroundTotalDuration : totalDuration;
+    const points = new Set<number>([0, dur]);
+    for (const c of s.clips) {
       const ts = c.timelineStart ?? 0;
       points.add(ts);
       points.add(ts + (c.end - c.start));
     }
-    for (const a of spec.audioClips ?? []) {
+    for (const a of s.audioClips ?? []) {
       points.add(a.start);
       points.add(a.end);
     }
-    for (const cap of spec.captions) {
+    for (const cap of s.captions) {
       points.add(cap.start);
       points.add(cap.end);
     }
-    for (const o of spec.overlays) {
+    for (const o of s.overlays) {
       points.add(o.start);
       points.add(o.end);
     }
-    for (const tc of spec.textClips ?? []) {
+    for (const tc of s.textClips ?? []) {
       points.add(tc.start);
       points.add(tc.end);
     }
     return [...points].sort((a, b) => a - b);
-  }, [spec.clips, spec.audioClips, spec.captions, spec.overlays, spec.textClips, totalDuration]);
+  }, [
+    previewTimeline,
+    playgroundSpec,
+    spec,
+    playgroundTotalDuration,
+    totalDuration,
+  ]);
 
   const handlePrevCut = useCallback(() => {
     const t = currentTime;
@@ -1222,13 +1442,17 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       setIsPlaying(false);
     } else {
       const hasRange = inPoint != null && outPoint != null && inPoint < outPoint;
-      if (hasRange && (currentTime < inPoint || currentTime >= outPoint)) {
+      if (
+        previewTimeline === 'main' &&
+        hasRange &&
+        (currentTime < inPoint || currentTime >= outPoint)
+      ) {
         p.seekTo(Math.round(inPoint * FPS));
       }
       p.play();
       setIsPlaying(true);
     }
-  }, [isPlaying, inPoint, outPoint, currentTime, syncScrubTimeFromPlayer]);
+  }, [isPlaying, inPoint, outPoint, currentTime, syncScrubTimeFromPlayer, previewTimeline]);
 
   const handlePrevFrame = useCallback(() => {
     const frame = Math.max(0, Math.round(currentTime * FPS) - 1);
@@ -1237,11 +1461,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   const handleNextFrame = useCallback(() => {
     const frame = Math.min(
-      Math.round(totalDuration * FPS),
+      Math.round(activeTimelineDuration * FPS),
       Math.round(currentTime * FPS) + 1
     );
     playerRef.current?.seekTo(frame);
-  }, [currentTime, totalDuration]);
+  }, [currentTime, activeTimelineDuration]);
 
   const wasPlayingBeforePlayheadDrag = useRef(false);
 
@@ -1573,7 +1797,20 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     [spec.clips]
   );
 
-  const handleAddCaption = useCallback((text: string, start: number, end: number) => {
+  const handleAddCaption = useCallback((
+    text: string,
+    start: number,
+    end: number,
+    style?: {
+      captionStyle?: import('./types').CaptionStyle;
+      textColor?: string;
+      highlightColor?: string;
+      fontSize?: number;
+      align?: import('./types').TextAlign;
+      fontFamilyId?: string;
+      position?: import('./types').TextPosition;
+    }
+  ) => {
     commit((prev) => {
       const textTracks = getTextTracks(prev);
       const hasCaptionsTrack = textTracks.some((t) => t.id === CAPTIONS_TRACK_ID);
@@ -1588,14 +1825,27 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         tracks,
         textClips: [
           ...(prev.textClips ?? []),
-          { id: generateId(), trackId, mode: 'block' as const, text, start, end },
+          { id: generateId(), trackId, mode: 'block' as const, text, start, end, ...style },
         ],
       };
     });
   }, []);
 
   const handleAddOverlay = useCallback(
-    (type: 'title' | 'lower-third', text: string, start: number, end: number) => {
+    (
+      type: 'title' | 'lower-third',
+      text: string,
+      start: number,
+      end: number,
+      style?: {
+        captionStyle?: import('./types').CaptionStyle;
+        textColor?: string;
+        highlightColor?: string;
+        fontSize?: number;
+        align?: import('./types').TextAlign;
+        fontFamilyId?: string;
+      }
+    ) => {
       commit((prev) => {
         const textTracks = getTextTracks(prev);
         const hasCaptionsTrack = textTracks.some((t) => t.id === CAPTIONS_TRACK_ID);
@@ -1605,13 +1855,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           tracks = [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text' as const, name: 'Captions', order: maxOrder + 1 }];
         }
         const trackId = textTracks.find((t) => t.id === CAPTIONS_TRACK_ID)?.id ?? CAPTIONS_TRACK_ID;
-        const position = type === 'lower-third' ? 'bottom' : 'center';
+        const position = type === 'lower-third' ? 'bottom' : ('center' as const);
         return {
           ...prev,
           tracks,
           textClips: [
             ...(prev.textClips ?? []),
-            { id: generateId(), trackId, mode: 'block' as const, text, start, end, position },
+            { id: generateId(), trackId, mode: 'block' as const, text, start, end, position, ...style },
           ],
         };
       });
@@ -1820,6 +2070,44 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     const tc = store.getSpec().textClips?.find((t) => t.id === id);
     if (tc) setSelectedTrackId(tc.trackId);
   }, [currentTime, store]);
+
+  const handleAddTextTemplate = useCallback(
+    ({ config, durationSec, defaultText }: TextTemplateInsertPayload) => {
+      const id = generateId();
+      const start = currentTime;
+      const dur = durationSec ?? 5;
+      const end = start + dur;
+      commit((prev) => {
+        const textTracks = getTextTracks(prev);
+        const trackId = textTracks[0]?.id ?? 'track_text_0';
+        return {
+          ...prev,
+          textClips: [
+            ...(prev.textClips ?? []),
+            {
+              id,
+              trackId,
+              mode: 'block' as const,
+              text: defaultText ?? 'Your text here',
+              start,
+              end,
+              previewX: 50,
+              previewY: 50,
+              previewScale: 1,
+              ...config,
+            },
+          ],
+        };
+      });
+      setSelectedClipId(null);
+      setSelectedClipIds(new Set());
+      setSelectedAudioClipId(null);
+      setSelectedTextClipId(id);
+      const tc = store.getSpec().textClips?.find((t) => t.id === id);
+      if (tc) setSelectedTrackId(tc.trackId);
+    },
+    [currentTime, store]
+  );
 
   const handleAddTrack = useCallback((type: TrackType) => {
     const tracks = spec.tracks?.length ? spec.tracks : createDefaultTracks();
@@ -2070,11 +2358,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   }, [spec, selectedAudioClipId, selectedTrackId]);
 
   const canSplitAtPlayhead = useMemo(() => {
+    if (previewTimeline === 'playground') return false;
     const t = currentTime;
     const { intervals, exclusive } = splittableIntervals;
     if (exclusive && intervals.length === 0) return false;
     return intervals.some((iv) => t > iv.start && t < iv.end);
-  }, [splittableIntervals, currentTime]);
+  }, [splittableIntervals, currentTime, previewTimeline]);
 
   const canSplitClip = useCallback(
     (clipId: string) => {
@@ -2169,7 +2458,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         e.preventDefault();
         const time = parseTimecode(timecodeInput);
         if (time != null) {
-          handleSeek(Math.min(time, totalDuration));
+          handleSeek(Math.min(time, activeTimelineDuration));
           setIsEditingTimecode(false);
         }
       } else if (e.key === 'Escape') {
@@ -2177,16 +2466,16 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         setTimecodeInput('');
       }
     },
-    [timecodeInput, parseTimecode, handleSeek, totalDuration]
+    [timecodeInput, parseTimecode, handleSeek, activeTimelineDuration]
   );
 
   const handleTimecodeBlur = useCallback(() => {
     const time = parseTimecode(timecodeInput);
     if (time != null) {
-      handleSeek(Math.min(time, totalDuration));
+      handleSeek(Math.min(time, activeTimelineDuration));
     }
     setIsEditingTimecode(false);
-  }, [timecodeInput, parseTimecode, handleSeek, totalDuration]);
+  }, [timecodeInput, parseTimecode, handleSeek, activeTimelineDuration]);
 
   const handleOutputAudioGainChange = useCallback((gain: number) => {
     setOutputAudioGain(Math.max(0.25, Math.min(8, gain)));
@@ -2488,9 +2777,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       end?: number,
       trackId?: string,
       timelineStartOverride?: number,
-      options?: { addImportedToTimeline?: boolean }
+      options?: { addImportedToTimeline?: boolean; timelineTarget?: 'main' | 'playground' }
     ) => {
       if (!path || typeof path !== 'string') return;
+      const usePlayground = options?.timelineTarget === 'playground';
+      const activeCommit = usePlayground ? playgroundCommit : commit;
+      const readSpec = () => (usePlayground ? playgroundStore.getSpec() : spec);
+      const activeSelectedTrackId = usePlayground ? null : selectedTrackId;
       const fileBase = path.split(/[/\\]/).pop() ?? path;
       const isImage =
         (typeof window.electronAPI?.isImage === 'function' && window.electronAPI.isImage(fileBase)) ||
@@ -2597,7 +2890,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
       // Treat video files dropped onto an audio track as audio-only (no orphaned video clip)
       const droppedOnAudioTrack = trackId
-        ? (spec.tracks ?? []).some((t) => t.id === trackId && t.type === 'audio')
+        ? (readSpec().tracks ?? []).some((t) => t.id === trackId && t.type === 'audio')
         : false;
 
       if (isAudio || (isVideo && droppedOnAudioTrack)) {
@@ -2609,8 +2902,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         } catch {
           /* use default */
         }
-        const audioTracks = getAudioTracks(spec);
-        const droppedTrack = trackId ? spec.tracks?.find((t) => t.id === trackId) : undefined;
+        const audioTracks = getAudioTracks(readSpec());
+        const droppedTrack = trackId ? readSpec().tracks?.find((t) => t.id === trackId) : undefined;
         const audioTrackId =
           droppedTrack?.type === 'audio' && trackId
             ? trackId
@@ -2632,7 +2925,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           setActivityBanner(null);
           activityBannerTimeoutRef.current = null;
         }, 6500);
-        commit((prev) => ({
+        activeCommit((prev) => ({
           ...prev,
           audioClips: [
             ...(prev.audioClips ?? []),
@@ -2649,21 +2942,22 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         return;
       }
 
-      const videoTracks = getVideoTracks(spec);
+      const videoTracks = getVideoTracks(readSpec());
       const firstVideoTrackId = videoTracks[0]?.id ?? 'track_video_0';
       /** Video/image clips must use a video track. Drop/selection can point at an audio row — remap. */
       const targetTrackId = (() => {
+        const s = readSpec();
         if (trackId) {
-          const dropped = spec.tracks?.find((t) => t.id === trackId);
+          const dropped = s.tracks?.find((t) => t.id === trackId);
           if (dropped?.type === 'video') return trackId;
         }
-        if (selectedTrackId) {
-          const sel = spec.tracks?.find((t) => t.id === selectedTrackId);
-          if (sel?.type === 'video') return selectedTrackId;
+        if (activeSelectedTrackId) {
+          const sel = s.tracks?.find((t) => t.id === activeSelectedTrackId);
+          if (sel?.type === 'video') return activeSelectedTrackId;
         }
         return firstVideoTrackId;
       })();
-      const trackClips = getClipsForTrack(spec, targetTrackId);
+      const trackClips = getClipsForTrack(readSpec(), targetTrackId);
       const timelineStart =
         timelineStartOverride != null
           ? Math.max(0, timelineStartOverride)
@@ -2694,7 +2988,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         (isImage ? DEFAULT_STATIC_TIMELINE_DURATION_SEC : DEFAULT_CLIP_DURATION);
       const clipDuration = clipEnd - clipStart;
 
-      commit((prev) => {
+      activeCommit((prev) => {
         const newClip = {
           id: clipId,
           trackId: targetTrackId,
@@ -2738,7 +3032,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         const finalEnd = Math.min(clipEnd, duration);
         const clipDuration = finalEnd - clipStart;
 
-        commit((prev) => {
+        activeCommit((prev) => {
           const idx = prev.clips.findIndex((c) => c.id === clipId);
           if (idx < 0) return prev;
           const clip = prev.clips[idx];
@@ -2767,7 +3061,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       } catch (err) {
         console.warn('[VideoEditor] getVideoDuration failed, clip added with default duration:', err);
       }
-    }, [spec, selectedTrackId, workspaceFolder, workspaceId, handleLoadFromWorkspace]
+    }, [spec, selectedTrackId, workspaceFolder, workspaceId, handleLoadFromWorkspace, commit, playgroundCommit, playgroundStore]
   );
 
   // Sync spec to OpenCode bridge for tool access (retry on "No handler" race at startup)
@@ -2846,14 +3140,30 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
               handleSplitAtTime(p.time as number);
               break;
             case 'add_caption':
-              handleAddCaption(p.text as string, p.start as number, p.end as number);
+              handleAddCaption(p.text as string, p.start as number, p.end as number, {
+                captionStyle: p.captionStyle as import('./types').CaptionStyle | undefined,
+                textColor: p.textColor as string | undefined,
+                highlightColor: p.highlightColor as string | undefined,
+                fontSize: p.fontSize as number | undefined,
+                align: p.align as import('./types').TextAlign | undefined,
+                fontFamilyId: p.fontFamilyId as string | undefined,
+                position: p.position as import('./types').TextPosition | undefined,
+              });
               break;
             case 'add_overlay':
               handleAddOverlay(
                 p.type as 'title' | 'lower-third',
                 p.text as string,
                 p.start as number,
-                p.end as number
+                p.end as number,
+                {
+                  captionStyle: p.captionStyle as import('./types').CaptionStyle | undefined,
+                  textColor: p.textColor as string | undefined,
+                  highlightColor: p.highlightColor as string | undefined,
+                  fontSize: p.fontSize as number | undefined,
+                  align: p.align as import('./types').TextAlign | undefined,
+                  fontFamilyId: p.fontFamilyId as string | undefined,
+                }
               );
               break;
             case 'add_text_clip':
@@ -2871,6 +3181,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   position: p.position as import('./types').TextPosition | undefined,
                   align: p.align as import('./types').TextAlign | undefined,
                   fontSize: p.fontSize as number | undefined,
+                  captionStyle: p.captionStyle as import('./types').CaptionStyle | undefined,
+                  textColor: p.textColor as string | undefined,
+                  highlightColor: p.highlightColor as string | undefined,
+                  fontFamilyId: p.fontFamilyId as string | undefined,
+                  previewX: p.previewX as number | undefined,
+                  previewY: p.previewY as number | undefined,
+                  previewScale: p.previewScale as number | undefined,
                   ...(animation ? { animation } : {}),
                 });
               }
@@ -3379,7 +3696,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       }
       if (e.key === 'End') {
         e.preventDefault();
-        handleSeek(totalDurationRef.current);
+        handleSeek(activeTimelineDurationRef.current);
         return;
       }
       if (e.key === 'j' || e.key === 'J') {
@@ -3406,7 +3723,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         if (!shuttleIntervalRef.current) {
           shuttleIntervalRef.current = setInterval(() => {
             const t = currentTimeRef.current;
-            handleSeek(Math.min(totalDurationRef.current, t + 0.5));
+            handleSeek(Math.min(activeTimelineDurationRef.current, t + 0.5));
           }, 50);
         }
         return;
@@ -3667,6 +3984,15 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
               )}
             </button>
           ) : null}
+          <button
+            type="button"
+            className="editor-nav-icon-btn"
+            title="Playground timeline — scratch pad (toggle panel)"
+            aria-label="Toggle Playground timeline panel"
+            onClick={togglePlaygroundPanel}
+          >
+            <IconLayers className="editor-nav-icon" />
+          </button>
           <LayoutModifiersMenu
             visibility={panelVisibility}
             onVisibilityChange={setPanelVisibility}
@@ -3687,7 +4013,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             onClick={handleExportClick}
             title="Export (Ctrl+E)"
             disabled={
-              !hasRenderableContent ||
+              !hasRenderableMainTimeline ||
               (progress.status !== 'idle' &&
                 progress.status !== 'completed' &&
                 progress.status !== 'failed' &&
@@ -3717,6 +4043,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       )}
       {editorNavSlot ? createPortal(editorTopBar, editorNavSlot) : <div className="editor-top-bar">{editorTopBar}</div>}
       {activeTab === 'timeline' ? (
+        <PlaygroundProjectProvider value={playgroundProjectValue}>
         <EditorProjectProvider
           value={{
             spec,
@@ -3731,7 +4058,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             playerRef={playerRef}
             hasPlayer={hasPlayer}
             isPlaying={isPlaying}
-            scrubTime={currentTimeState}
+            scrubTime={activeScrubTime}
             onPlaybackTime={onPlaybackTime}
           >
             {(playbackTime: number) => (
@@ -3754,6 +4081,24 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             >
               <EditorLayout
                 layoutResetSeq={editorLayoutResetSeq}
+                onDockApiReady={handleDockApiReady}
+                playgroundPanel={
+                  <PlaygroundPanel
+                    playbackTime={
+                      previewTimeline === 'playground' ? playbackTime : playgroundCurrentTime
+                    }
+                    onSeek={handleSeekPlaygroundTimeline}
+                    onActivatePreview={handleActivatePlaygroundPreview}
+                    isPlaying={previewTimeline === 'playground' && isPlaying}
+                    onDropTimelineClipTransfer={handleTimelineClipTransfer}
+                    onDropClip={(path, timelineStart, trackId) => {
+                      void handleAddClip(path, undefined, undefined, trackId, timelineStart, {
+                        addImportedToTimeline: true,
+                        timelineTarget: 'playground',
+                      });
+                    }}
+                  />
+                }
                 panelVisibility={panelVisibility}
                 chatColumnStyle={{
                   width: chatWidth,
@@ -3776,6 +4121,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                     clipsInTimeline={clipsInTimeline}
                     onAddCaption={addCaptionAtPlayhead}
                     onAddTextClip={addTextClipAtPlayhead}
+                    onAddTextTemplate={handleAddTextTemplate}
                     assetTags={assetTags}
                     workspaceFolder={workspaceFolder}
                     onLoadFromWorkspace={handleLoadFromWorkspace}
@@ -3808,18 +4154,21 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                       </div>
                     </div>
                     <PlayerPanel
-                      spec={spec}
+                      key={previewTimeline === 'playground' ? 'preview-pg' : 'preview-main'}
+                      spec={previewSpec}
                       workspaceFolder={workspaceFolder}
                       outputAudioGain={outputAudioGain}
-                      selectedClipId={selectedClipId}
-                      onSelectClip={handleSelectClip}
-                      onClipChange={handleClipChangeById}
+                      selectedClipId={previewTimeline === 'main' ? selectedClipId : null}
+                      onSelectClip={previewTimeline === 'main' ? handleSelectClip : undefined}
+                      onClipChange={previewTimeline === 'main' ? handleClipChangeById : undefined}
                       playerRef={playerRef}
                       aspectRatio={aspectRatio}
                       currentTime={playbackTime}
-                      onTextClipChange={handleTextClipChangeById}
-                      onSelectTextClip={handleSelectTextClip}
-                      selectedTextClipId={selectedTextClipId}
+                      onTextClipChange={
+                        previewTimeline === 'main' ? handleTextClipChangeById : undefined
+                      }
+                      onSelectTextClip={previewTimeline === 'main' ? handleSelectTextClip : undefined}
+                      selectedTextClipId={previewTimeline === 'main' ? selectedTextClipId : null}
                     />
                   </>
                 }
@@ -3876,7 +4225,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                     onDuplicateClip={handleDuplicateSelectedClip}
                     canSplitAtPlayhead={canSplitAtPlayhead}
                     selectedClipId={selectedClipId}
-                    totalDuration={totalDuration}
+                    totalDuration={activeTimelineDuration}
                     timelineZoom={timelineZoom}
                     onTimelineZoom={setTimelineZoom}
                     onFitTimeline={handleFitTimeline}
@@ -3887,6 +4236,10 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   />
                 }
                 timeline={
+                  <div
+                    className="editor-main-timeline-focus-root"
+                    onPointerDownCapture={() => setPreviewTimeline('main')}
+                  >
                   <EditorTimelineThrottled
                     spec={spec}
                     onChange={commit}
@@ -3903,8 +4256,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                     onSelectTrack={handleSelectTrack}
                     onAddTrack={handleAddTrack}
                     onDeleteTrack={handleDeleteTrack}
-                    playbackTime={playbackTime}
-                    onSeek={handleSeek}
+                    playbackTime={previewTimeline === 'main' ? playbackTime : currentTimeState}
+                    onSeek={handleSeekMainTimeline}
                     onPlayheadDragStart={handlePlayheadDragStart}
                     onPlayheadDragEnd={handlePlayheadDragEnd}
                     onSplitClip={handleSplitClip}
@@ -3938,10 +4291,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                         return nextZ;
                       });
                     }}
+                    timelineTransferSource="main"
+                    onDropTimelineClipTransfer={handleTimelineClipTransfer}
                     inPoint={inPoint}
                     outPoint={outPoint}
-                    isPlaying={isPlaying}
+                    isPlaying={previewTimeline === 'main' && isPlaying}
                   />
+                  </div>
                 }
               />
             </EditorSelectionProvider>
@@ -3949,6 +4305,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             )}
           </PlaybackSync>
         </EditorProjectProvider>
+        </PlaygroundProjectProvider>
       ) : (
         <StudioComingSoon />
       )}
@@ -3965,7 +4322,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         }}
         onAfterSave={refreshAfterSettings}
       />
-      {showExportPreview && hasRenderableContent && (
+      {showExportPreview && hasRenderableMainTimeline && (
         <ExportPreview
           spec={spec}
           totalDuration={totalDuration}

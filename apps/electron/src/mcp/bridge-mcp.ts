@@ -291,7 +291,7 @@ const TOOLS: Tool[] = [
   // ─── Text / Caption ──────────────────────────────────────────────────────
   {
     name: 'add_text_clip',
-    description: 'Add a text clip to a text track. mode "block" = full text for duration; "word_timed" = karaoke style.',
+    description: 'Add a text clip to a text track. mode "block" = full text for duration; "word_timed" = karaoke style. Use captionStyle for presets, textColor/highlightColor for custom colors.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -310,7 +310,18 @@ const TOOLS: Tool[] = [
         },
         position: { type: 'string', enum: ['top', 'center', 'bottom'] },
         align: { type: 'string', enum: ['left', 'center', 'right'] },
-        fontSize: { type: 'number' },
+        fontSize: { type: 'number', description: 'Font size in pixels (default 48)' },
+        captionStyle: {
+          type: 'string',
+          enum: ['default', 'subtitles', 'bubble', 'minimal', 'outline', 'karaoke', 'neon', 'marker', 'gradient', 'glass', 'sticker', 'comic', 'cinematic', 'brand-bold', 'gold-pop', 'cta-pill', 'vintage', 'lower-third'],
+          description: 'Visual style preset for the text clip',
+        },
+        textColor: { type: 'string', description: 'Hex or CSS color override for text (e.g. "#ff0000"). Overrides preset color.' },
+        highlightColor: { type: 'string', description: 'Hex or CSS color override for background/highlight. Overrides preset background.' },
+        fontFamilyId: { type: 'string', description: 'Built-in font stack id or project font id' },
+        previewX: { type: 'number', description: 'Horizontal center position 0–100 (%). Default center.' },
+        previewY: { type: 'number', description: 'Vertical center position 0–100 (%). Default center.' },
+        previewScale: { type: 'number', description: 'Uniform scale multiplier (1 = default size)' },
         animation: {
           type: 'object',
           properties: {
@@ -327,12 +338,12 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'update_text_clip',
-    description: 'Update a text clip: text, timing, position, style, captionStyle, animation.',
+    description: 'Update a text clip. Supported update fields: text, start, end, mode, position, align, fontSize, captionStyle, textColor, highlightColor, fontFamilyId, previewX, previewY, previewScale, animation, words.',
     inputSchema: {
       type: 'object',
       properties: {
         textClipId: { type: 'string', description: 'ID of the text clip' },
-        updates: { type: 'object', additionalProperties: true },
+        updates: { type: 'object', additionalProperties: true, description: 'Partial TextClip fields. Style fields: captionStyle, textColor, highlightColor, fontFamilyId, fontSize, align, position, previewX, previewY, previewScale, animation.' },
       },
       required: ['textClipId', 'updates'],
       additionalProperties: false,
@@ -350,13 +361,24 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'add_caption',
-    description: 'Add a caption (subtitle-style text) at a timeline range.',
+    description: 'Add a caption (subtitle-style text) at a timeline range. Supports style presets and custom colors.',
     inputSchema: {
       type: 'object',
       properties: {
         text: { type: 'string' },
         start: { type: 'number', description: 'Start time in timeline seconds' },
         end: { type: 'number', description: 'End time in timeline seconds' },
+        position: { type: 'string', enum: ['top', 'center', 'bottom'] },
+        align: { type: 'string', enum: ['left', 'center', 'right'] },
+        fontSize: { type: 'number', description: 'Font size in pixels' },
+        captionStyle: {
+          type: 'string',
+          enum: ['default', 'subtitles', 'bubble', 'minimal', 'outline', 'karaoke', 'neon', 'marker', 'gradient', 'glass', 'sticker', 'comic', 'cinematic', 'brand-bold', 'gold-pop', 'cta-pill', 'vintage', 'lower-third'],
+          description: 'Visual style preset',
+        },
+        textColor: { type: 'string', description: 'Hex or CSS color override for text' },
+        highlightColor: { type: 'string', description: 'Hex or CSS color override for background' },
+        fontFamilyId: { type: 'string', description: 'Font family id' },
       },
       required: ['text', 'start', 'end'],
       additionalProperties: false,
@@ -364,7 +386,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'add_overlay',
-    description: 'Add a title or lower-third overlay text.',
+    description: 'Add a title or lower-third overlay text. Supports style presets and custom colors.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -372,6 +394,16 @@ const TOOLS: Tool[] = [
         text: { type: 'string' },
         start: { type: 'number' },
         end: { type: 'number' },
+        align: { type: 'string', enum: ['left', 'center', 'right'] },
+        fontSize: { type: 'number', description: 'Font size in pixels' },
+        captionStyle: {
+          type: 'string',
+          enum: ['default', 'subtitles', 'bubble', 'minimal', 'outline', 'karaoke', 'neon', 'marker', 'gradient', 'glass', 'sticker', 'comic', 'cinematic', 'brand-bold', 'gold-pop', 'cta-pill', 'vintage', 'lower-third'],
+          description: 'Visual style preset',
+        },
+        textColor: { type: 'string', description: 'Hex or CSS color override for text' },
+        highlightColor: { type: 'string', description: 'Hex or CSS color override for background' },
+        fontFamilyId: { type: 'string', description: 'Font family id' },
       },
       required: ['type', 'text', 'start', 'end'],
       additionalProperties: false,

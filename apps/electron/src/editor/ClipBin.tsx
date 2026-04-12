@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import {
   IconSearch,
   IconPlay,
+  IconPause,
   IconTrash,
   IconMoreVertical,
   IconMusic,
@@ -11,6 +13,345 @@ import {
   IconFolder,
 } from './EditorIcons';
 import { isImageMediaPath, isAudioMediaPath, isVideoMediaPath } from './media-utils';
+import type { TextClip } from './types';
+import { getCaptionStyleProps } from './caption-styles';
+import { BUILTIN_FONT_IDS } from './project-fonts';
+
+const TEXT_TEMPLATE_ANIM_FRAMES = 18;
+
+/** Only one media-library video preview plays at a time (lighter decode + clearer UX). */
+let activeLibraryPreviewVideo: HTMLVideoElement | null = null;
+
+export interface TextTemplateDefinition {
+  id: string;
+  label: string;
+  /** Short sample shown in the thumbnail */
+  previewText: string;
+  /** Timeline duration when inserting (seconds). */
+  durationSec?: number;
+  /** Default clip text (e.g. bracket karaoke sample). */
+  defaultText?: string;
+  config: Partial<TextClip>;
+}
+
+export interface TextTemplateCategory {
+  id: string;
+  label: string;
+  templates: TextTemplateDefinition[];
+}
+
+/** Payload for inserting a template at the playhead. */
+export interface TextTemplateInsertPayload {
+  config: Partial<TextClip>;
+  durationSec?: number;
+  defaultText?: string;
+}
+
+/** Categorized Reels / motivational presets (see {@link CaptionStyle}). */
+export const TEXT_TEMPLATE_CATEGORIES: TextTemplateCategory[] = [
+  {
+    id: 'motivational',
+    label: 'Motivational',
+    templates: [
+      {
+        id: 'gold-pop',
+        label: 'Gold pop',
+        previewText: 'WIN',
+        durationSec: 2,
+        config: {
+          captionStyle: 'gold-pop',
+          fontSize: 80,
+          align: 'center',
+          previewY: 45,
+          animation: { type: 'scale', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'outline-punch',
+        label: 'Outline punch',
+        previewText: 'NEVER STOP',
+        durationSec: 2.5,
+        config: {
+          captionStyle: 'outline',
+          fontSize: 72,
+          align: 'center',
+          previewY: 40,
+          animation: { type: 'slide-up', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'brand-bold',
+        label: 'Brand bold',
+        previewText: 'HYPE',
+        durationSec: 3,
+        config: {
+          captionStyle: 'brand-bold',
+          fontSize: 64,
+          align: 'center',
+          previewY: 48,
+          animation: { type: 'scale', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'comic-boom',
+        label: 'Comic boom',
+        previewText: 'POW!',
+        durationSec: 2,
+        config: {
+          captionStyle: 'comic',
+          fontSize: 72,
+          align: 'center',
+          previewY: 42,
+          animation: { type: 'scale', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+    ],
+  },
+  {
+    id: 'cinematic',
+    label: 'Cinematic',
+    templates: [
+      {
+        id: 'cinematic-center',
+        label: 'Cinematic',
+        previewText: 'The story',
+        durationSec: 6,
+        config: {
+          captionStyle: 'cinematic',
+          fontSize: 56,
+          align: 'center',
+          previewY: 48,
+          animation: { type: 'fade', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'editorial-left',
+        label: 'Editorial left',
+        previewText: 'Chapter one',
+        durationSec: 5,
+        config: {
+          captionStyle: 'cinematic',
+          fontSize: 52,
+          align: 'left',
+          previewX: 18,
+          previewY: 45,
+          animation: { type: 'fade', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'minimal-lower',
+        label: 'Minimal',
+        previewText: 'Clean line',
+        durationSec: 5,
+        config: {
+          captionStyle: 'minimal',
+          fontSize: 64,
+          align: 'center',
+          previewY: 88,
+          animation: { type: 'fade', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'glass-card',
+        label: 'Glass card',
+        previewText: 'Note',
+        durationSec: 5,
+        config: {
+          captionStyle: 'glass',
+          fontSize: 52,
+          align: 'center',
+          previewY: 50,
+          animation: { type: 'fade', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'subtitles-bar',
+        label: 'Subtitles',
+        previewText: 'Supporting line',
+        durationSec: 5,
+        config: {
+          captionStyle: 'subtitles',
+          fontSize: 42,
+          align: 'center',
+          previewY: 92,
+          animation: { type: 'fade', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'typewriter-story',
+        label: 'Typewriter',
+        previewText: 'Once…',
+        durationSec: 5,
+        config: {
+          captionStyle: 'minimal',
+          fontSize: 48,
+          align: 'center',
+          previewY: 50,
+          animation: { type: 'typewriter', durationFrames: 45 },
+        },
+      },
+    ],
+  },
+  {
+    id: 'social',
+    label: 'Social / Reels',
+    templates: [
+      {
+        id: 'bold-drop',
+        label: 'Bold drop',
+        previewText: 'WOW',
+        config: {
+          captionStyle: 'sticker',
+          fontSize: 72,
+          align: 'center',
+          previewY: 45,
+          animation: { type: 'slide-down', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'neon-pulse',
+        label: 'Neon pulse',
+        previewText: 'Glow',
+        config: {
+          captionStyle: 'neon',
+          fontSize: 64,
+          align: 'center',
+          previewY: 50,
+          animation: { type: 'scale', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'gradient-pop',
+        label: 'Gradient pop',
+        previewText: 'Vibe',
+        config: {
+          captionStyle: 'gradient',
+          fontSize: 80,
+          align: 'center',
+          previewY: 48,
+          animation: { type: 'fade', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'bubble',
+        label: 'Bubble',
+        previewText: 'Hey!',
+        config: {
+          captionStyle: 'bubble',
+          fontSize: 48,
+          align: 'center',
+          previewY: 58,
+          animation: { type: 'slide-up', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'highlighter',
+        label: 'Highlighter',
+        previewText: 'Key point',
+        config: {
+          captionStyle: 'marker',
+          fontSize: 56,
+          align: 'center',
+          previewY: 55,
+          animation: { type: 'slide-up', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+    ],
+  },
+  {
+    id: 'labels',
+    label: 'Labels and CTAs',
+    templates: [
+      {
+        id: 'lower-third',
+        label: 'Lower third',
+        previewText: 'Name · Role',
+        durationSec: 5,
+        config: {
+          captionStyle: 'lower-third',
+          fontSize: 40,
+          align: 'left',
+          previewX: 22,
+          previewY: 82,
+          animation: { type: 'fade', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'cta-pill',
+        label: 'CTA pill',
+        previewText: 'pika.me',
+        durationSec: 4,
+        config: {
+          captionStyle: 'cta-pill',
+          fontSize: 36,
+          align: 'center',
+          previewY: 88,
+          fontFamilyId: BUILTIN_FONT_IDS.serif,
+          animation: { type: 'slide-up', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'vintage',
+        label: 'Vintage',
+        previewText: 'Retro',
+        durationSec: 4,
+        config: {
+          captionStyle: 'vintage',
+          fontSize: 56,
+          align: 'center',
+          previewY: 48,
+          animation: { type: 'fade', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'keyword-highlight',
+        label: 'Keyword highlight',
+        previewText: 'This is key',
+        defaultText: 'This is [important] copy',
+        durationSec: 4,
+        config: {
+          captionStyle: 'karaoke',
+          fontSize: 56,
+          align: 'center',
+          previewY: 52,
+          animation: { type: 'fade', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+      {
+        id: 'karaoke-line',
+        label: 'Karaoke',
+        previewText: 'Sing',
+        config: {
+          captionStyle: 'karaoke',
+          fontSize: 56,
+          align: 'center',
+          previewY: 90,
+          animation: { type: 'fade', durationFrames: TEXT_TEMPLATE_ANIM_FRAMES },
+        },
+      },
+    ],
+  },
+];
+
+/** Flat list of all templates (e.g. for search indexing). */
+export const TEXT_TEMPLATES: TextTemplateDefinition[] = TEXT_TEMPLATE_CATEGORIES.flatMap((c) => c.templates);
+
+/** Same CSS path as timeline preview/export for caption presets (scaled for thumbnails). */
+function getTemplatePreviewStyle(config: Partial<TextClip>, previewScale = 0.32): CSSProperties {
+  const fontSize = config.fontSize ?? 48;
+  const styleProps = getCaptionStyleProps(
+    config.captionStyle,
+    '6px 12px',
+    { textColor: config.textColor, highlightColor: config.highlightColor }
+  );
+  return {
+    ...styleProps,
+    fontSize: Math.max(11, fontSize * previewScale),
+    maxWidth: '100%',
+    textAlign: (config.align ?? 'center') as CSSProperties['textAlign'],
+    lineHeight: 1.15,
+  };
+}
 
 export interface VideoAsset {
   path: string;
@@ -31,6 +372,8 @@ interface ClipBinProps {
   clipsInTimeline: string[];
   onAddCaption?: () => void;
   onAddTextClip?: () => void;
+  /** Insert a text clip at the playhead with preset styling (Reels-style templates). */
+  onAddTextTemplate?: (payload: TextTemplateInsertPayload) => void;
   assetTags?: Record<string, AssetTags>;
   workspaceFolder?: string | null;
   onLoadFromWorkspace?: () => Promise<void>;
@@ -77,10 +420,254 @@ function formatMediaDuration(seconds: number): string {
   return `${m}:${String(s).padStart(2, '0')}`;
 }
 
-const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
+/** Inline video preview in the library: play/pause, moving playhead, scrubbable timeline. */
+const VideoLibraryThumb: React.FC<{ path: string }> = ({ path }) => {
   const videoRef = useRef<HTMLVideoElement>(null);
-  const audioDurRef = useRef<HTMLAudioElement>(null);
+  const scrubbingRef = useRef(false);
+  const wasPlayingBeforeScrubRef = useRef(false);
   const [hasError, setHasError] = useState(false);
+  const [durationSec, setDurationSec] = useState<number | null>(null);
+  const [previewTime, setPreviewTime] = useState(0);
+  const [isPlaying, setIsPlaying] = useState(false);
+
+  const url = useMemo(
+    () =>
+      typeof window !== 'undefined' && window.electronAPI?.getFileUrl
+        ? window.electronAPI.getFileUrl(path)
+        : path,
+    [path]
+  );
+
+  useEffect(() => {
+    setHasError(false);
+    setDurationSec(null);
+    setPreviewTime(0);
+    setIsPlaying(false);
+    return () => {
+      const v = videoRef.current;
+      if (v) {
+        v.pause();
+        if (activeLibraryPreviewVideo === v) activeLibraryPreviewVideo = null;
+      }
+    };
+  }, [path]);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || hasError) return;
+    const handleLoaded = () => {
+      const d = v.duration;
+      if (Number.isFinite(d) && d > 0) {
+        setDurationSec(d);
+      }
+      let t = 0;
+      if (Number.isFinite(d) && d > 0) {
+        t = d >= 1 ? 1 : Math.max(0, d * 0.05);
+        if (t >= d) t = 0;
+      }
+      v.currentTime = t;
+      setPreviewTime(t);
+    };
+    v.addEventListener('loadedmetadata', handleLoaded);
+    return () => v.removeEventListener('loadedmetadata', handleLoaded);
+  }, [path, hasError]);
+
+  const ratioFromClientX = (clientX: number, el: HTMLElement | null) => {
+    if (!el || durationSec == null || durationSec <= 0) return null;
+    const r = el.getBoundingClientRect();
+    if (r.width <= 0) return null;
+    return Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+  };
+
+  const seekToRatio = (ratio: number) => {
+    const v = videoRef.current;
+    if (!v || durationSec == null || durationSec <= 0) return;
+    const maxT = Math.max(0, durationSec - 1e-4);
+    const t = Math.min(Math.max(0, ratio * durationSec), maxT);
+    v.currentTime = t;
+    setPreviewTime(t);
+  };
+
+  const togglePlayback = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    e.preventDefault();
+    const v = videoRef.current;
+    if (!v || durationSec == null || durationSec <= 0) return;
+    if (v.paused) {
+      if (activeLibraryPreviewVideo && activeLibraryPreviewVideo !== v) {
+        activeLibraryPreviewVideo.pause();
+      }
+      void v.play().catch(() => undefined);
+    } else {
+      v.pause();
+    }
+  };
+
+  const onVideoPlay = () => {
+    const v = videoRef.current;
+    if (v) activeLibraryPreviewVideo = v;
+    setIsPlaying(true);
+  };
+
+  const onVideoPause = () => {
+    setIsPlaying(false);
+    if (scrubbingRef.current) return;
+    const v = videoRef.current;
+    if (v && activeLibraryPreviewVideo === v) activeLibraryPreviewVideo = null;
+  };
+
+  const onVideoEnded = () => {
+    setIsPlaying(false);
+    const v = videoRef.current;
+    if (v) {
+      setPreviewTime(v.currentTime);
+      if (activeLibraryPreviewVideo === v) activeLibraryPreviewVideo = null;
+    }
+  };
+
+  const onTimeUpdate = () => {
+    const v = videoRef.current;
+    if (!v || scrubbingRef.current) return;
+    setPreviewTime(v.currentTime);
+  };
+
+  const onScrubPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    e.stopPropagation();
+    e.preventDefault();
+    if (durationSec == null || durationSec <= 0) return;
+    const v = videoRef.current;
+    const region = e.currentTarget;
+    scrubbingRef.current = true;
+    wasPlayingBeforeScrubRef.current = Boolean(v && !v.paused);
+    v?.pause();
+
+    let active = true;
+    const ratio = ratioFromClientX(e.clientX, region);
+    if (ratio != null) seekToRatio(ratio);
+
+    const onMove = (ev: PointerEvent) => {
+      if (!active) return;
+      const r = ratioFromClientX(ev.clientX, region);
+      if (r != null) seekToRatio(r);
+    };
+    const onUp = () => {
+      active = false;
+      scrubbingRef.current = false;
+      document.removeEventListener('pointermove', onMove);
+      document.removeEventListener('pointerup', onUp);
+      document.removeEventListener('pointercancel', onUp);
+      const v2 = videoRef.current;
+      if (wasPlayingBeforeScrubRef.current && v2) {
+        void v2.play().catch(() => undefined);
+      }
+      wasPlayingBeforeScrubRef.current = false;
+    };
+    document.addEventListener('pointermove', onMove);
+    document.addEventListener('pointerup', onUp);
+    document.addEventListener('pointercancel', onUp);
+  };
+
+  const pct =
+    durationSec != null && durationSec > 0
+      ? Math.min(100, Math.max(0, (previewTime / durationSec) * 100))
+      : 0;
+
+  const durationLabel =
+    durationSec != null && durationSec > 0 ? formatMediaDuration(durationSec) : '';
+  const previewLabel = formatMediaDuration(previewTime);
+
+  return (
+    <div className="media-preview editor-asset-preview editor-asset-preview-video">
+      {!hasError && (
+        <video
+          ref={videoRef}
+          src={url}
+          muted
+          preload="metadata"
+          playsInline
+          onError={() => setHasError(true)}
+          onPlay={onVideoPlay}
+          onPause={onVideoPause}
+          onEnded={onVideoEnded}
+          onTimeUpdate={onTimeUpdate}
+        />
+      )}
+      {hasError && (
+        <span className="editor-clip-thumb-fallback editor-clip-thumb-fallback-visible">
+          <IconPlay />
+        </span>
+      )}
+      {!hasError && durationSec != null && durationSec > 0 && (
+        <>
+          <div
+            className="editor-asset-video-scrub-hit"
+            role="slider"
+            tabIndex={0}
+            aria-label="Playback position — click or drag on the video to scrub"
+            aria-valuemin={0}
+            aria-valuemax={Math.round(durationSec * 1000) / 1000}
+            aria-valuenow={Math.round(previewTime * 1000) / 1000}
+            aria-valuetext={`${previewLabel} of ${durationLabel}`}
+            onPointerDown={onScrubPointerDown}
+            onKeyDown={(e) => {
+              if (durationSec == null || durationSec <= 0) return;
+              const v = videoRef.current;
+              const cur = v?.currentTime ?? previewTime;
+              const step = Math.max(0.05, durationSec / 200);
+              if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') {
+                e.preventDefault();
+                seekToRatio((cur - step) / durationSec);
+              } else if (e.key === 'ArrowRight' || e.key === 'ArrowUp') {
+                e.preventDefault();
+                seekToRatio((cur + step) / durationSec);
+              } else if (e.key === 'Home') {
+                e.preventDefault();
+                seekToRatio(0);
+              } else if (e.key === 'End') {
+                e.preventDefault();
+                seekToRatio(1);
+              }
+            }}
+          />
+          <div className="editor-asset-video-playhead-strip" aria-hidden>
+            <div className="editor-asset-video-playhead" style={{ left: `${pct}%` }} />
+          </div>
+        </>
+      )}
+      {!hasError && durationSec != null && durationSec > 0 && (
+        <div className="editor-asset-video-scrub" onPointerDown={(e) => e.stopPropagation()}>
+          <button
+            type="button"
+            className="editor-asset-video-play-btn"
+            title={isPlaying ? 'Pause preview' : 'Play preview'}
+            aria-label={isPlaying ? 'Pause preview' : 'Play preview'}
+            onClick={togglePlayback}
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            {isPlaying ? <IconPause /> : <IconPlay />}
+          </button>
+          <span className="editor-asset-video-scrub-time" aria-hidden>
+            {previewLabel}
+          </span>
+          <div className="editor-asset-video-scrub-track editor-asset-video-scrub-track--mirror" aria-hidden>
+            <div className="editor-asset-video-scrub-track-line">
+              <div className="editor-asset-video-scrub-fill" style={{ width: `${pct}%` }} />
+            </div>
+          </div>
+          <span className="editor-asset-video-scrub-time" aria-hidden>
+            {durationLabel}
+          </span>
+        </div>
+      )}
+      {!hasError && (durationSec == null || durationSec <= 0) && durationLabel ? (
+        <span className="editor-asset-duration-badge">{durationLabel}</span>
+      ) : null}
+    </div>
+  );
+};
+
+const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
+  const audioDurRef = useRef<HTMLAudioElement>(null);
   const [durationSec, setDurationSec] = useState<number | null>(null);
   const baseName = path.split(/[/\\]/).pop() ?? path;
   const isImage =
@@ -100,24 +687,8 @@ const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
     isVideoMediaPath(path);
 
   useEffect(() => {
-    setHasError(false);
     setDurationSec(null);
   }, [path]);
-
-  useEffect(() => {
-    if (isImage || isAudio) return;
-    const v = videoRef.current;
-    if (!v || hasError) return;
-    const handleLoaded = () => {
-      if (Number.isFinite(v.duration) && v.duration > 0) {
-        setDurationSec(v.duration);
-      }
-      if (v.duration >= 1) v.currentTime = 1;
-    };
-    v.addEventListener('loadedmetadata', handleLoaded);
-    if (v.readyState >= 1 && v.duration >= 1) v.currentTime = 1;
-    return () => v.removeEventListener('loadedmetadata', handleLoaded);
-  }, [path, hasError, isImage, isAudio]);
 
   useEffect(() => {
     if (!isAudio) return;
@@ -180,28 +751,7 @@ const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
     );
   }
 
-  return (
-    <div className="media-preview editor-asset-preview">
-      {!hasError && (
-        <video
-          ref={videoRef}
-          src={url}
-          muted
-          preload="metadata"
-          playsInline
-          onError={() => setHasError(true)}
-        />
-      )}
-      {hasError && (
-        <span className="editor-clip-thumb-fallback editor-clip-thumb-fallback-visible">
-          <IconPlay />
-        </span>
-      )}
-      {durationLabel ? (
-        <span className="editor-asset-duration-badge">{durationLabel}</span>
-      ) : null}
-    </div>
-  );
+  return <VideoLibraryThumb path={path} />;
 };
 
 const AssetOverflowMenu: React.FC<{
@@ -280,6 +830,7 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
   clipsInTimeline,
   onAddCaption,
   onAddTextClip,
+  onAddTextTemplate,
   assetTags = {},
   workspaceFolder = null,
   onLoadFromWorkspace,
@@ -291,6 +842,7 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
   projectLibraryAssetPaths,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
+  const [templateSearchQuery, setTemplateSearchQuery] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [activeView, setActiveView] = useState<ClipBinView>('all');
   const [assetMenuPath, setAssetMenuPath] = useState<string | null>(null);
@@ -331,6 +883,20 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
     if (activeView === 'music') return searchedVideos.filter((v) => getAssetKind(v.path) === 'audio');
     return searchedVideos;
   }, [activeView, searchedVideos]);
+
+  const filteredTemplateCategories = useMemo(() => {
+    const q = templateSearchQuery.trim().toLowerCase();
+    if (!q) return TEXT_TEMPLATE_CATEGORIES;
+    return TEXT_TEMPLATE_CATEGORIES.map((cat) => ({
+      ...cat,
+      templates: cat.templates.filter(
+        (t) =>
+          t.label.toLowerCase().includes(q) ||
+          t.id.toLowerCase().includes(q) ||
+          t.previewText.toLowerCase().includes(q)
+      ),
+    })).filter((cat) => cat.templates.length > 0);
+  }, [templateSearchQuery]);
 
   const sidebarItems: Array<{
     id: ClipBinView;
@@ -485,6 +1051,14 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
                                 className={`media-item editor-asset-item editor-asset-item-draggable ${inTimeline ? 'editor-clip-in-timeline' : ''}`}
                                 draggable
                                 onDragStart={(e) => {
+                                  if (
+                                    (e.target as HTMLElement).closest(
+                                      '.editor-asset-video-scrub, .editor-asset-video-scrub-hit'
+                                    )
+                                  ) {
+                                    e.preventDefault();
+                                    return;
+                                  }
                                   e.dataTransfer.setData('application/x-sam-video-path', v.path);
                                   e.dataTransfer.setData('text/plain', v.name);
                                   e.dataTransfer.effectAllowed = 'copy';
@@ -528,21 +1102,78 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
 
           {activeView === 'text' && (
             <div className="editor-asset-pane editor-asset-pane-stack editor-asset-pane--with-sidebar">
-              <div className="editor-asset-pane-note">Add text elements directly at the playhead.</div>
-              <div className="editor-text-tool-grid">
+              <div className="editor-asset-pane-note">Add text at the playhead — quick tools or pick a Reels-style template.</div>
+              <div className="editor-text-quick-row" role="group" aria-label="Quick add text">
                 {onAddCaption && (
-                  <button type="button" className="editor-text-tool-card" onClick={() => void onAddCaption()}>
-                    <span className="editor-text-tool-card-title">Caption</span>
-                    <span className="editor-text-tool-card-desc">Timed subtitle-style caption block.</span>
+                  <button type="button" className="editor-text-quick-pill" onClick={() => void onAddCaption()}>
+                    + Caption
                   </button>
                 )}
                 {onAddTextClip && (
-                  <button type="button" className="editor-text-tool-card" onClick={() => void onAddTextClip()}>
-                    <span className="editor-text-tool-card-title">Text</span>
-                    <span className="editor-text-tool-card-desc">Free-positioned text layer for titles or callouts.</span>
+                  <button type="button" className="editor-text-quick-pill" onClick={() => void onAddTextClip()}>
+                    + Text
                   </button>
                 )}
               </div>
+              {onAddTextTemplate && (
+                <>
+                  <h4 className="editor-text-templates-heading">Templates</h4>
+                  <div className="editor-text-template-search-wrap">
+                    <IconSearch className="editor-text-template-search-icon" aria-hidden />
+                    <input
+                      type="search"
+                      className="editor-text-template-search-input"
+                      placeholder="Filter templates…"
+                      value={templateSearchQuery}
+                      onChange={(e) => setTemplateSearchQuery(e.target.value)}
+                      aria-label="Filter text templates"
+                    />
+                  </div>
+                  <div className="editor-text-template-categories">
+                    {filteredTemplateCategories.map((cat) => (
+                      <section key={cat.id} className="editor-text-template-category" aria-label={cat.label}>
+                        <h5 className="editor-text-template-category-title">{cat.label}</h5>
+                        <ul className="editor-text-template-grid">
+                          {cat.templates.map((tmpl) => (
+                            <li key={tmpl.id} className="editor-text-template-li">
+                              <button
+                                type="button"
+                                className="editor-text-template-card"
+                                onClick={() =>
+                                  onAddTextTemplate({
+                                    config: tmpl.config,
+                                    durationSec: tmpl.durationSec,
+                                    defaultText: tmpl.defaultText,
+                                  })
+                                }
+                                title={`Add ${tmpl.label} at playhead`}
+                              >
+                                <div
+                                  className={`editor-text-template-preview${
+                                    tmpl.config.align === 'left' ? ' editor-text-template-preview--align-left' : ''
+                                  }`}
+                                  aria-hidden
+                                >
+                                  <span
+                                    className="editor-text-template-preview-label"
+                                    style={getTemplatePreviewStyle(tmpl.config)}
+                                  >
+                                    {tmpl.previewText}
+                                  </span>
+                                </div>
+                                <span className="editor-text-template-name">{tmpl.label}</span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </section>
+                    ))}
+                    {filteredTemplateCategories.length === 0 ? (
+                      <p className="editor-text-template-empty">No templates match.</p>
+                    ) : null}
+                  </div>
+                </>
+              )}
             </div>
           )}
 

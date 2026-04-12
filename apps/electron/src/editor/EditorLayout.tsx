@@ -6,11 +6,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import type {
-  DockviewReadyEvent,
-  IDockviewPanelProps,
-  DockviewApi,
-} from 'dockview';
+import type { DockviewReadyEvent, IDockviewPanelProps, DockviewApi } from 'dockview';
 import { DockviewReact } from 'dockview';
 import 'dockview/dist/styles/dockview.css';
 
@@ -31,6 +27,7 @@ interface PanelSlots {
   toolbar: React.ReactNode;
   transport: React.ReactNode;
   timeline: React.ReactNode;
+  playgroundPanel: React.ReactNode;
 }
 
 const PanelSlotsContext = createContext<PanelSlots>({
@@ -41,6 +38,7 @@ const PanelSlotsContext = createContext<PanelSlots>({
   toolbar: null,
   transport: null,
   timeline: null,
+  playgroundPanel: null,
 });
 
 // ─── Panel components ─────────────────────────────────────────────────────────
@@ -88,12 +86,20 @@ const TimelinePanelComponent: React.FC<IDockviewPanelProps> = () => {
   );
 };
 
+const PlaygroundPanelComponent: React.FC<IDockviewPanelProps> = () => {
+  const { playgroundPanel } = useContext(PanelSlotsContext);
+  return (
+    <div className="dv-editor-panel dv-editor-panel--playground">{playgroundPanel}</div>
+  );
+};
+
 const dockComponents: Record<string, React.FC<IDockviewPanelProps>> = {
   clipbin: ClipBinPanel,
   player: PlayerPanelComponent,
   agent: AgentPanelComponent,
   properties: PropertiesPanelComponent,
   timeline: TimelinePanelComponent,
+  playground: PlaygroundPanelComponent,
 };
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -151,6 +157,10 @@ export interface EditorLayoutProps {
   toolbar: React.ReactNode;
   transport: React.ReactNode;
   timeline: React.ReactNode;
+  /** Secondary scratch timeline — toggled via parent; not part of default layout. */
+  playgroundPanel?: React.ReactNode;
+  /** Fires when Dockview API is ready (e.g. to add optional panels). */
+  onDockApiReady?: (api: DockviewApi) => void;
 
   /** Show/hide dock regions: AI (agent), Media (clips), Transcript (properties), Timeline. */
   panelVisibility: EditorLayoutPanelVisibility;
@@ -181,6 +191,8 @@ export function EditorLayout({
   toolbar,
   transport,
   timeline,
+  playgroundPanel = null,
+  onDockApiReady,
   panelVisibility,
   topRowStyle,
   chatColumnStyle,
@@ -195,6 +207,7 @@ export function EditorLayout({
     toolbar,
     transport,
     timeline,
+    playgroundPanel,
   };
 
   const initialChatTotalRef = useRef(parseInitialChatWidth(chatColumnStyle));
@@ -288,6 +301,7 @@ export function EditorLayout({
     (event: DockviewReadyEvent) => {
       const api = event.api;
       dockApiRef.current = api;
+      onDockApiReady?.(api);
       markLayoutHydrating();
 
       const saved = loadSavedDockLayout();
@@ -310,7 +324,7 @@ export function EditorLayout({
 
       setLayoutReady(true);
     },
-    [applyEditorPanels, markLayoutHydrating]
+    [applyEditorPanels, markLayoutHydrating, onDockApiReady]
   );
 
   useEffect(() => {

@@ -30,6 +30,28 @@ export function useEditorProject(): EditorProjectValue {
   return ctx;
 }
 
+const PlaygroundProjectContext = createContext<EditorProjectValue | null>(null);
+
+export function PlaygroundProjectProvider({
+  value,
+  children,
+}: {
+  value: EditorProjectValue;
+  children: React.ReactNode;
+}) {
+  return (
+    <PlaygroundProjectContext.Provider value={value}>{children}</PlaygroundProjectContext.Provider>
+  );
+}
+
+export function usePlaygroundProject(): EditorProjectValue {
+  const ctx = useContext(PlaygroundProjectContext);
+  if (!ctx) {
+    throw new Error('usePlaygroundProject must be used within PlaygroundProjectProvider');
+  }
+  return ctx;
+}
+
 /** Playback transport: time, play state, seek. */
 export interface EditorPlaybackValue {
   currentTime: number;

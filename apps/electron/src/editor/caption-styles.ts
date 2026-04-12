@@ -8,9 +8,12 @@ export interface CaptionStyleProps {
   borderRadius: number;
   fontFamily: string;
   fontWeight?: CSSProperties['fontWeight'];
+  letterSpacing?: string;
+  textTransform?: CSSProperties['textTransform'];
   textShadow?: string;
   boxShadow?: string;
   border?: string;
+  borderLeft?: string;
   backgroundImage?: string;
   WebkitBackgroundClip?: string;
   WebkitTextFillColor?: string;
@@ -141,6 +144,72 @@ function baseCaptionStyleProps(
         border: '3px solid #000000',
         textShadow: '2px 2px 0 #000000',
         boxShadow: '4px 4px 0 #000000',
+      };
+    case 'cinematic':
+      return {
+        color: '#f8fafc',
+        padding: basePadding,
+        borderRadius: 0,
+        fontFamily: 'system-ui, sans-serif',
+        fontWeight: 300,
+        letterSpacing: '0.12em',
+        textTransform: 'none',
+        textShadow: '0 2px 24px rgba(0,0,0,0.85), 0 1px 2px rgba(0,0,0,0.9)',
+      };
+    case 'brand-bold':
+      return {
+        backgroundColor: '#7c3aed',
+        color: '#ffffff',
+        padding: basePadding,
+        borderRadius: 12,
+        fontFamily: 'system-ui, sans-serif',
+        fontWeight: 800,
+        boxShadow: '0 4px 24px rgba(124, 58, 237, 0.45)',
+      };
+    case 'gold-pop':
+      return {
+        color: '#fbbf24',
+        padding: basePadding,
+        borderRadius: 4,
+        fontFamily: 'system-ui, sans-serif',
+        fontWeight: 900,
+        textShadow:
+          '0 0 2px #000, 0 2px 4px rgba(0,0,0,0.9), 0 4px 12px rgba(0,0,0,0.75), 0 0 20px rgba(251,191,36,0.35)',
+      };
+    case 'cta-pill':
+      return {
+        backgroundColor: '#ffffff',
+        color: '#0f172a',
+        padding: '6px 14px',
+        borderRadius: 999,
+        fontFamily: 'Georgia, "Times New Roman", serif',
+        fontWeight: 600,
+        boxShadow: '0 2px 12px rgba(0,0,0,0.2)',
+      };
+    case 'vintage':
+      return {
+        backgroundColor: 'rgba(28, 22, 18, 0.82)',
+        color: '#fef3c7',
+        padding: basePadding,
+        borderRadius: 4,
+        fontFamily: 'ui-monospace, "Courier New", monospace',
+        fontWeight: 600,
+        textShadow: '0 0 8px rgba(251, 191, 36, 0.25)',
+        border: '1px solid rgba(180, 140, 80, 0.35)',
+        boxShadow: 'inset 0 0 40px rgba(0,0,0,0.35)',
+        backgroundImage:
+          'repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.12) 2px, rgba(0,0,0,0.12) 3px)',
+      };
+    case 'lower-third':
+      return {
+        backgroundColor: 'rgba(15, 15, 20, 0.88)',
+        color: '#f4f4f5',
+        padding: '10px 18px 10px 14px',
+        borderRadius: 0,
+        fontFamily: 'system-ui, sans-serif',
+        fontWeight: 600,
+        borderLeft: '4px solid #a855f7',
+        boxShadow: '0 4px 20px rgba(0,0,0,0.4)',
       };
     case 'default':
     default:

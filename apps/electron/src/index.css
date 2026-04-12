@@ -3846,6 +3846,89 @@ body {
   min-height: 180px;
 }
 
+.dv-editor-panel--playground {
+  background: var(--panel-bg);
+  min-height: 160px;
+}
+
+.dv-editor-panel--playground .editor-playground-panel {
+  height: 100%;
+}
+
+.editor-playground-panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.editor-playground-panel-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 8px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  flex-shrink: 0;
+}
+
+.editor-playground-panel-title {
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: var(--nav-text, #e4e4e7);
+}
+
+.editor-playground-panel-hint {
+  font-size: 0.62rem;
+  color: var(--nav-text-muted, #71717a);
+  flex: 1;
+  min-width: 120px;
+}
+
+.editor-playground-panel-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.editor-playground-btn {
+  padding: 4px 8px;
+  border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--nav-text, #e4e4e7);
+  font-size: 0.68rem;
+  cursor: pointer;
+}
+
+.editor-playground-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.editor-playground-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.editor-playground-btn--danger {
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fecaca;
+}
+
+.editor-playground-panel-timeline {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.editor-playground-panel-timeline > .editor-timeline {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
 .dv-editor-panel--timeline .editor-transport {
   flex-shrink: 0;
 }
@@ -4475,6 +4558,189 @@ body {
   line-height: 1.45;
 }
 
+.editor-text-quick-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.editor-text-quick-pill {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(255, 255, 255, 0.04);
+  color: #e4e4e7;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition:
+    background 160ms var(--editor-ease),
+    border-color 160ms var(--editor-ease);
+}
+
+.editor-text-quick-pill:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.16);
+}
+
+.editor-text-templates-heading {
+  margin: 4px 0 0;
+  padding: 0 2px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #71717a;
+}
+
+.editor-text-template-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.editor-text-template-search-wrap:focus-within {
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.editor-text-template-search-icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  color: #71717a;
+}
+
+.editor-text-template-search-input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: none;
+  color: #d4d4d8;
+  font-size: 0.76rem;
+  outline: none;
+}
+
+.editor-text-template-search-input::placeholder {
+  color: #71717a;
+}
+
+.editor-text-template-categories {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin-top: 10px;
+  max-height: min(52vh, 520px);
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.editor-text-template-category {
+  margin: 0;
+}
+
+.editor-text-template-category-title {
+  margin: 0 0 8px;
+  padding: 0 2px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #a1a1aa;
+}
+
+.editor-text-template-empty {
+  margin: 8px 0 0;
+  font-size: 0.76rem;
+  color: #71717a;
+}
+
+.editor-text-template-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.editor-text-template-li {
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.editor-text-template-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: transform 160ms var(--editor-ease-out);
+}
+
+.editor-text-template-card:hover {
+  transform: translateY(-1px);
+}
+
+.editor-text-template-card:active {
+  transform: scale(0.98);
+}
+
+.editor-text-template-preview {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 64px;
+  padding: 8px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background:
+    linear-gradient(145deg, rgba(18, 18, 22, 0.95) 0%, rgba(28, 28, 36, 0.9) 100%),
+    repeating-linear-gradient(
+      -45deg,
+      rgba(255, 255, 255, 0.02) 0,
+      rgba(255, 255, 255, 0.02) 6px,
+      transparent 6px,
+      transparent 12px
+    );
+  overflow: hidden;
+}
+
+.editor-text-template-preview--align-left {
+  justify-content: flex-start;
+  padding-left: 10px;
+}
+
+.editor-text-template-preview-label {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor-text-template-name {
+  padding: 0 2px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: #a1a1aa;
+  line-height: 1.3;
+}
+
+.editor-text-template-card:hover .editor-text-template-name {
+  color: #d4d4d8;
+}
+
 .editor-asset-panel-search:focus-within {
   border-color: rgba(255, 255, 255, 0.1);
   box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.035);
@@ -4822,6 +5088,158 @@ body {
 
 .editor-asset-item .media-preview video {
   background: #0a0a0a;
+}
+
+/* Scrubbable preview strip on video library cards (mini playhead). */
+.editor-asset-item .media-preview.editor-asset-preview-video {
+  overflow: hidden;
+}
+
+/* Click / drag on the frame only (toolbar uses a higher z-index). */
+.editor-asset-video-scrub-hit {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 40px;
+  z-index: 3;
+  cursor: ew-resize;
+  touch-action: none;
+  outline: none;
+}
+
+.editor-asset-video-scrub-hit:focus-visible {
+  box-shadow: inset 0 0 0 2px rgba(34, 197, 94, 0.45);
+}
+
+/*
+ * Full thumbnail height (true edge-to-edge). Kept out of .editor-asset-video-scrub-hit
+ * so top/bottom:0 span the whole card; above the bottom gradient so it stays visible.
+ */
+.editor-asset-video-playhead-strip {
+  position: absolute;
+  inset: 0;
+  /* Above .editor-asset-video-scrub so the line isn’t hidden by its gradient; strip ignores pointer events. */
+  z-index: 7;
+  pointer-events: none;
+}
+
+.editor-asset-video-playhead {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+  height: 100%;
+  margin: 0;
+  border-radius: 1px;
+  pointer-events: none;
+  transform: translateX(-50%);
+  background: #fff;
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.55),
+    0 0 12px rgba(34, 197, 94, 0.45);
+}
+
+.editor-asset-video-scrub {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 6px 5px;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.35) 55%, transparent 100%);
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.editor-asset-video-play-btn {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.12);
+  color: #fff;
+  cursor: pointer;
+  transition:
+    background 140ms var(--editor-ease),
+    transform 140ms var(--editor-ease);
+}
+
+.editor-asset-video-play-btn:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.editor-asset-video-play-btn:active {
+  transform: scale(0.96);
+}
+
+.editor-asset-video-play-btn svg {
+  width: 14px;
+  height: 14px;
+}
+
+.editor-asset-video-scrub-time {
+  flex-shrink: 0;
+  min-width: 2.1em;
+  font-size: 0.58rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  color: rgba(255, 255, 255, 0.92);
+  line-height: 1.1;
+  text-align: center;
+}
+
+.editor-asset-video-scrub-time:first-of-type {
+  text-align: left;
+}
+
+.editor-asset-video-scrub-time:last-of-type {
+  text-align: right;
+}
+
+.editor-asset-video-scrub-track {
+  flex: 1;
+  min-width: 0;
+  cursor: pointer;
+  padding: 6px 0;
+  border-radius: 3px;
+  outline: none;
+}
+
+.editor-asset-video-scrub-track--mirror {
+  cursor: default;
+  pointer-events: none;
+}
+
+.editor-asset-video-scrub-track:focus-visible {
+  box-shadow: 0 0 0 2px rgba(34, 197, 94, 0.45);
+}
+
+.editor-asset-video-scrub-track-line {
+  position: relative;
+  height: 4px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.editor-asset-video-scrub-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  border-radius: 2px;
+  background: linear-gradient(90deg, rgba(34, 197, 94, 0.55), rgba(52, 211, 153, 0.85));
+  pointer-events: none;
 }
 
 .editor-asset-item .media-preview:has(.editor-clip-thumb-fallback-visible) {
@@ -8007,6 +8425,40 @@ body {
 .editor-timeline-clip-dragging {
   opacity: 0.5;
   cursor: grabbing;
+}
+
+/* Main ↔ Playground timeline transfer (drag handle) */
+.editor-timeline-clip-transfer-handle {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  z-index: 2;
+  width: 16px;
+  height: calc(var(--timeline-clip-height, 40px) - 6px);
+  max-height: 28px;
+  padding: 0;
+  margin: 0;
+  border: none;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.45);
+  color: rgba(255, 255, 255, 0.85);
+  font-size: 10px;
+  line-height: 1;
+  cursor: grab;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+}
+
+.editor-timeline-clip-transfer-handle:active {
+  cursor: grabbing;
+}
+
+.editor-timeline-clip-transfer-handle--audio {
+  left: 2px;
+  top: 2px;
+  max-height: 22px;
 }
 
 /* Narrow invisible trim zones — no visible bars so clips read edge-to-edge */
