@@ -1,0 +1,66 @@
+---
+name: talking-cut
+description: Cut a talking-head recording into a tight, engaging edit - a hook taken from the recording itself, no dead air or fumbles, punch-in jump cuts, graded and loudness-matched. Use for YouTube explainers, podcasts clips, founder videos, reels cut from a long take.
+---
+
+# Talking cut
+
+The transcript is the edit. Choose ranges of the source to keep, in the order they should play, and let
+`cut_video` render them in one pass.
+
+## 1. Listen
+
+- `transcribe` the source (it writes `<clip>.words.json`, or `work/` inside a project).
+- If a separate, better audio file exists (phone, lav, recorder), transcribe it too and use it as `audio`
+  in `cut_video`. Find the offset from one clear phrase: `find_phrase` in both word files;
+  `offset = time in the audio file - time in the camera file`. Check a second phrase near the end agrees
+  within 0.05 s.
+- Words that look wrong (a name, a number, a repeated word) are often the transcriber. Re-listen with
+  `transcribe` `from`/`to` on a few seconds before cutting them.
+
+## 2. Choose
+
+Read the whole transcript once before choosing anything. Then:
+
+- **Hook (first 5-10 s).** Take the strongest line from anywhere in the recording: the surprising claim, the
+  question the video answers, the result. Put it first. It must make sense with no context; trim its lead-in
+  words ("so", "and basically"). If the speaker set it up with a question, keep the question.
+- **After the hook, go straight into the argument.** Drop greetings, "in this video I'm going to", housekeeping.
+- **Cut:** false starts, repeated sentences (keep the cleaner take, usually the last), "um/uh/you know"
+  between thoughts, long breaths, tangents that do not pay off, and a sentence that only restates the one before.
+- **Keep:** the speaker's natural rhythm inside a thought. Do not chop mid-phrase to save 0.2 s.
+- **Where to cut:** inside pauses (`transcribe` lists them). Start a range 0.06-0.10 s before its first word and
+  end it 0.10-0.15 s after its last, so no syllable is clipped. Ranges must not overlap.
+- **Length:** a talking explainer usually loses 25-45 % of the raw take. A reel is 30-60 s: one idea, hook first.
+
+Write the ranges in a small script in the project (`work/make_cut.py` or `.json`) with a comment per range
+saying what it is, so changes are easy.
+
+## 3. Render
+
+`cut_video` with:
+
+- `ranges` in play order, `words_json` (so `base.edit.json` gets every kept word on the export clock),
+- `punch_in` 1.12-1.18 (every other cut zooms in, so jump cuts read as deliberate; 1 turns it off),
+- `focus_y` around 0.35-0.45 to keep the face in the upper part of the frame when zoomed,
+- `grade` when the footage is dark or flat, e.g. `eq=gamma=1.25:contrast=1.06:saturation=1.08`
+  (check with `view_frames` before and after; skin should not go orange or grey),
+- `aspect` `9:16` for reels/shorts (crop follows `focus_x`), `16:9` for YouTube,
+- `lufs` -14 (default).
+
+Output to `work/base.mp4`. It is the base track for graphics. If no graphics are wanted, render straight to
+`exports/v1.mp4`.
+
+## 4. Check
+
+- `view_frames` at a few cut points (the segment table in `base.edit.json` gives `start`s): framing, no
+  half-blinks frozen on a cut, the zoom keeps the head in frame.
+- Read the export-clock words in `base.edit.json` in order: the story must still make sense, with no word
+  cut in half and no repeated phrase across a join.
+- `measure_loudness`: about -14 LUFS.
+
+## Changes
+
+"Tighter" means cut more pauses and restatements, not speed up. "Keep X" means find X in the source words
+and add its range back in order. Re-render and re-run the graphics build script: everything keyed to phrases
+follows the new clock.

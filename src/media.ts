@@ -1,0 +1,133 @@
+/** Thin wrappers over the local tools Sam edits with: ffmpeg, ffprobe, whisper-cli, hyperframes. */
+import { spawn } from 'node:child_process';
+import { existsSync, readdirSync, statSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join, resolve } from 'node:path';
+
+export const HOME = homedir();
+export const SAM_HOME = process.env.SAM_HOME ?? join(HOME, '.sam');
+
+export function expand(p: string): string {
+  return resolve(p.startsWith('~/') ? join(HOME, p.slice(2)) : p);
+}
+
+export interface RunResult {
+  code: number;
+  stdout: string;
+  stderr: string;
+}
+
+/** Run a program (never through a shell). Rejects on a non-zero exit unless `allowFail`. */
+export function run(
+  cmd: string,
+  args: string[],
+  opts: { signal?: AbortSignal; cwd?: string; allowFail?: boolean; onStderr?: (chunk: string) => void; env?: NodeJS.ProcessEnv } = {},
+): Promise<RunResult> {
+  return new Promise((res, rej) => {
+    if (opts.signal?.aborted) return rej(new Error(`${cmd}: cancelled`));
+    const p = spawn(cmd, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    p.stdout.on('data', (d) => (stdout += d));
+    p.stderr.on('data', (d) => {
+      const s = String(d);
+      stderr += s;
+      if (stderr.length > 200_000) stderr = stderr.slice(-100_000);
+      opts.onStderr?.(s);
+    });
+    const kill = () => p.kill('SIGTERM');
+    opts.signal?.addEventListener('abort', kill, { once: true });
+    p.on('error', (e) => rej(new Error(`${cmd}: ${e.message}`)));
+    p.on('close', (code) => {
+      opts.signal?.removeEventListener('abort', kill);
+      if (opts.signal?.aborted) return rej(new Error(`${cmd}: cancelled`));
+      if (code !== 0 && !opts.allowFail) return rej(new Error(`${cmd} exited ${code}: ${stderr.trim().split('\n').slice(-8).join('\n')}`));
+      res({ code: code ?? -1, stdout, stderr });
+    });
+  });
+}
+
+function which(bin: string): string | undefined {
+  for (const dir of (process.env.PATH ?? '').split(':')) {
+    const f = join(dir, bin);
+    if (dir && existsSync(f)) return f;
+  }
+  for (const dir of ['/opt/homebrew/bin', '/usr/local/bin']) if (existsSync(join(dir, bin))) return join(dir, bin);
+  return undefined;
+}
+
+export const bins = {
+  ffmpeg: () => process.env.SAM_FFMPEG ?? which('ffmpeg'),
+  ffprobe: () => process.env.SAM_FFPROBE ?? which('ffprobe'),
+  whisper: () => process.env.SAM_WHISPER ?? which('whisper-cli'),
+  hyperframes: () => process.env.SAM_HYPERFRAMES ?? which('hyperframes'),
+};
+
+export function need(name: keyof typeof bins): string {
+  const b = bins[name]();
+  if (!b) throw new Error(`${name} is not installed. Run the sam_status tool for install commands.`);
+  return b;
+}
+
+/** The whisper.cpp model: SAM_WHISPER_MODEL, else the largest ggml-*.bin in ~/.sam/models. */
+export function whisperModel(): string | undefined {
+  if (process.env.SAM_WHISPER_MODEL) return expand(process.env.SAM_WHISPER_MODEL);
+  const dir = join(SAM_HOME, 'models');
+  if (!existsSync(dir)) return undefined;
+  const models = readdirSync(dir)
+    .filter((f) => /^ggml-.*\.bin$/.test(f))
+    .map((f) => join(dir, f))
+    .sort((a, b) => statSync(b).size - statSync(a).size);
+  return models[0];
+}
+
+export interface Probe {
+  path: string;
+  duration: number;
+  width?: number;
+  height?: number;
+  fps?: number;
+  vcodec?: string;
+  acodec?: string;
+  audioChannels?: number;
+  sampleRate?: number;
+  sizeBytes: number;
+  rotation?: number;
+}
+
+export async function probe(path: string, signal?: AbortSignal): Promise<Probe> {
+  const { stdout } = await run(need('ffprobe'), ['-v', 'error', '-show_format', '-show_streams', '-of', 'json', path], { signal });
+  const j = JSON.parse(stdout);
+  const v = j.streams.find((s: any) => s.codec_type === 'video');
+  const a = j.streams.find((s: any) => s.codec_type === 'audio');
+  const rate = v?.avg_frame_rate && v.avg_frame_rate !== '0/0' ? v.avg_frame_rate : v?.r_frame_rate;
+  const [n, d] = String(rate ?? '0/1').split('/').map(Number);
+  const rot = v?.side_data_list?.find((x: any) => x.rotation !== undefined)?.rotation ?? (v?.tags?.rotate ? Number(v.tags.rotate) : undefined);
+  return {
+    path,
+    duration: Number(j.format.duration ?? 0),
+    width: v?.width,
+    height: v?.height,
+    fps: d ? Math.round((n / d) * 1000) / 1000 : undefined,
+    vcodec: v?.codec_name,
+    acodec: a?.codec_name,
+    audioChannels: a?.channels,
+    sampleRate: a?.sample_rate ? Number(a.sample_rate) : undefined,
+    sizeBytes: Number(j.format.size ?? statSync(path).size),
+    rotation: rot,
+  };
+}
+
+/** Integrated loudness (LUFS), true peak and range, via ffmpeg's ebur128 filter. */
+export async function loudness(path: string, signal?: AbortSignal) {
+  const { stderr } = await run(need('ffmpeg'), ['-hide_banner', '-nostats', '-i', path, '-map', '0:a:0', '-af', 'ebur128=peak=true', '-f', 'null', '-'], { signal });
+  const tail = stderr.slice(stderr.lastIndexOf('Summary:'));
+  const num = (re: RegExp) => {
+    const m = tail.match(re);
+    return m ? Number(m[1]) : undefined;
+  };
+  return { lufs: num(/I:\s+(-?[\d.]+) LUFS/), lra: num(/LRA:\s+(-?[\d.]+) LU/), truePeak: num(/Peak:\s+(-?[\d.]+) dBFS/) };
+}
+
+export const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|webm|avi|mts|mxf)$/i;
+export const AUDIO_EXT = /\.(wav|mp3|m4a|aac|flac|ogg)$/i;
