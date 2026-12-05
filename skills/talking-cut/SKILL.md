@@ -29,8 +29,14 @@ Read the whole transcript once before choosing anything. Then:
 - **Cut:** false starts, repeated sentences (keep the cleaner take, usually the last), "um/uh/you know"
   between thoughts, long breaths, tangents that do not pay off, and a sentence that only restates the one before.
 - **Keep:** the speaker's natural rhythm inside a thought. Do not chop mid-phrase to save 0.2 s.
-- **Where to cut:** inside pauses (`transcribe` lists them). Start a range 0.06-0.10 s before its first word and
-  end it 0.10-0.15 s after its last, so no syllable is clipped. Ranges must not overlap.
+- **Where to cut:** inside pauses (`transcribe` lists them). Give each range as the start of its first word to the
+  start of its last word: with `words_json`, `cut_video` snaps it out to whole words (a little air before and after,
+  never into a neighbouring word), so no syllable is clipped. Ranges must not overlap.
+- **Dead air inside a kept thought** is handled by `max_pause` (default 0.5 s, natural): longer pauses become
+  jump cuts. 0.3 for a snappy reel; 0 keeps every pause as spoken.
+- **Long shots** are broken up by `max_shot` (default 8 s): the framing changes at a word gap, nothing removed.
+- **Unheard stretches** (`transcribe` reports them) are speech whisper did not write down: `view_frames` and
+  re-transcribe that span with `from`/`to` before keeping or cutting it.
 - **Length:** a talking explainer usually loses 25-45 % of the raw take. A reel is 30-60 s: one idea, hook first.
 
 Write the ranges in a small script in the project (`work/make_cut.py` or `.json`) with a comment per range
@@ -46,7 +52,8 @@ saying what it is, so changes are easy.
 - `grade` when the footage is dark or flat, e.g. `eq=gamma=1.25:contrast=1.06:saturation=1.08`
   (check with `view_frames` before and after; skin should not go orange or grey),
 - `aspect` `9:16` for reels/shorts (crop follows `focus_x`), `16:9` for YouTube,
-- `lufs` -14 (default).
+- `lufs` -14 (default), `compress` true (default: one steady voice level; turn off for music or acting),
+- `denoise` 1 (default) for a normal room, 2 for fans or hiss, 0 for a clean studio mic.
 
 Output to `work/base.mp4`. It is the base track for graphics. If no graphics are wanted, render straight to
 `exports/v1.mp4`.

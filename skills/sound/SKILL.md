@@ -32,7 +32,8 @@ most explainers: `whoosh-short`, `whoosh-long`, `pop`, `click-soft`, `impact-bas
 No more than one effect every half second, never over the first syllable of an important word, and none at
 all under an emotional line. The voice is always the loudest thing.
 
-With the kit: `f.sfx('work/sfx/whoosh-short.mp3', t - 0.05, 0.25)`.
+With the kit: `Film(..., sfx_kit={'whoosh': 'work/sfx/whoosh-short.mp3', ...})` places these automatically on every
+scene; `f.sfx('work/sfx/whoosh-short.mp3', t - 0.05, 0.25)` adds one by hand.
 
 ## Music
 

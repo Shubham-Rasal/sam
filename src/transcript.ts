@@ -183,7 +183,7 @@ export function pauses(words: Word[], min = 0.35) {
 }
 
 /** Caption groups: short lines that break on punctuation, pauses or length. */
-export function captionGroups(words: Word[], maxWords = 4, maxGap = 0.45) {
+export function captionGroups(words: Word[], maxWords = 3, maxGap = 0.45) {
   const groups: Array<{ s: number; e: number; words: string[] }> = [];
   let cur: Word[] = [];
   const flush = () => {

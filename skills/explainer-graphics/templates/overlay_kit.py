@@ -53,7 +53,10 @@ def _norm(t):
 
 class Film:
     def __init__(self, edit_json, hf_dir, style='edge', base_video=None, width=None, height=None,
-                 min_hold=3.0, max_hold=5.0):
+                 min_hold=3.0, max_hold=5.0, sfx_kit=None):
+        """sfx_kit: optional {'whoosh': path, 'click': path, 'pop': path, 'impact': path} placed automatically on
+        wipes, highlights, list items and numbers."""
+        self.sfx_kit = sfx_kit or {}
         self.E = json.load(open(edit_json))
         self.dir = os.path.abspath(hf_dir)
         self.S = dict(STYLES[style])
@@ -113,30 +116,61 @@ class Film:
         return os.path.relpath(dst, self.dir)
 
     # ------------------------------------------------------------ shared motion
+    def slam(self, sel, t, frm='x', dist=120):
+        """A GSAP line: `sel` slams in at local time t from x/y offset `dist` or from a bigger scale."""
+        return self._slam(sel, t, frm, dist)
+
+    def tag_css(self, bg=None, fg=None, size=34):
+        """Inline style for a label block in the style (bordered, square or rounded)."""
+        S = self.S
+        return (f'display:inline-block;background:{bg or S["accent"]};color:{fg or S["ink"]};border:{S["border"] if S["border"] != "0" else "0"};'
+                f'border-radius:{S["radius"] // 2}px;padding:8px 18px;font:400 {size}px/1 {S["display"]};letter-spacing:.04em')
+
+    def _auto(self, kind, t, vol):
+        if self.sfx_kit and self.sfx_kit.get(kind):
+            self.sfx(self.sfx_kit[kind], t, vol)
+
     def _slam(self, sel, t, frm='x', dist=120):
         a = {'x': f'x: {dist}', 'y': f'y: {dist}', 'scale': 'scale: 1.5'}[frm]
         end = 'scale: 1' if frm == 'scale' else f'{frm}: 0'
         return f'tl.fromTo("{sel}", {{opacity: 0, {a}, skewX: -6}}, {{opacity: 1, {end}, skewX: 0, duration: 0.38, ease: "expo.out"}}, {max(0.1, t):.2f});'
 
-    def _ground(self):
+    def _ground(self, kind='light'):
+        """Moving grounds. light: the style's ground with a grid; accent: diagonal stripes on the accent colour;
+        dark: a dot field on the dark colour."""
         S = self.S
+        if kind == 'accent':
+            return (f'background-color:{S["accent"]};background-image:repeating-linear-gradient(45deg,rgba(17,17,17,.07) 0 20px,transparent 20px 40px);'
+                    f'background-size:113px 113px')
+        if kind == 'dark':
+            return f'background-color:{S["dark"]};background-image:radial-gradient(rgba(255,212,0,.16) 2px,transparent 2px);background-size:40px 40px'
         if self.style == 'edge':
             return (f'background-color:{S["bg"]};background-image:linear-gradient(rgba(17,17,17,.08) 2px,transparent 2px),'
                     f'linear-gradient(90deg,rgba(17,17,17,.08) 2px,transparent 2px);background-size:80px 80px')
         return f'background:radial-gradient(1300px 800px at 50% 55%, #1c2a40 0%, {S["bg"]} 70%)'
 
-    def _full(self, sid, s, e, inner, tl, sweep='right'):
-        """A full-frame card: wipes in, drifts the whole time, wipes out. Covers the speaker."""
+    def full(self, sid, s, e, inner, tl, ground='light', sweep='right'):
+        """A custom full-frame card: your inner HTML and GSAP lines (times local to the card) on a moving ground
+        that wipes in and out. Covers the speaker. Clamped to the readable window (3-5 s by default)."""
+        e = self.hold(s, e) if e < self.total - 0.01 else e
+        self._full(sid, s, e, inner, tl, sweep, ground)
+
+    def panel(self, sid, s, e, inner, tl, side='right'):
+        """A custom panel beside the speaker (inner HTML + GSAP lines)."""
+        self._panel(sid, s, self.hold(s, e), inner, tl, side)
+
+    def _full(self, sid, s, e, inner, tl, sweep='right', ground='light'):
         d = e - s
         cin = {'right': 'inset(0 0 0 100%)', 'left': 'inset(0 100% 0 0)', 'up': 'inset(100% 0 0 0)'}[sweep]
         cout = {'right': 'inset(0 100% 0 0)', 'left': 'inset(0 0 0 100%)', 'up': 'inset(0 0 100% 0)'}[sweep]
-        body = (f'<div id="{sid}-g" style="position:absolute;inset:0;{self._ground()}"></div>'
+        body = (f'<div id="{sid}-g" style="position:absolute;inset:0;{self._ground(ground)}"></div>'
                 f'<div id="{sid}-c" style="position:absolute;inset:0">{inner}</div>')
         edge = [f'tl.fromTo("#{sid}-all", {{clipPath: "{cin}"}}, {{clipPath: "inset(0 0 0 0)", duration: 0.32, ease: "power3.out"}}, 0);',
                 f'tl.fromTo("#{sid}-g", {{backgroundPosition: "0px 0px"}}, {{backgroundPosition: "160px 80px", duration: {d:.2f}, ease: "none"}}, 0);',
                 f'tl.fromTo("#{sid}-c", {{x: 0}}, {{x: -24, duration: {d:.2f}, ease: "none"}}, 0);',
                 f'tl.to("#{sid}-all", {{clipPath: "{cout}", duration: 0.28, ease: "power3.in"}}, {d - 0.28:.2f});']
         self._scene(sid, s, e, 'full', body, edge + tl)
+        self._auto('whoosh', s - 0.05, 0.25)
 
     def _panel(self, sid, s, e, inner, tl, side='right'):
         """A panel beside the speaker; slides in, drifts, slides out. The speaker stays visible."""
@@ -150,6 +184,7 @@ class Film:
                 f'tl.to("#{sid}-p", {{y: -14, duration: {max(0.1, d - 0.8):.2f}, ease: "none"}}, 0.45);',
                 f'tl.to("#{sid}-p", {{x: {760 * sign}, rotation: {-2 * sign}, duration: 0.3, ease: "power3.in"}}, {d - 0.3:.2f});']
         self._scene(sid, s, e, 'panel', body, edge + tl)
+        self._auto('whoosh', s - 0.05, 0.22)
 
     def _tag(self, text, bg=None, fg=None, size=34):
         S = self.S
@@ -172,6 +207,7 @@ class Film:
             tl.append(self._slam(f'#{sid}-k', 0.05, 'y', 40))
         if sub:
             tl.append(self._slam(f'#{sid}-s', (sub_at - s + 0.05) if sub_at else 0.7, 'x', 200))
+            self._auto('impact', (sub_at + 0.05) if sub_at else s + 0.7, 0.28)
         self._full(sid, s, e, inner, tl)
 
     def number(self, sid, s, value, label, e=None, prefix='', suffix='', count=True):
@@ -194,6 +230,7 @@ class Film:
   <div id="{sid}-l">{self._tag(label, S['accent'], S['ink'], 48)}</div>
 </div>"""
         tl = [self._slam(f'#{sid}-v', 0.1, 'scale'), self._slam(f'#{sid}-l', 0.55, 'y', 60)] + tl
+        self._auto('impact', s + 0.1, 0.3)
         self._full(sid, s, e, inner, tl, sweep='up')
 
     def bullets(self, sid, s, title, items, e=None, side=None):
@@ -206,6 +243,8 @@ class Film:
                        f'<span style="font:800 {40 if side else 52}px/1.15 {S["body"]}">{esc(t)}</span></div>' for k, (t, _) in enumerate(items))
         head = f'<div id="{sid}-h" style="font:400 {44 if side else 72}px/1 {S["display"]};text-transform:uppercase;margin-bottom:8px">{esc(title)}</div>'
         tl = [self._slam(f'#{sid}-h', 0.1)] + [self._slam(f'#{sid}-i{k}', max(0.4, t - s), 'x', 80) for k, (_, t) in enumerate(items)]
+        for _, t in items:
+            self._auto('pop', max(s + 0.4, t), 0.22)
         if side:
             self._panel(sid, s, e, head + rows, tl, side)
         else:
@@ -253,6 +292,7 @@ class Film:
             cy = sum(L['y'] + L['h'] / 2 for L in mk['lines']) / len(mk['lines']) * sc
             tl.append(f'tl.to("#{sid}-zoom", {{scale: {zoom}, x: {(Wd / 2 - cx) * zoom:.0f}, y: {(Hd / 2 - cy) * zoom:.0f}, duration: 0.8, ease: "power2.inOut"}}, {max(0.25, tt - s - 0.45):.2f});')
             last = max(last, tt + 0.6 + 0.25 * len(mk['text'].split()))
+            self._auto('click', max(s + 0.5, tt) - 0.05, 0.22)
         e = min(max(e or last, s + self.min_hold), s + max(self.max_hold, last - s), self.total)
         lab = f'<div id="{sid}-lab" style="position:absolute;z-index:5;left:90px;top:60px">{self._tag(label, S["alert"], "#fff", 32)}</div>' if label else ''
         src = (f'<div style="position:absolute;right:60px;bottom:40px;font:800 28px/1 {S["body"]};color:#fff;background:rgba(0,0,0,.55);padding:10px 16px">'
@@ -271,8 +311,9 @@ class Film:
         e = min(max(e or s, s + 2.5), s + 4.5, self.total)
         src = self.asset(path, 'broll')
         self.brolls.append(dict(k=key, s=round(s, 2), e=round(e, 2), ms=media_start, label=label, src=src))
+        self._auto('whoosh', s - 0.05, 0.22)
 
-    def captions(self, max_words=4, size=None, upper=None):
+    def captions(self, max_words=3, size=None, upper=None):
         """Word-by-word captions: each word pops in when said; the word being said sits on the accent colour.
         Hidden while a full-frame graphic is up."""
         self._captions = dict(size=size or (66 if self.W >= self.H else 78), upper=self.style == 'edge' if upper is None else upper, max_words=max_words)
@@ -338,7 +379,9 @@ class Film:
         lanes, audio = [], []
         for n, (path, t0, vol) in enumerate(sorted(self.sfx_list, key=lambda x: x[1])):
             src = self.asset(path, 'sfx')
-            d = self._dur(path)
+            d = round(min(self._dur(path), self.total - t0), 2)
+            if d < 0.1:
+                continue
             lane = next((i for i, end in enumerate(lanes) if end <= t0), None)
             if lane is None:
                 lanes.append(0)

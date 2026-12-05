@@ -279,6 +279,12 @@ export function registerTools(mcp: McpServer) {
         grade: z.string().optional().describe('ffmpeg filter chain, e.g. "eq=gamma=1.2:contrast=1.05:saturation=1.08"'),
         audio: z.object({ path: z.string(), offset: z.number() }).optional().describe('Better audio: offset = its time minus the source time'),
         lufs: z.number().min(-30).max(-8).nullable().default(-14),
+        max_pause: z.number().min(0).max(3).nullable().default(0.5).describe('Pauses inside a range longer than this are cut down to it (jump cuts). 0.3 is snappy, 0.5 natural; 0 or null keeps all pauses'),
+        max_shot: z.number().min(0).default(8).describe('Longest stretch on one framing (s); longer shots get an extra punch-in change at a word gap, nothing removed. 0 off'),
+        fps: z.number().int().min(12).max(120).optional().describe('Output frame rate (default: the source)'),
+        snap_to_words: z.boolean().default(true).describe('Expand ranges to whole words (needs words_json): give the start of the first and last word you keep'),
+        compress: z.boolean().default(true).describe('Even out the voice to one steady level (broadcast style). Turn off for music or dramatic delivery'),
+        denoise: z.union([z.literal(0), z.literal(1), z.literal(2)]).default(1).describe('Background noise reduction: 0 off, 1 light, 2 strong'),
       }),
     },
     async (a, ctx) =>
@@ -296,6 +302,12 @@ export function registerTools(mcp: McpServer) {
           grade: a.grade,
           audio: a.audio ? { path: exists(a.audio.path), offset: a.audio.offset } : undefined,
           lufs: a.lufs,
+          snapToWords: a.snap_to_words,
+          maxPause: a.max_pause,
+          maxShot: a.max_shot,
+          fps: a.fps,
+          denoise: a.denoise as 0 | 1 | 2,
+          compress: a.compress,
           signal: job.signal,
           progress: job.progress,
         });
@@ -371,7 +383,13 @@ export function registerTools(mcp: McpServer) {
         if (at?.length) args.push('--at', at.join(','));
         const r = await run(need('hyperframes'), args, { signal: job.signal, allowFail: true });
         const body = (r.stdout || r.stderr).trim();
-        return { content: [{ type: 'text', text: body.length > 60_000 ? body.slice(0, 60_000) + '\n...(cut)' : body }], structuredContent: { exitCode: r.code } };
+        let text: string;
+        try {
+          text = summarizeCheck(JSON.parse(body));
+        } catch {
+          text = body.length > 20_000 ? body.slice(0, 20_000) + '\n...(cut)' : body;
+        }
+        return { content: [{ type: 'text', text }], structuredContent: { exitCode: r.code } };
       }),
   );
 
@@ -509,4 +527,38 @@ export function registerTools(mcp: McpServer) {
         return text(`${platform}: ${o} (${q.width}x${q.height} @ ${q.fps}, ${fmtBytes(q.sizeBytes)})`, { out: o });
       }),
   );
+}
+
+/** hyperframes check --json is long (every frame, every element). Group findings so an agent can act on them. */
+export function summarizeCheck(j: unknown): string {
+  type F = { severity?: string; code?: string; rule?: string; message: string; selector?: string; time?: number; fixHint?: string };
+  const found: F[] = [];
+  const walk = (o: unknown) => {
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (o && typeof o === 'object') {
+      const r = o as Record<string, unknown>;
+      if (typeof r.message === 'string') found.push(r as unknown as F);
+      for (const v of Object.values(r)) if (v && typeof v === 'object') walk(v);
+    }
+  };
+  walk(j);
+  const groups = new Map<string, { f: F; n: number; times: number[]; sel: Set<string> }>();
+  for (const f of found) {
+    const key = `${f.severity ?? ''}|${f.code ?? f.rule ?? ''}|${f.message}`;
+    const g = groups.get(key) ?? { f, n: 0, times: [], sel: new Set<string>() };
+    g.n++;
+    if (typeof f.time === 'number') g.times.push(f.time);
+    if (f.selector) g.sel.add(f.selector);
+    groups.set(key, g);
+  }
+  const rank = (s?: string) => (s === 'error' ? 0 : s === 'warning' ? 1 : 2);
+  const top = j && typeof j === 'object' && !Array.isArray(j) ? Object.entries(j as Record<string, unknown>).filter(([, v]) => v === null || typeof v !== 'object') : [];
+  const lines = [top.map(([k, v]) => `${k}: ${v}`).join(', ') || 'check finished', `${found.length} findings in ${groups.size} kinds:`];
+  for (const g of [...groups.values()].sort((a, b) => rank(a.f.severity) - rank(b.f.severity) || b.n - a.n)) {
+    const t = g.times.sort((a, b) => a - b);
+    const times = t.length ? ` at ${t.slice(0, 8).map((x) => x.toFixed(2)).join(', ')}${t.length > 8 ? ` (+${t.length - 8})` : ''}` : '';
+    const sel = g.sel.size ? ` on ${[...g.sel].slice(0, 6).join(', ')}${g.sel.size > 6 ? ' ...' : ''}` : '';
+    lines.push(`- [${g.f.severity ?? 'info'}${g.f.code ?? g.f.rule ? ' ' + (g.f.code ?? g.f.rule) : ''}] x${g.n} ${g.f.message}${sel}${times}${g.f.fixHint ? `\n  fix: ${g.f.fixHint}` : ''}`);
+  }
+  return lines.join('\n');
 }

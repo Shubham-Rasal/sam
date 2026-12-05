@@ -34,6 +34,9 @@ panels, b-roll, captions and sound effects, each keyed to a phrase.
   paragraph. Numbers as digits.
 - **Captions:** word by word, the word being said on the accent colour, hidden under full-frame cards.
 - **Sound:** a whoosh on every wipe, a click when a highlight lands, an impact on a big number (see `sound`).
+  Pass `sfx_kit={'whoosh': ..., 'pop': ..., 'click': ..., 'impact': ...}` to `Film(...)` and every scene places its
+  own sounds (whoosh on each full card, panel and b-roll; pops on bullets; clicks on highlights; impacts on numbers).
+  Give only the kinds you are not placing by hand, or each lands twice. Expect roughly one sound every 3 s.
 
 ## Styles
 
