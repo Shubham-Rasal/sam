@@ -232,8 +232,9 @@ export function registerTools(mcp: McpServer) {
         writeFileSync(dest, JSON.stringify(tx, null, 1));
         const ps = pauses(tx.words, 0.5);
         return text(
-          `${tx.words.length} words (${tx.language}) -> ${dest}\n\n${timedText(tx.words)}\n\nPauses over 0.5 s (cut points): ${ps.map((p) => `${p.at}s`).join(', ')}`,
-          { wordsJson: dest, words: tx.words.length, language: tx.language },
+          `${tx.words.length} words (${tx.language}) -> ${dest}\n\n${timedText(tx.words)}\n\nPauses over 0.5 s (cut points): ${ps.map((p) => `${p.at}s`).join(', ')}` +
+            (tx.unheard.length ? `\n\nSpeech with no words written (a repeat or restart the transcriber dropped; re-listen with from/to before keeping): ${tx.unheard.map(([a, b]) => `${a}-${b}`).join(', ')}` : ''),
+          { wordsJson: dest, words: tx.words.length, language: tx.language, unheard: tx.unheard },
         );
       });
     },

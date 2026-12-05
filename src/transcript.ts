@@ -20,10 +20,38 @@ export interface Transcript {
   words: Word[];
 }
 
+export interface TranscriptExtra {
+  /** Stretches over 0.6 s where someone is clearly talking but no word was written: re-listen before keeping. */
+  unheard: Array<[number, number]>;
+}
+
+/** Mean level (dB) of each 20 ms of a 16 kHz mono 16-bit wav. */
+function levels(wav: string): Float64Array {
+  const buf = readFileSync(wav);
+  let off = 12;
+  while (off < buf.length - 8 && buf.toString('ascii', off, off + 4) !== 'data') off += 8 + buf.readUInt32LE(off + 4);
+  const data = off + 8;
+  const n = Math.floor((buf.length - data) / 2);
+  const step = 320;
+  const out = new Float64Array(Math.ceil(n / step));
+  for (let f = 0; f < out.length; f++) {
+    let sum = 0;
+    const a = f * step, b = Math.min(n, a + step);
+    for (let i = a; i < b; i++) {
+      const v = buf.readInt16LE(data + i * 2) / 32768;
+      sum += v * v;
+    }
+    out[f] = 10 * Math.log10(sum / Math.max(1, b - a) + 1e-10);
+  }
+  return out;
+}
+
+export const FRAME = 0.02;
+
 export async function transcribe(
   source: string,
   opts: { from?: number; to?: number; language?: string; signal?: AbortSignal; progress?: (m: string) => void } = {},
-): Promise<Transcript> {
+): Promise<Transcript & TranscriptExtra> {
   const model = whisperModel();
   if (!model) throw new Error('No whisper model. Run the sam_status tool for the download command.');
   const tmp = mkdtempSync(join(tmpdir(), 'sam-tx-'));
@@ -36,26 +64,76 @@ export async function transcribe(
     await run(need('ffmpeg'), ['-hide_banner', '-y', ...cut, '-i', source, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav], { signal: opts.signal });
     opts.progress?.('transcribing');
     const lang = opts.language ?? 'auto';
-    await run(need('whisper'), ['-m', model, '-f', wav, '-l', lang, '-ml', '1', '-sow', '-oj', '-of', join(tmp, 'out'), '-t', '8', '-np'], {
-      signal: opts.signal,
-    });
+    // -dtw aligns every token to the audio: whisper's own segment times drift by up to half a second.
+    const dtw = /large-v3-turbo/.test(model) ? 'large.v3.turbo' : /large-v3/.test(model) ? 'large.v3' : /medium/.test(model) ? 'medium' : /small/.test(model) ? 'small' : /base/.test(model) ? 'base' : 'tiny';
+    const args = ['-m', model, '-f', wav, '-l', lang, '-np', '-sow', '-dtw', dtw + (/\.en\.bin$/.test(model) ? '.en' : ''), '-nfa', '-ojf', '-of', join(tmp, 'out'), '-t', '8'];
+    await run(need('whisper'), args, { signal: opts.signal });
     const j = JSON.parse(readFileSync(join(tmp, 'out.json'), 'utf8'));
     const off = opts.from ?? 0;
-    const words: Word[] = [];
+    const lv = levels(wav);
+    const sorted = Array.from(lv).filter(Number.isFinite).sort((a, b) => a - b);
+    // Speech sits well above the room: call a frame voiced when it is near the typical speech level.
+    const floor = sorted[Math.floor(sorted.length * 0.1)] ?? -60;
+    const speech = sorted[Math.floor(sorted.length * 0.7)] ?? -20;
+    const threshold = Math.max(floor + 10, speech - 14, -50);
+    const voiced = (f: number) => f >= 0 && f < lv.length && lv[f] > threshold;
+
+    // Tokens -> words. A token starting with a space starts a word; special tokens ([_BEG_], [_TT_...]) are skipped.
+    const raw: Array<{ w: string; s: number; p: number }> = [];
+    let lastSegEnd = -1;
+    const seen = new Set<string>();
     for (const seg of j.transcription ?? []) {
-      const text = String(seg.text ?? '').trim();
-      if (!text || /^\[.*\]$/.test(text)) continue; // [BLANK_AUDIO], [Music]
-      const s = seg.offsets.from / 1000 + off;
-      const e = seg.offsets.to / 1000 + off;
-      // whisper sometimes splits a word's punctuation into its own segment: glue it back.
-      if (/^[.,!?;:%)"'…-]+$/.test(text) && words.length) {
-        words[words.length - 1].w += text;
-        words[words.length - 1].e = Math.max(words[words.length - 1].e, e);
-        continue;
+      const key = `${seg.offsets.from}|${String(seg.text).trim()}`;
+      if (seen.has(key) || seg.offsets.to <= lastSegEnd - 1500) continue; // a repeated (hallucinated) segment
+      seen.add(key);
+      lastSegEnd = Math.max(lastSegEnd, seg.offsets.to);
+      for (const t of seg.tokens ?? []) {
+        const txt: string = t.text ?? '';
+        if (/^\[_.*_?\]$/.test(txt.trim()) || /^\[.*\]$/.test(txt.trim())) continue;
+        const at = t.t_dtw >= 0 ? t.t_dtw / 100 : t.offsets.from / 1000;
+        if (txt.startsWith(' ') || !raw.length) raw.push({ w: txt.trim(), s: at, p: t.p ?? 1 });
+        else raw[raw.length - 1].w += txt;
       }
-      words.push({ w: text, s: round(s), e: round(Math.max(e, s + 0.05)) });
     }
-    return { source, language: j.result?.language ?? lang, from: off, to: opts.to, words };
+    // Glue lone punctuation onto the word before; drop empties.
+    const ws: Array<{ w: string; s: number }> = [];
+    for (const r of raw) {
+      if (!r.w) continue;
+      if (/^[^A-Za-z0-9$%]+$/.test(r.w) && ws.length) ws[ws.length - 1].w += r.w;
+      else ws.push({ w: r.w, s: r.s });
+    }
+    // Starts must not go backwards. End = the last voiced frame before the next word starts.
+    const words: Word[] = [];
+    const total = lv.length * FRAME;
+    for (let i = 0; i < ws.length; i++) {
+      const s = Math.max(ws[i].s, words.length ? words[words.length - 1].s + 0.02 : 0);
+      const next = i + 1 < ws.length ? Math.max(ws[i + 1].s, s + 0.06) : Math.min(total, s + 1.2);
+      // Walk forward from the onset to the first silence of 0.12 s or more (a stop consonant is shorter).
+      const nextF = Math.floor(next / FRAME);
+      let f = Math.floor((s + 0.06) / FRAME);
+      let quiet = 0;
+      for (; f < nextF; f++) {
+        quiet = voiced(f) ? 0 : quiet + 1;
+        if (quiet >= 6) break;
+      }
+      const e = f >= nextF ? next : Math.min(next, (f - quiet + 1) * FRAME + 0.04);
+      words.push({ w: ws[i].w, s: round(s + off), e: round(Math.max(e, s + 0.06) + off) });
+    }
+    // Speech with no words: runs of voiced frames longer than 0.6 s that no word covers.
+    const unheard: Array<[number, number]> = [];
+    let wi = 0, runStart = -1;
+    for (let f = 0; f <= lv.length; f++) {
+      const t = f * FRAME + off;
+      while (wi < words.length && words[wi].e < t) wi++;
+      const covered = wi < words.length && words[wi].s <= t + 0.1;
+      const v = f < lv.length && voiced(f) && !covered;
+      if (v && runStart < 0) runStart = t;
+      if (!v && runStart >= 0) {
+        if (t - runStart > 0.6) unheard.push([round(runStart, 2), round(t, 2)]);
+        runStart = -1;
+      }
+    }
+    return { source, language: j.result?.language ?? lang, from: off, to: opts.to, words, unheard };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

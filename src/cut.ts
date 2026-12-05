@@ -83,7 +83,7 @@ export async function cut(o: CutOptions) {
     const grade = o.grade ? `,${o.grade}` : '';
     parts.push(`[0:v:0]trim=start=${r.from}:end=${r.to},setpts=PTS-STARTPTS,fps=${fps},${baseCrop(z)}${grade}[v${i}]`);
     parts.push(
-      `[${aIn}]atrim=start=${Math.max(0, r.from + off)}:end=${r.to + off},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,` +
+      `[${aIn}]atrim=start=${Math.max(0, r.from + off)}:end=${r.to + off},asetpts=PTS-STARTPTS,aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=75:p=2,` +
         `afade=t=in:d=${XF},afade=t=out:st=${Math.max(0, d - XF).toFixed(3)}:d=${XF}[a${i}]`,
     );
     labels.push(`[v${i}][a${i}]`);
