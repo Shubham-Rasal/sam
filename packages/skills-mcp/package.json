@@ -1,5 +1,5 @@
 {
-  "name": "sam-mcp",
+  "name": "@sam/skills-mcp",
   "version": "0.1.0",
   "description": "Sam: a local video-editing MCP server. Serves editing skills over MCP (Skills extension) and runs long edits as MCP tasks.",
   "main": "dist/index.js",
@@ -10,7 +10,6 @@
     "test": "tsx test/e2e.ts",
     "typecheck": "tsc -p . --noEmit"
   },
-  "author": "Singlegrain",
   "license": "MIT",
   "type": "module",
   "dependencies": {
@@ -35,5 +34,6 @@
     "skills",
     "README.md",
     "LICENSE"
-  ]
+  ],
+  "private": true
 }

@@ -25,12 +25,14 @@ brew install ffmpeg whisper-cpp
 npm i -g hyperframes
 ```
 
+From the repo root:
+
 ```bash
-npm install && npm run build
+pnpm install && pnpm --filter @sam/skills-mcp build
 ```
 
 ```bash
-claude mcp add sam -s user -- node "$PWD/dist/index.js"
+claude mcp add sam -s user -- node "$PWD/packages/skills-mcp/dist/index.js"
 ```
 
 MCP skills need Claude Code 2.1.331 or later. Run the `sam_status` tool once: it checks every dependency and
@@ -66,7 +68,7 @@ Because everything is keyed to phrases, re-cutting and re-running the build scri
 ## Develop
 
 ```bash
-npm test
+pnpm --filter @sam/skills-mcp test
 ```
 
 runs an end-to-end test over stdio: skills list and digests, tools, and tasks (`transcribe`, `cut_video`,
