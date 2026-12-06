@@ -1,0 +1,564 @@
+/** Sam's tools. Everything runs on this computer; long work answers with an MCP task. */
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { basename, dirname, extname, join } from 'node:path';
+import type { McpServer } from '@modelcontextprotocol/server';
+import * as z from 'zod';
+import { capturePage, renderStill } from './browser.js';
+import { cut } from './cut.js';
+import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, VIDEO_EXT, whisperModel } from './media.js';
+import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
+import { errorResult, runJob, type CallToolResult } from './tasks.js';
+
+const text = (t: string, structured?: Record<string, unknown>): CallToolResult => ({
+  content: [{ type: 'text', text: t }],
+  ...(structured ? { structuredContent: structured } : {}),
+});
+
+const exists = (p: string) => {
+  const f = expand(p);
+  if (!existsSync(f)) throw new Error(`Not found: ${f}`);
+  return f;
+};
+
+function readWords(p: string): Word[] {
+  const j = JSON.parse(readFileSync(exists(p), 'utf8'));
+  const words = Array.isArray(j) ? j : j.words;
+  if (!Array.isArray(words)) throw new Error(`${p} has no words array`);
+  return words;
+}
+
+const fmtBytes = (n: number) => (n > 1e9 ? `${(n / 1e9).toFixed(2)} GB` : `${(n / 1e6).toFixed(1)} MB`);
+const fmtTime = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+function clipsFolder(): string | undefined {
+  if (process.env.SAM_CLIPS) return expand(process.env.SAM_CLIPS);
+  const f = join(SAM_HOME, 'clips');
+  return existsSync(f) ? expand(readFileSync(f, 'utf8').trim()) : undefined;
+}
+
+export function registerTools(mcp: McpServer) {
+  /** Register a tool with typed arguments; an exception becomes a tool error Claude can read. */
+  function tool<S extends z.ZodObject<any>>(
+    name: string,
+    cfg: { title: string; description: string; inputSchema: S; annotations?: Record<string, unknown> },
+    fn: (a: z.infer<S>, ctx: unknown) => Promise<any>,
+  ) {
+    mcp.registerTool(name, cfg as any, (async (a: any, ctx: any) => {
+      try {
+        return await fn(a, ctx);
+      } catch (e) {
+        return errorResult(e);
+      }
+    }) as any);
+  }
+
+  // ---------------------------------------------------------------- status
+  tool(
+    'sam_status',
+    {
+      title: 'Sam: what is installed',
+      description:
+        'Which editing tools are installed on this computer (ffmpeg, whisper-cli and its model, hyperframes), where clips live, and the command to install anything missing. Call it first in a session, or when a tool says something is missing.',
+      inputSchema: z.object({}),
+      annotations: { readOnlyHint: true },
+    },
+    async () => {
+      const ver = async (b: string | undefined, args: string[], re: RegExp) => {
+        if (!b) return undefined;
+        const r = await run(b, args, { allowFail: true });
+        return (r.stdout + r.stderr).match(re)?.[1] ?? 'installed';
+      };
+      const ff = bins.ffmpeg();
+      const filters = ff ? (await run(ff, ['-hide_banner', '-filters'], { allowFail: true })).stdout : '';
+      const s = {
+        ffmpeg: { path: ff, version: await ver(ff, ['-version'], /ffmpeg version (\S+)/), libass: / ass /.test(filters), drawtext: / drawtext /.test(filters) },
+        ffprobe: { path: bins.ffprobe() },
+        whisper: { path: bins.whisper(), model: whisperModel() },
+        hyperframes: { path: bins.hyperframes(), version: await ver(bins.hyperframes(), ['--version'], /(\d+\.\d+\.\d+)/) },
+        clips: clipsFolder(),
+        samHome: SAM_HOME,
+      };
+      const fixes: string[] = [];
+      if (!s.ffmpeg.path || !s.ffprobe.path) fixes.push('brew install ffmpeg');
+      if (!s.whisper.path) fixes.push('brew install whisper-cpp');
+      if (!s.whisper.model)
+        fixes.push(
+          `mkdir -p ${SAM_HOME}/models && curl -L -o ${SAM_HOME}/models/ggml-large-v3-turbo-q5_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin   (or set SAM_WHISPER_MODEL)`,
+        );
+      if (!s.hyperframes.path) fixes.push('npm install -g hyperframes   (motion graphics, captions and overlays)');
+      if (!s.clips) fixes.push(`Ask where their clips are and pass it to set_clips_folder.`);
+      return text(
+        JSON.stringify(s, null, 1) + (fixes.length ? `\n\nTo fix (show these to the person; do not run downloads without asking):\n- ${fixes.join('\n- ')}` : '\n\nEverything is installed.'),
+        { ...s, fixes },
+      );
+    },
+  );
+
+  tool(
+    'set_clips_folder',
+    {
+      title: 'Remember where clips are kept',
+      description: 'Save the folder the person keeps their clips in, so list_footage looks there by default.',
+      inputSchema: z.object({ folder: z.string().describe('Absolute path or ~/path of the clips folder') }),
+    },
+    async ({ folder }) => {
+      const f = exists(folder);
+      if (!statSync(f).isDirectory()) throw new Error(`${f} is not a folder`);
+      mkdirSync(SAM_HOME, { recursive: true });
+      writeFileSync(join(SAM_HOME, 'clips'), f + '\n');
+      return text(`Clips folder set to ${f}`);
+    },
+  );
+
+  // ---------------------------------------------------------------- footage
+  tool(
+    'list_footage',
+    {
+      title: 'List footage',
+      description:
+        'Video and audio files in the clips folder (or a folder you pass), newest first, with length, size and resolution. `query` filters by file name. Searches subfolders.',
+      inputSchema: z.object({
+        folder: z.string().optional().describe('Folder to scan. Default: the saved clips folder.'),
+        query: z.string().optional(),
+        limit: z.number().int().min(1).max(200).default(40),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ folder, query, limit }) => {
+      const root = folder ? exists(folder) : clipsFolder();
+      if (!root) throw new Error('No clips folder saved. Ask the person where their clips are, then call set_clips_folder.');
+      const found: Array<{ path: string; mtime: number; size: number }> = [];
+      const walk = (d: string, depth: number) => {
+        for (const n of readdirSync(d)) {
+          if (n.startsWith('.') || n === 'node_modules') continue;
+          const f = join(d, n);
+          let st;
+          try { st = statSync(f); } catch { continue; }
+          if (st.isDirectory() && depth < 4) walk(f, depth + 1);
+          else if (st.isFile() && (VIDEO_EXT.test(n) || AUDIO_EXT.test(n)) && (!query || n.toLowerCase().includes(query.toLowerCase())))
+            found.push({ path: f, mtime: st.mtimeMs, size: st.size });
+        }
+      };
+      walk(root, 0);
+      found.sort((a, b) => b.mtime - a.mtime);
+      const rows = [];
+      for (const f of found.slice(0, limit)) {
+        try {
+          const p = await probe(f.path);
+          rows.push({ path: f.path, duration: Math.round(p.duration * 10) / 10, size: f.size, resolution: p.width ? `${p.width}x${p.height}` : 'audio', fps: p.fps, modified: new Date(f.mtime).toISOString().slice(0, 16) });
+        } catch {
+          rows.push({ path: f.path, size: f.size, unreadable: true });
+        }
+      }
+      const lines = rows.map((r: any) => `${r.path}  ${r.duration !== undefined ? fmtTime(r.duration) : '?'}  ${r.resolution ?? ''}  ${fmtBytes(r.size)}  ${r.modified ?? ''}`);
+      return text(`${found.length} file(s) in ${root}${found.length > limit ? `, showing ${limit}` : ''}\n${lines.join('\n')}`, { root, files: rows });
+    },
+  );
+
+  tool(
+    'probe_media',
+    {
+      title: 'Inspect a media file',
+      description: 'Duration, resolution, frame rate, codecs and (optionally) loudness of a video or audio file.',
+      inputSchema: z.object({ path: z.string(), loudness: z.boolean().default(false).describe('Also measure integrated loudness (slower)') }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ path, loudness: wantLoud }) => {
+      const f = exists(path);
+      const p = await probe(f);
+      const out: Record<string, unknown> = { ...p };
+      if (wantLoud && p.acodec) out.loudness = await loudness(f);
+      return text(JSON.stringify(out, null, 1), out);
+    },
+  );
+
+  // ---------------------------------------------------------------- projects
+  tool(
+    'new_project',
+    {
+      title: 'Start a project folder',
+      description:
+        'Create a project folder that keeps everything for one video together: source/ (links to the original clips, never copies), work/ (transcripts, cuts, composition), exports/ (finished renders). Keep this folder and the sources with every finished render.',
+      inputSchema: z.object({
+        name: z.string().regex(/^[\w .-]+$/).describe('Short folder name, e.g. "rsa-explainer"'),
+        sources: z.array(z.string()).min(1).describe('The clips this video is made from'),
+        root: z.string().optional().describe('Where to create it. Default: a sam/ folder next to the first source.'),
+      }),
+    },
+    async ({ name, sources, root }) => {
+      const srcs = sources.map(exists);
+      const base = root ? expand(root) : join(dirname(srcs[0]), 'sam');
+      const dir = join(base, name);
+      for (const d of ['source', 'work', 'exports']) mkdirSync(join(dir, d), { recursive: true });
+      const linked = srcs.map((s) => {
+        const l = join(dir, 'source', basename(s));
+        if (!existsSync(l)) symlinkSync(s, l);
+        return l;
+      });
+      const pj = join(dir, 'project.json');
+      const prev = existsSync(pj) ? JSON.parse(readFileSync(pj, 'utf8')) : {};
+      writeFileSync(pj, JSON.stringify({ name, created: prev.created ?? new Date().toISOString(), sources: srcs, versions: prev.versions ?? [] }, null, 1));
+      return text(`Project at ${dir}\nsources: ${linked.join(', ')}\nPut transcripts and cuts in work/, finished videos in exports/ (v1.mp4, v2.mp4, ...).`, { dir, sources: linked });
+    },
+  );
+
+  // ---------------------------------------------------------------- transcripts
+  tool(
+    'transcribe',
+    {
+      title: 'Transcribe with word times',
+      description:
+        'Word-timed transcript of a clip with whisper.cpp, on this computer. Writes a words JSON ([{w, s, e}] in seconds on the source clock) and returns the text with a timestamp every few seconds plus the longer pauses (good cut points). Pass from/to to re-listen to a short stretch when a word looks wrong. Runs as a task for long clips.',
+      inputSchema: z.object({
+        path: z.string(),
+        out: z.string().optional().describe('Where to write the words JSON. Default: <clip>.words.json beside the clip, or work/ if the clip is in a project source/ folder.'),
+        from: z.number().min(0).optional(),
+        to: z.number().positive().optional(),
+        language: z.string().optional().describe('ISO code like "en". Default: detect.'),
+      }),
+    },
+    async ({ path, out, from, to, language }, ctx) => {
+      return runJob(ctx, 'transcribe', async (job) => {
+        const f = exists(path);
+        const tx = await transcribe(f, { from, to, language, signal: job.signal, progress: job.progress });
+        let dest = out ? expand(out) : undefined;
+        if (!dest) {
+          const inProject = basename(dirname(path)) === 'source' ? join(dirname(dirname(path)), 'work') : dirname(f);
+          const tag = from !== undefined || to !== undefined ? `.${from ?? 0}-${to ?? 'end'}` : '';
+          dest = join(inProject, `${basename(f, extname(f))}${tag}.words.json`);
+        }
+        mkdirSync(dirname(dest), { recursive: true });
+        writeFileSync(dest, JSON.stringify(tx, null, 1));
+        const ps = pauses(tx.words, 0.5);
+        return text(
+          `${tx.words.length} words (${tx.language}) -> ${dest}\n\n${timedText(tx.words)}\n\nPauses over 0.5 s (cut points): ${ps.map((p) => `${p.at}s`).join(', ')}` +
+            (tx.unheard.length ? `\n\nSpeech with no words written (a repeat or restart the transcriber dropped; re-listen with from/to before keeping): ${tx.unheard.map(([a, b]) => `${a}-${b}`).join(', ')}` : ''),
+          { wordsJson: dest, words: tx.words.length, language: tx.language, unheard: tx.unheard },
+        );
+      });
+    },
+  );
+
+  tool(
+    'find_phrase',
+    {
+      title: 'Find when something is said',
+      description: 'Start and end time of a phrase in a words JSON (from transcribe or cut_video). Use it to place cuts, captions and graphics on spoken words.',
+      inputSchema: z.object({
+        words_json: z.string(),
+        phrases: z.array(z.string()).min(1),
+        after: z.number().default(0).describe('Only look at or after this many seconds'),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ words_json, phrases, after }) => {
+      const words = readWords(words_json);
+      const hits = phrases.map((p) => ({ phrase: p, ...(findPhrase(words, p, after) ?? { missing: true }) }));
+      return text(hits.map((h: any) => (h.missing ? `"${h.phrase}": not found` : `"${h.phrase}": ${h.start}-${h.end}`)).join('\n'), { hits });
+    },
+  );
+
+  // ---------------------------------------------------------------- cutting
+  tool(
+    'cut_video',
+    {
+      title: 'Cut a talking clip',
+      description:
+        'Render the kept ranges of a clip into one video in a single ffmpeg pass: alternate cuts punch in (zoom) so jump cuts read as edits, optional colour grade, a separate audio track if there is a better one, loudness evened to -14 LUFS. Also writes <out>.edit.json: every kept word and caption line on the export clock, for captions and graphics. Runs as a task.',
+      inputSchema: z.object({
+        source: z.string(),
+        out: z.string().describe('Output .mp4, e.g. <project>/work/base.mp4'),
+        ranges: z.array(z.object({ from: z.number().min(0), to: z.number().positive(), zoom: z.number().min(1).max(3).optional() })).min(1).describe('Source-clock ranges to keep, in the order they should play (a hook can come first)'),
+        words_json: z.string().optional().describe('Words JSON from transcribe, carried onto the export clock'),
+        aspect: z.enum(['16:9', '9:16', '1:1', '4:5', 'source']).default('16:9'),
+        size: z.number().int().min(360).max(4096).default(1920).describe('Long side of the output in px'),
+        punch_in: z.number().min(0).max(2).default(1.15).describe('Zoom on every other cut; 1 or 0 turns it off'),
+        focus_x: z.number().min(0).max(1).default(0.5),
+        focus_y: z.number().min(0).max(1).default(0.4),
+        grade: z.string().optional().describe('ffmpeg filter chain, e.g. "eq=gamma=1.2:contrast=1.05:saturation=1.08"'),
+        audio: z.object({ path: z.string(), offset: z.number() }).optional().describe('Better audio: offset = its time minus the source time'),
+        lufs: z.number().min(-30).max(-8).nullable().default(-14),
+        max_pause: z.number().min(0).max(3).nullable().default(0.5).describe('Pauses inside a range longer than this are cut down to it (jump cuts). 0.3 is snappy, 0.5 natural; 0 or null keeps all pauses'),
+        max_shot: z.number().min(0).default(8).describe('Longest stretch on one framing (s); longer shots get an extra punch-in change at a word gap, nothing removed. 0 off'),
+        fps: z.number().int().min(12).max(120).optional().describe('Output frame rate (default: the source)'),
+        snap_to_words: z.boolean().default(true).describe('Expand ranges to whole words (needs words_json): give the start of the first and last word you keep'),
+        compress: z.boolean().default(true).describe('Even out the voice to one steady level (broadcast style). Turn off for music or dramatic delivery'),
+        denoise: z.union([z.literal(0), z.literal(1), z.literal(2)]).default(1).describe('Background noise reduction: 0 off, 1 light, 2 strong'),
+      }),
+    },
+    async (a, ctx) =>
+      runJob(ctx, 'cut', async (job) => {
+        const r = await cut({
+          source: exists(a.source),
+          out: expand(a.out),
+          ranges: a.ranges,
+          words: a.words_json ? readWords(a.words_json) : undefined,
+          aspect: a.aspect,
+          size: a.size,
+          punchIn: a.punch_in,
+          focusX: a.focus_x,
+          focusY: a.focus_y,
+          grade: a.grade,
+          audio: a.audio ? { path: exists(a.audio.path), offset: a.audio.offset } : undefined,
+          lufs: a.lufs,
+          snapToWords: a.snap_to_words,
+          maxPause: a.max_pause,
+          maxShot: a.max_shot,
+          fps: a.fps,
+          denoise: a.denoise as 0 | 1 | 2,
+          compress: a.compress,
+          signal: job.signal,
+          progress: job.progress,
+        });
+        return text(
+          `Cut ${r.segments.length} ranges -> ${r.out} (${fmtTime(r.total)}, ${r.width}x${r.height} @ ${r.fps})\nEdit map with ${r.words.length} words and ${r.captions.length} caption lines: ${r.editJson}`,
+          { out: r.out, editJson: r.editJson, total: r.total, width: r.width, height: r.height, fps: r.fps },
+        );
+      }),
+  );
+
+  // ---------------------------------------------------------------- looking
+  tool(
+    'view_frames',
+    {
+      title: 'Look at frames',
+      description:
+        'Pull frames from a video and return them as images, to check framing, a punch-in, a graphic or a caption with your own eyes. Give exact times, or a count spread evenly across the video. At most 12 frames.',
+      inputSchema: z.object({
+        path: z.string(),
+        times: z.array(z.number().min(0)).max(12).optional(),
+        count: z.number().int().min(1).max(12).default(6),
+        width: z.number().int().min(160).max(1280).default(640),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ path, times, count, width }) => {
+      const f = exists(path);
+      const p = await probe(f);
+      const ts = times?.length ? times : Array.from({ length: count }, (_, i) => ((i + 0.5) * p.duration) / count);
+      const tmp = mkdtempSync(join(tmpdir(), 'sam-frames-'));
+      try {
+        const content: Array<Record<string, unknown>> = [];
+        for (const [i, t] of ts.entries()) {
+          const img = join(tmp, `${i}.jpg`);
+          await run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', String(Math.min(t, Math.max(0, p.duration - 0.05))), '-i', f, '-frames:v', '1', '-vf', `scale=${width}:-2`, '-q:v', '4', img]);
+          content.push({ type: 'text', text: `${t.toFixed(2)} s` });
+          content.push({ type: 'image', data: readFileSync(img).toString('base64'), mimeType: 'image/jpeg' });
+        }
+        return { content };
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    },
+  );
+
+  tool(
+    'measure_loudness',
+    {
+      title: 'Measure loudness',
+      description: 'Integrated loudness (LUFS), loudness range and true peak of a file. Social platforms play at about -14 LUFS; keep true peak under -1 dBFS.',
+      inputSchema: z.object({ path: z.string() }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ path }) => {
+      const l = await loudness(exists(path));
+      return text(`${l.lufs} LUFS, LRA ${l.lra} LU, true peak ${l.truePeak} dBFS`, l);
+    },
+  );
+
+  // ---------------------------------------------------------------- compositions (HyperFrames)
+  tool(
+    'check_composition',
+    {
+      title: 'Check a HyperFrames composition',
+      description:
+        'Run hyperframes check on a composition folder: lint, runtime errors, missing assets, text that overflows or is too small, contrast. Fix what it reports before rendering. Runs as a task.',
+      inputSchema: z.object({ dir: z.string(), at: z.array(z.number()).optional().describe('Also sample these times (s)') }),
+    },
+    async ({ dir, at }, ctx) =>
+      runJob(ctx, 'check', async (job) => {
+        const d = exists(dir);
+        const args = ['check', d, '--json', '--at-transitions'];
+        if (at?.length) args.push('--at', at.join(','));
+        const r = await run(need('hyperframes'), args, { signal: job.signal, allowFail: true });
+        const body = (r.stdout || r.stderr).trim();
+        let text: string;
+        try {
+          text = summarizeCheck(JSON.parse(body));
+        } catch {
+          text = body.length > 20_000 ? body.slice(0, 20_000) + '\n...(cut)' : body;
+        }
+        return { content: [{ type: 'text', text }], structuredContent: { exitCode: r.code } };
+      }),
+  );
+
+  tool(
+    'render_composition',
+    {
+      title: 'Render a HyperFrames composition',
+      description:
+        'Render a HyperFrames project (index.html with the cut, graphics, captions and sound placed on it) to an MP4. Use quality "draft" for a quick look and "looks" for the version you show. Runs as a task; a 3-minute video takes a few minutes.',
+      inputSchema: z.object({
+        dir: z.string(),
+        out: z.string().describe('Output .mp4, e.g. <project>/exports/v1.mp4'),
+        quality: z.enum(['draft', 'looks', 'delivery']).default('looks'),
+        fps: z.number().int().optional(),
+        start: z.number().optional(),
+        end: z.number().optional(),
+      }),
+    },
+    async ({ dir, out, quality, fps, start, end }, ctx) =>
+      runJob(ctx, 'render', async (job) => {
+        const d = exists(dir);
+        const o = expand(out);
+        mkdirSync(dirname(o), { recursive: true });
+        const args = ['render', d, '-o', o, '-q', quality, '--quiet'];
+        if (fps) args.push('-f', String(fps));
+        if (start !== undefined) args.push('--start', String(start));
+        if (end !== undefined) args.push('--end', String(end));
+        await run(need('hyperframes'), args, {
+          signal: job.signal,
+          onStderr: (s) => {
+            const m = s.match(/(\d{1,3})%/);
+            if (m) job.progress(`${m[1]}%`);
+          },
+        });
+        const p = await probe(o);
+        const l = p.acodec ? await loudness(o) : undefined;
+        return text(`Rendered ${o}: ${fmtTime(p.duration)}, ${p.width}x${p.height}, ${fmtBytes(p.sizeBytes)}${l ? `, ${l.lufs} LUFS` : ''}`, { out: o, duration: p.duration, loudness: l });
+      }),
+  );
+
+  // ---------------------------------------------------------------- web references, stills, cutouts
+  tool(
+    'capture_page',
+    {
+      title: 'Screenshot parts of a web page',
+      description:
+        'Screenshot sections of a web page (a blog post, docs, a paper, a news story) at 2x with sticky headers and cookie banners hidden, and measure the line boxes of phrases to highlight inside each crop. Writes <out_dir>/<id>.png and manifest.json. A section runs from the block containing `from` to the block containing `to`. Runs as a task.',
+      inputSchema: z.object({
+        url: z.string().url(),
+        out_dir: z.string(),
+        sections: z.array(z.object({ id: z.string().regex(/^[\w-]+$/), from: z.string(), to: z.string().optional(), marks: z.array(z.string()).optional() })).min(1),
+        width: z.number().int().min(600).max(1600).default(1100).describe('Page width in CSS px'),
+        full: z.boolean().default(false).describe('Also save the whole page as page.png'),
+      }),
+    },
+    async (a, ctx) =>
+      runJob(ctx, 'capture', async (job) => {
+        const r = await capturePage(a.url, expand(a.out_dir), a.sections, { width: a.width, full: a.full, signal: job.signal });
+        const lines = Object.entries(r.sections).map(([id, s]) =>
+          'error' in s ? `${id}: ${s.error}` : `${id}: ${s.file} (${s.w}x${s.h} CSS px at ${s.scale}x) marks: ${s.marks.map((m) => (m.missing ? `MISSING "${m.text.slice(0, 40)}"` : `${m.lines.length} line(s)`)).join(', ') || 'none'}`,
+        );
+        return text(`${lines.join('\n')}\nmanifest: ${join(expand(a.out_dir), 'manifest.json')}`, r as any);
+      }),
+  );
+
+  tool(
+    'render_still',
+    {
+      title: 'Render an HTML still to PNG',
+      description: 'Render one local HTML file to a PNG at an exact size: thumbnails (1280x720), title cards, posters. Fonts and images load before the shot.',
+      inputSchema: z.object({ html: z.string(), out: z.string(), width: z.number().int().default(1280), height: z.number().int().default(720) }),
+    },
+    async ({ html, out, width, height }) => {
+      const o = expand(out);
+      mkdirSync(dirname(o), { recursive: true });
+      await renderStill(exists(html), o, width, height);
+      return {
+        content: [
+          { type: 'text', text: `Rendered ${o}` },
+          { type: 'image', data: readFileSync(o).toString('base64'), mimeType: 'image/png' },
+        ],
+      };
+    },
+  );
+
+  tool(
+    'remove_background',
+    {
+      title: 'Cut a person out of a frame or clip',
+      description:
+        'Remove the background from an image (PNG out) or a video (transparent WebM or ProRes 4444 MOV) with a local model, via hyperframes. For thumbnails, cut-outs over graphics, and putting text behind a presenter. Runs as a task.',
+      inputSchema: z.object({ input: z.string(), out: z.string().describe('.png for images; .webm or .mov for video') }),
+    },
+    async ({ input, out }, ctx) =>
+      runJob(ctx, 'cutout', async (job) => {
+        const o = expand(out);
+        mkdirSync(dirname(o), { recursive: true });
+        await run(need('hyperframes'), ['remove-background', exists(input), '-o', o], { signal: job.signal });
+        return text(`Cut-out written to ${o}`, { out: o });
+      }),
+  );
+
+  // ---------------------------------------------------------------- delivery
+  const PLATFORMS = {
+    youtube: { maxShort: 2160, crf: 18, maxrate: '40M', fps: 60 },
+    instagram: { maxShort: 1080, crf: 20, maxrate: '8M', fps: 30 },
+    tiktok: { maxShort: 1080, crf: 20, maxrate: '10M', fps: 60 },
+    x: { maxShort: 1080, crf: 21, maxrate: '12M', fps: 60 },
+    linkedin: { maxShort: 1080, crf: 21, maxrate: '10M', fps: 30 },
+  } as const;
+  tool(
+    'export_for',
+    {
+      title: 'Export for a platform',
+      description:
+        'Re-encode a finished video for one platform (youtube, instagram, tiktok, x, linkedin): right size, frame rate cap, bitrate and -14 LUFS audio. The shape never changes. Runs as a task.',
+      inputSchema: z.object({ path: z.string(), platform: z.enum(['youtube', 'instagram', 'tiktok', 'x', 'linkedin']), out: z.string().optional() }),
+    },
+    async ({ path, platform, out }, ctx) =>
+      runJob(ctx, 'export', async (job) => {
+        const f = exists(path);
+        const p = await probe(f);
+        const spec = PLATFORMS[platform];
+        const o = out ? expand(out) : f.replace(/\.[^.]+$/, `.${platform}.mp4`);
+        const short = Math.min(p.width ?? 1920, p.height ?? 1080);
+        const scale = short > spec.maxShort ? (p.width! <= p.height! ? `scale=${spec.maxShort}:-2` : `scale=-2:${spec.maxShort}`) : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+        const fps = Math.min(p.fps ?? 30, spec.fps);
+        await run(
+          need('ffmpeg'),
+          ['-hide_banner', '-y', '-i', f, '-vf', `${scale},fps=${fps}`, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(spec.crf), '-maxrate', spec.maxrate, '-bufsize', spec.maxrate.replace('M', '') + '0M',
+            '-pix_fmt', 'yuv420p', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', o],
+          { signal: job.signal },
+        );
+        const q = await probe(o);
+        return text(`${platform}: ${o} (${q.width}x${q.height} @ ${q.fps}, ${fmtBytes(q.sizeBytes)})`, { out: o });
+      }),
+  );
+}
+
+/** hyperframes check --json is long (every frame, every element). Group findings so an agent can act on them. */
+export function summarizeCheck(j: unknown): string {
+  type F = { severity?: string; code?: string; rule?: string; message: string; selector?: string; time?: number; fixHint?: string };
+  const found: F[] = [];
+  const walk = (o: unknown) => {
+    if (Array.isArray(o)) return o.forEach(walk);
+    if (o && typeof o === 'object') {
+      const r = o as Record<string, unknown>;
+      if (typeof r.message === 'string') found.push(r as unknown as F);
+      for (const v of Object.values(r)) if (v && typeof v === 'object') walk(v);
+    }
+  };
+  walk(j);
+  const groups = new Map<string, { f: F; n: number; times: number[]; sel: Set<string> }>();
+  for (const f of found) {
+    const key = `${f.severity ?? ''}|${f.code ?? f.rule ?? ''}|${f.message}`;
+    const g = groups.get(key) ?? { f, n: 0, times: [], sel: new Set<string>() };
+    g.n++;
+    if (typeof f.time === 'number') g.times.push(f.time);
+    if (f.selector) g.sel.add(f.selector);
+    groups.set(key, g);
+  }
+  const rank = (s?: string) => (s === 'error' ? 0 : s === 'warning' ? 1 : 2);
+  const top = j && typeof j === 'object' && !Array.isArray(j) ? Object.entries(j as Record<string, unknown>).filter(([, v]) => v === null || typeof v !== 'object') : [];
+  const lines = [top.map(([k, v]) => `${k}: ${v}`).join(', ') || 'check finished', `${found.length} findings in ${groups.size} kinds:`];
+  for (const g of [...groups.values()].sort((a, b) => rank(a.f.severity) - rank(b.f.severity) || b.n - a.n)) {
+    const t = g.times.sort((a, b) => a - b);
+    const times = t.length ? ` at ${t.slice(0, 8).map((x) => x.toFixed(2)).join(', ')}${t.length > 8 ? ` (+${t.length - 8})` : ''}` : '';
+    const sel = g.sel.size ? ` on ${[...g.sel].slice(0, 6).join(', ')}${g.sel.size > 6 ? ' ...' : ''}` : '';
+    lines.push(`- [${g.f.severity ?? 'info'}${g.f.code ?? g.f.rule ? ' ' + (g.f.code ?? g.f.rule) : ''}] x${g.n} ${g.f.message}${sel}${times}${g.f.fixHint ? `\n  fix: ${g.f.fixHint}` : ''}`);
+  }
+  return lines.join('\n');
+}

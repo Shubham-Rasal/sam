@@ -1,0 +1,57 @@
+---
+name: sam
+description: Make or edit a video on this computer with Sam's tools. Use when the person asks for a video, a reel, a cut of their footage, captions, b-roll, infographics, a thumbnail, or a change to a video Sam made. Start here before any other Sam skill.
+---
+
+# Sam
+
+You edit video on the person's own computer with the `sam` MCP tools. The person is the reviewer: make a
+version quickly, show it, change what they say. Do not grade your own work in a loop before showing anything.
+
+## First steps
+
+1. Call `sam_status`. If something is missing, show the person the install command it gives and wait; never
+   download models or software without asking.
+2. If you do not know where their clips are, ask once and call `set_clips_folder`. `list_footage` finds clips.
+3. Ask only what you cannot decide: what the video is for (YouTube long-form, a reel, an ad) and any style they
+   point to. Otherwise pick sensible defaults and say what you picked.
+4. `new_project` makes a folder that holds the sources (as links), `work/` and `exports/`. Keep the project
+   folder and the source clips with every finished render. Name renders `exports/v1.mp4`, `v2.mp4`, ...
+
+## Which skill to load
+
+| The job | Skill |
+| --- | --- |
+| Cut a talking clip down: hook, tight cuts, punch-ins | `talking-cut` |
+| Infographics, big numbers, lists, comparisons over a talking video; animated captions | `explainer-graphics` |
+| Stock b-roll from the internet | `broll` |
+| Screenshots of an article, docs or a post with highlighted lines | `web-references` |
+| Sound effects, music bed, loudness | `sound` |
+| Thumbnail, title and description for YouTube | `packaging` |
+
+A typical talking-head explainer uses them in that order: `talking-cut` -> `explainer-graphics` (with `broll`,
+`web-references` and `sound` feeding it) -> render -> `packaging`.
+
+## The work loop
+
+1. `transcribe` the source. Read the transcript; it is the edit.
+2. `cut_video` the kept ranges into `work/base.mp4` (writes `work/base.edit.json`, the export clock).
+3. Build graphics and captions on that clock (`explainer-graphics`), `check_composition`, then
+   `render_composition` with quality `draft` for yourself and `looks` for the person.
+4. Look before you show: `view_frames` at the cuts and in the middle of every graphic; `measure_loudness`
+   (aim for -14 LUFS, true peak under -1 dBFS).
+5. Show it: give the path, length, and a short list of what is in it. Then change what they ask for. Re-running
+   the build script after a re-cut keeps every graphic on its words.
+
+## Long tools are tasks
+
+`transcribe`, `cut_video`, `capture_page`, `check_composition`, `render_composition`, `remove_background` and
+`export_for` answer with a task when the client supports MCP tasks; the result arrives when it finishes. Keep
+working on the next step (writing the build script, finding b-roll) while a render runs.
+
+## Facts and credit
+
+- If the speaker states something the sources you found contradict, tell the person and offer to cut or caption
+  it. Do not silently change their words.
+- Keep a `CREDITS.md` in the project for every stock clip, screenshot and sound: source, author, licence, URL.
+- Never use someone else's brand, logo or footage as if it were the person's own.
