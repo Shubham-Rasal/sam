@@ -1,0 +1,26 @@
+<!doctype html><html><head><meta charset="utf-8">
+<!-- Sam thumbnail template, 1280x720. Replace the words, colours and cutout.png; render with render_still. -->
+<link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@800;900&display=block" rel="stylesheet">
+<style>
+  :root { --bg: #0b1220; --bg2: #1c2e4a; --accent: #FFD400; --alert: #E5383B; --ink: #000; }
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body { width: 1280px; height: 720px; overflow: hidden; position: relative; font-family: Montserrat, sans-serif; background: var(--bg); }
+  /* a glow behind the head pulls the eye to the face */
+  .glow { position: absolute; inset: 0; background:
+      radial-gradient(520px 520px at 960px 330px, color-mix(in srgb, var(--accent) 55%, transparent), transparent 70%),
+      radial-gradient(900px 700px at 20% 60%, var(--bg2) 0%, var(--bg) 75%); }
+  /* the person: big, cropped at the chest, white outline */
+  .person { position: absolute; right: -150px; bottom: -60px; height: 740px;
+    filter: drop-shadow(6px 0 0 #fff) drop-shadow(-6px 0 0 #fff) drop-shadow(0 -6px 0 #fff) drop-shadow(0 18px 40px rgba(0,0,0,.6)); }
+  .t1 { position: absolute; left: 50px; top: 122px; font: 900 104px/1 Montserrat; color: #fff; letter-spacing: -.02em; text-shadow: 0 8px 0 rgba(0,0,0,.5); }
+  .t2 { position: absolute; left: 40px; top: 236px; font: 900 172px/1 Montserrat; color: var(--accent); letter-spacing: -.04em;
+    -webkit-text-stroke: 6px var(--ink); paint-order: stroke fill; text-shadow: 0 12px 0 var(--ink); }
+  .tag { position: absolute; left: 56px; top: 460px; background: var(--alert); color: #fff; font: 900 44px/1 Montserrat; padding: 14px 22px;
+    transform: rotate(-3deg); box-shadow: 8px 8px 0 var(--ink); border: 4px solid var(--ink); }
+</style></head><body>
+  <div class="glow"></div>
+  <img class="person" src="cutout.png" alt="">
+  <div class="t1">SMALL LINE</div>
+  <div class="t2">BIG WORD</div>
+  <div class="tag">ONE DETAIL</div>
+</body></html>

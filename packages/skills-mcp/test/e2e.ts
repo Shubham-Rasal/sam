@@ -1,0 +1,154 @@
+/**
+ * End-to-end test of Sam over stdio on protocol revision 2026-07-28:
+ * skills (skills/list, resources/read with digest checks), the tool list, quick tools,
+ * and long tools answered as MCP tasks and polled with tasks/get, the way Claude Code does.
+ *
+ *   npm run build && npm test
+ *
+ * Needs ffmpeg, whisper-cli + a model, and macOS `say` to make a talking test clip.
+ */
+import { spawn, execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/client';
+import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
+import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
+
+const OUT = join(import.meta.dirname, 'out');
+const SERVER = ['dist/index.js'];
+let failures = 0;
+const ok = (cond: unknown, msg: string) => {
+  console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`);
+  if (!cond) failures++;
+};
+
+// ---------------------------------------------------------------- a talking clip
+rmSync(OUT, { recursive: true, force: true });
+mkdirSync(OUT, { recursive: true });
+const clip = join(OUT, 'talk.mp4');
+execFileSync('say', ['-o', join(OUT, 'v.aiff'), 'The one thing that changes everything is frequency. You know why? Because you are providing value to the buyer.']);
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-i', join(OUT, 'v.aiff'),
+  '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', clip]);
+
+// ---------------------------------------------------------------- skills, via the SDK client
+const c = new Client({ name: 'sam-e2e', version: '1' }, { versionNegotiation: { mode: { pin: '2026-07-28' } } } as any);
+await c.connect(new StdioClientTransport({ command: 'node', args: SERVER }));
+ok((c as any).getNegotiatedProtocolVersion?.() === '2026-07-28', 'negotiated 2026-07-28');
+const caps: any = c.getServerCapabilities();
+ok(caps?.extensions?.['io.modelcontextprotocol/skills'], 'advertises skills extension');
+ok(caps?.extensions?.['io.modelcontextprotocol/tasks'], 'advertises tasks extension');
+const sk = new SkillsClient(c);
+const list = await sk.list();
+const names = list.skills.map((s: any) => s.frontmatter.name).sort();
+console.log('     skills:', names.join(', '));
+ok(names.includes('sam') && names.length >= 7, 'lists the skills');
+ok(!(list as any).invalid?.length, 'no invalid skills');
+let verified = 0;
+for (const s of list.skills as any[]) {
+  for (const r of s.resources) {
+    const f: any = await sk.read(s, r.uri.slice(s.uri.length - 'SKILL.md'.length));
+    const bytes = f.bytes instanceof Uint8Array ? f.bytes : new TextEncoder().encode(f.text);
+    const digest = 'sha256:' + createHash('sha256').update(bytes).digest('hex');
+    if (digest === r.digest && bytes.length === r.size) verified++;
+    else ok(false, `digest of ${r.uri}`);
+  }
+}
+ok(verified > 0, `read and verified ${verified} skill files`);
+const tools = (await c.listTools()).tools.map((t) => t.name).sort();
+console.log('     tools:', tools.join(', '));
+ok(tools.includes('cut_video') && tools.includes('transcribe'), 'lists tools');
+const st: any = await c.callTool({ name: 'sam_status', arguments: {} });
+ok(!st.isError && st.structuredContent?.ffmpeg?.path, 'sam_status');
+await c.close();
+
+// ---------------------------------------------------------------- tasks, raw JSON-RPC like Claude Code
+const proc = spawn('node', SERVER, { stdio: ['pipe', 'pipe', 'inherit'] });
+let buf = '';
+const waiting = new Map<number, (m: any) => void>();
+proc.stdout.on('data', (d) => {
+  buf += d;
+  for (let i; (i = buf.indexOf('\n')) >= 0; ) {
+    const line = buf.slice(0, i);
+    buf = buf.slice(i + 1);
+    if (!line.trim()) continue;
+    const m = JSON.parse(line);
+    if (m.id !== undefined && waiting.has(m.id)) waiting.get(m.id)!(m), waiting.delete(m.id);
+  }
+});
+let nextId = 1;
+const env = {
+  'io.modelcontextprotocol/protocolVersion': '2026-07-28',
+  'io.modelcontextprotocol/clientInfo': { name: 'raw-e2e', version: '1' },
+  'io.modelcontextprotocol/clientCapabilities': { extensions: { 'io.modelcontextprotocol/tasks': {} } },
+};
+const rpc = (method: string, params: any = {}) =>
+  new Promise<any>((res) => {
+    const id = nextId++;
+    waiting.set(id, res);
+    proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params: { ...params, _meta: env } }) + '\n');
+  });
+const disc = await rpc('server/discover');
+ok(disc.result?.supportedVersions?.includes('2026-07-28') || disc.result, 'server/discover answers');
+
+async function asTask(name: string, args: any, maxS = 300) {
+  const r = await rpc('tools/call', { name, arguments: args });
+  if (r.error) return { error: r.error };
+  if (r.result?.resultType !== 'task') return { inline: r.result };
+  const t0 = Date.now();
+  for (;;) {
+    await new Promise((s) => setTimeout(s, Math.min(2000, r.result.pollIntervalMs ?? 2000)));
+    const g = await rpc('tasks/get', { taskId: r.result.taskId });
+    if (g.error) return { error: g.error };
+    if (g.result.status !== 'working') return { task: r.result, final: g.result };
+    if (Date.now() - t0 > maxS * 1000) return { timeout: true };
+  }
+}
+
+const tx: any = await asTask('transcribe', { path: clip });
+ok(tx.task && tx.final?.status === 'completed', `transcribe ran as a task (${tx.final?.status ?? JSON.stringify(tx)})`);
+const txText = tx.final?.result?.content?.[0]?.text ?? '';
+console.log('     ' + txText.split('\n').slice(0, 3).join('\n     '));
+const wordsJson = tx.final?.result?.structuredContent?.wordsJson;
+ok(wordsJson && existsSync(wordsJson), 'words JSON written');
+
+const fp: any = await rpc('tools/call', { name: 'find_phrase', arguments: { words_json: wordsJson, phrases: ['you know why', 'providing value'] } });
+const hits = fp.result?.structuredContent?.hits ?? [];
+ok(hits.length === 2 && hits.every((h: any) => h.start !== undefined), `find_phrase ${JSON.stringify(hits.map((h: any) => [h.start, h.end]))}`);
+
+const cutOut = join(OUT, 'base.mp4');
+const why = hits[0]?.start ?? 3;
+const ct: any = await asTask('cut_video', { source: clip, out: cutOut, words_json: wordsJson, ranges: [{ from: Math.max(0, why - 0.08), to: 100 }, { from: 0, to: Math.max(0.5, why - 0.1) }].map((r) => ({ ...r, to: Math.min(r.to, 30) })) });
+ok(ct.final?.status === 'completed', `cut_video ran as a task (${ct.final?.status ?? JSON.stringify(ct).slice(0, 300)})`);
+ok(existsSync(cutOut) && existsSync(join(OUT, 'base.edit.json')), 'cut and edit map written');
+
+const vf: any = await rpc('tools/call', { name: 'view_frames', arguments: { path: cutOut, count: 2, width: 320 } });
+ok(vf.result?.content?.filter((x: any) => x.type === 'image').length === 2, 'view_frames returns images');
+
+const ld: any = await rpc('tools/call', { name: 'measure_loudness', arguments: { path: cutOut } });
+const lufs = ld.result?.structuredContent?.lufs;
+ok(lufs !== undefined && Math.abs(lufs + 14) < 1.5, `loudness ${lufs} LUFS`);
+
+const an: any = await asTask('analyze_clip', { path: cutOut });
+ok(an.final?.status === 'completed' && existsSync(join(OUT, 'base.analysis.json')), `analyze_clip ran as a task (${an.final?.status})`);
+const anJ = JSON.parse(readFileSync(join(OUT, 'base.analysis.json'), 'utf8'));
+ok(anJ.target_effects >= 2 && Array.isArray(anJ.heads) && Array.isArray(anJ.numbers), `analysis written (target ${anJ.target_effects} effects)`);
+const timing = join(OUT, 'timing.json');
+writeFileSync(timing, JSON.stringify([{ id: 'a', s: 0.2, e: 1.6, kind: 'title' }, { id: 'b', s: 1.8, e: 3, kind: 'full' }]));
+const rv: any = await rpc('tools/call', { name: 'review_effects', arguments: { video: cutOut, timing_json: timing } });
+ok(rv.result?.content?.filter((x: any) => x.type === 'image').length === 1, 'review_effects returns a sheet');
+
+// cancel: start an export and cancel it at once
+const ex = await rpc('tools/call', { name: 'export_for', arguments: { path: cutOut, platform: 'youtube', out: join(OUT, 'yt.mp4') } });
+if (ex.result?.resultType === 'task') {
+  await rpc('tasks/cancel', { taskId: ex.result.taskId });
+  await new Promise((s) => setTimeout(s, 800));
+  const g = await rpc('tasks/get', { taskId: ex.result.taskId });
+  ok(['cancelled', 'completed'].includes(g.result?.status), `tasks/cancel -> ${g.result?.status}`);
+}
+const unk = await rpc('tasks/get', { taskId: 'nope' });
+ok(unk.error?.code === -32602, 'unknown task id -> -32602');
+
+proc.kill();
+console.log(failures ? `\n${failures} failure(s)` : '\nall passed');
+process.exit(failures ? 1 : 0);

@@ -9,7 +9,8 @@
     "package": "turbo package --filter=@sam/electron",
     "test": "turbo test",
     "lint": "turbo lint",
-    "build:mcp": "turbo build:mcp --filter=@sam/mcp-server"
+    "build:mcp": "turbo build:mcp --filter=@sam/mcp-server",
+    "build:skills-mcp": "pnpm --filter @sam/skills-mcp build"
   },
   "devDependencies": {
     "turbo": "^2.5.4"
