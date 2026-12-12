@@ -7,7 +7,7 @@ renders on your machine. Nothing is uploaded.
 It uses two MCP extensions:
 
 - **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `talking-cut`,
-  `explainer-graphics`, `broll`, `web-references`, `sound`, `packaging`) is served by the server itself, so
+  `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `sound`, `packaging`) is served by the server itself, so
   installing the server installs the skills. In Claude Code they appear as `sam:<skill>`.
 - **Tasks** (`io.modelcontextprotocol/tasks`): transcribing, cutting, checking and rendering return a task
   right away and run in the background; Claude Code polls them and shows progress in `/tasks`. Clients
@@ -47,8 +47,10 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 | `new_project` | `source/`, `work/`, `exports/` and a `project.json` |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
-| `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS; writes an edit map on the export clock |
+| `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, crops that find the face; writes an edit map on the export clock |
+| `analyze_clip` *(task)* | Head box each second, shot changes, numbers said, pace, target effect count; feeds the overlay kit |
 | `view_frames`, `measure_loudness` | Look and listen checks |
+| `review_effects` | Three frames of every effect in a render, for a look-and-fix loop |
 | `check_composition`, `render_composition` *(tasks)* | HyperFrames lint, layout and render |
 | `capture_page` *(task)* | Screenshots of a web page with marked lines, for "on screen" references |
 | `render_still` | HTML to PNG (thumbnails) |
