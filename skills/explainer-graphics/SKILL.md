@@ -56,6 +56,15 @@ Change tokens in `STYLES` for a brand (colours, fonts) and keep it consistent fo
 | `doc(id, s, key, [(mark, t_said)], manifest)` | a screenshot from `capture_page`, zooming to each highlighted line |
 | `broll(key, s, path, label=)` | stock footage over the voice (from `broll`) |
 | `sfx(path, t, vol)` | a sound effect at a time |
+| `punch(s, e)` | a push in on the speaker (towards the head) |
+| `title(id, s, text)` | 1-4 key words clear of the head; speaker stays visible |
+| `behind(id, s, 'BIG|WORDS')` | huge words behind the speaker (local cut-out, cached) |
+| `fill_gaps()` | punch-ins and key-word titles wherever 5 s is still empty |
+| `captions(keys=[...])` | key phrases shown bigger on their own line |
+
+`Film(..., analysis='work/base.analysis.json')` (from `analyze_clip`) makes panels, titles and captions keep
+clear of the speaker's head, and `write()` then prints `pacing:` problems. `brand={'accent','ink','paper',
+'bg','display','body','font_css','logo'}` restyles everything. For a hands-off edit follow `auto-edit`.
 | `captions()` | animated word-by-word captions |
 
 For a graphic the kit does not have (a diagram, a timeline, a map), write a new method in the same pattern:

@@ -6,6 +6,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { capturePage, renderStill } from './browser.js';
 import { cut } from './cut.js';
+import { analyze, stillsSheet } from './analyze.js';
 import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, VIDEO_EXT, whisperModel } from './media.js';
 import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
 import { errorResult, runJob, type CallToolResult } from './tasks.js';
@@ -274,8 +275,8 @@ export function registerTools(mcp: McpServer) {
         aspect: z.enum(['16:9', '9:16', '1:1', '4:5', 'source']).default('16:9'),
         size: z.number().int().min(360).max(4096).default(1920).describe('Long side of the output in px'),
         punch_in: z.number().min(0).max(2).default(1.15).describe('Zoom on every other cut; 1 or 0 turns it off'),
-        focus_x: z.number().min(0).max(1).default(0.5),
-        focus_y: z.number().min(0).max(1).default(0.4),
+        focus_x: z.number().min(0).max(1).optional().describe('Where crops and zooms aim across the frame, 0-1. Leave out: the face is found and centred'),
+        focus_y: z.number().min(0).max(1).optional().describe('Same, down the frame. Leave out to follow the face'),
         grade: z.string().optional().describe('ffmpeg filter chain, e.g. "eq=gamma=1.2:contrast=1.05:saturation=1.08"'),
         audio: z.object({ path: z.string(), offset: z.number() }).optional().describe('Better audio: offset = its time minus the source time'),
         lufs: z.number().min(-30).max(-8).nullable().default(-14),
@@ -368,6 +369,91 @@ export function registerTools(mcp: McpServer) {
   );
 
   // ---------------------------------------------------------------- compositions (HyperFrames)
+  tool(
+    'analyze_clip',
+    {
+      title: 'Analyze a clip for effects',
+      description:
+        "Read a cut (usually work/base.mp4) before planning graphics on it: where the speaker's head is each second and which side has room, where shots change, which numbers are said, how fast the speech is and about how many effects it wants. Writes <video>.analysis.json for the overlay kit (Film(..., analysis=...)) and returns one picture of the whole clip. Runs as a task.",
+      inputSchema: z.object({
+        path: z.string().describe('The video, normally the cut from cut_video'),
+        edit_json: z.string().optional().describe('The cut\'s edit map (default: next to the video, .edit.json), for words and shot changes'),
+        words_json: z.string().optional().describe('Words on this video\'s clock, when there is no edit map'),
+      }),
+    },
+    async ({ path, edit_json, words_json }, ctx) =>
+      runJob(ctx, 'analyze', async (job) => {
+        const f = exists(path);
+        const ej = edit_json ? exists(edit_json) : f.replace(/\.[^.]+$/, '.edit.json');
+        let words: Word[] | undefined, shots: number[] | undefined;
+        if (existsSync(ej)) {
+          const e = JSON.parse(readFileSync(ej, 'utf8'));
+          words = e.words;
+          shots = (e.segments ?? []).slice(1).map((s: any) => s.start);
+        } else if (words_json) words = readWords(words_json);
+        const a = await analyze(f, { words, shots, signal: job.signal, progress: job.progress });
+        const h = a.head;
+        const lines = [
+          `${fmtTime(a.duration)}, ${a.width}x${a.height}, ${a.shots.length} shot changes${a.wordsPerSecond ? `, ${a.wordsPerSecond} words a second` : ''}.`,
+          h
+            ? `Head found in ${a.heads.length} samples. Typical box: left ${(h.box[0] * 100).toFixed(0)}%, top ${(h.box[1] * 100).toFixed(0)}%, ${(h.box[2] * 100).toFixed(0)}% wide, ${(h.box[3] * 100).toFixed(0)}% tall. Free: ${(h.free.left * 100).toFixed(0)}% left, ${(h.free.right * 100).toFixed(0)}% right, ${(h.free.above * 100).toFixed(0)}% above, ${(h.free.below * 100).toFixed(0)}% below.`
+            : 'No head found: panels and captions use their default places.',
+          a.numbers.length ? `Numbers said: ${a.numbers.map((n) => `${n.text} (${n.t.toFixed(1)} s)`).join(', ')}.` : 'No numbers are said.',
+          `Aim for about ${a.target_effects} effects (one every 4 s or so), the first inside 1.5 s, never more than 5 s without one.`,
+          `Analysis: ${a.out}`,
+        ];
+        const sheet = await stillsSheet(f, a.duration, job.signal);
+        return { content: [{ type: 'text', text: lines.join('\n') }, { type: 'image', data: sheet.toString('base64'), mimeType: 'image/jpeg' }], structuredContent: { analysis: a.out, target_effects: a.target_effects } };
+      }),
+  );
+
+  tool(
+    'review_effects',
+    {
+      title: 'Review every effect in a render',
+      description:
+        'Look at each effect of a rendered video: three frames per effect (just in, middle, just before it leaves), one row per effect, from the timing.json the overlay kit wrote. Use after every render to catch text off the frame, words over the face, empty cards, or an effect that is not there. Fix or swap what is wrong, render, and review again (at most four rounds).',
+      inputSchema: z.object({
+        video: z.string().describe('The rendered video'),
+        timing_json: z.string().describe('<hf dir>/timing.json'),
+        ids: z.array(z.string()).optional().describe('Only these effects'),
+        from: z.number().optional(),
+        to: z.number().optional(),
+      }),
+      annotations: { readOnlyHint: true },
+    },
+    async ({ video, timing_json, ids, from, to }) => {
+      const f = exists(video);
+      const p = await probe(f);
+      let fx: Array<{ id: string; s: number; e: number; kind: string }> = JSON.parse(readFileSync(exists(timing_json), 'utf8'));
+      fx = fx.filter((x) => (!ids?.length || ids.includes(x.id)) && (from === undefined || x.e >= from) && (to === undefined || x.s <= to));
+      if (!fx.length) throw new Error('No effects match.');
+      const portrait = (p.height ?? 0) > (p.width ?? 0);
+      const cellW = portrait ? 216 : 426, perSheet = portrait ? 4 : 6;
+      const tmp = mkdtempSync(join(tmpdir(), 'sam-review-'));
+      try {
+        const content: Array<Record<string, unknown>> = [];
+        for (let i = 0; i < fx.length && i < perSheet * 8; i += perSheet) {
+          const rows = fx.slice(i, i + perSheet);
+          let n = 0;
+          for (const x of rows) {
+            const d = x.e - x.s;
+            for (const t of [x.s + Math.min(0.7, d * 0.3), x.s + d / 2, x.e - Math.min(0.45, d * 0.2)]) {
+              await run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', Math.max(0, Math.min(t, p.duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cellW}:-2`, '-q:v', '4', join(tmp, `s${i}_${String(n++).padStart(3, '0')}.jpg`)]);
+            }
+          }
+          const sheet = join(tmp, `sheet${i}.jpg`);
+          await run(need('ffmpeg'), ['-hide_banner', '-y', '-framerate', '1', '-i', join(tmp, `s${i}_%03d.jpg`), '-vf', portrait ? `tile=${rows.length * 3}x1` : `tile=3x${rows.length}`, '-frames:v', '1', '-q:v', '4', sheet]);
+          content.push({ type: 'text', text: `${portrait ? 'Left to right, three frames each' : 'Rows, top to bottom'}: ${rows.map((x) => `${x.id} (${x.kind}, ${x.s.toFixed(1)}-${x.e.toFixed(1)} s)`).join('; ')}` });
+          content.push({ type: 'image', data: readFileSync(sheet).toString('base64'), mimeType: 'image/jpeg' });
+        }
+        return { content };
+      } finally {
+        rmSync(tmp, { recursive: true, force: true });
+      }
+    },
+  );
+
   tool(
     'check_composition',
     {

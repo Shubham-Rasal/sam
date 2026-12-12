@@ -3,6 +3,7 @@ import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { need, probe, run } from './media.js';
 import { captionGroups, round, type Word } from './transcript.js';
+import { faceFocus } from './analyze.js';
 
 export interface Range {
   from: number;
@@ -135,8 +136,9 @@ export async function cut(o: CutOptions) {
   const srcW = rotated ? p.height : p.width;
   const srcH = rotated ? p.width : p.height;
   const { w: W, h: H } = outSize(o.aspect, o.size ?? 1920, srcW, srcH);
-  const fx = o.focusX ?? 0.5;
-  const fy = o.focusY ?? 0.4;
+  // No focus given: find the face in the kept ranges and aim crops and zooms at it.
+  const face = o.focusX === undefined || o.focusY === undefined ? await faceFocus(o.source, o.ranges, o.signal).catch(() => undefined) : undefined;
+  if (face) o.progress?.(`face at ${(face.cx * 100).toFixed(0)}% x, ${(face.cy * 100).toFixed(0)}% y`);
   const punch = o.punchIn === undefined ? 1.15 : o.punchIn;
   const fps = o.fps ?? (p.fps && p.fps > 0 && p.fps < 121 ? p.fps : 30);
 
@@ -146,6 +148,10 @@ export async function cut(o: CutOptions) {
     let cw = srcW, ch = srcW / target;
     if (ch > srcH) { ch = srcH; cw = srcH * target; }
     cw /= z; ch /= z;
+    // With a face: centre it across, and put it 40 % down the frame (a little lower when it is large).
+    const clamp = (v: number) => Math.max(0, Math.min(1, v));
+    const fx = o.focusX ?? (face && srcW - cw > 1 ? clamp((face.cx * srcW - cw / 2) / (srcW - cw)) : 0.5);
+    const fy = o.focusY ?? (face && srcH - ch > 1 ? clamp((face.cy * srcH - ch * 0.4) / (srcH - ch)) : 0.4);
     const x = (srcW - cw) * fx, y = (srcH - ch) * fy;
     return `crop=${even(cw)}:${even(ch)}:${Math.round(x)}:${Math.round(y)},scale=${W}:${H}:flags=lanczos,setsar=1`;
   };
@@ -221,7 +227,7 @@ export async function cut(o: CutOptions) {
     }
     t += x.d;
   }
-  const edit = { source: o.source, out: o.out, total: round(t), width: W, height: H, fps, segments, words, captions: captionGroups(words) };
+  const edit = { faceFocus: face ? { x: round(face.cx), y: round(face.cy) } : undefined, source: o.source, out: o.out, total: round(t), width: W, height: H, fps, segments, words, captions: captionGroups(words) };
   const editJson = o.editJson ?? o.out.replace(/\.[^.]+$/, '.edit.json');
   writeFileSync(editJson, JSON.stringify(edit, null, 1));
   return { ...edit, editJson };

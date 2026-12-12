@@ -9,7 +9,7 @@
  */
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -128,6 +128,15 @@ ok(vf.result?.content?.filter((x: any) => x.type === 'image').length === 2, 'vie
 const ld: any = await rpc('tools/call', { name: 'measure_loudness', arguments: { path: cutOut } });
 const lufs = ld.result?.structuredContent?.lufs;
 ok(lufs !== undefined && Math.abs(lufs + 14) < 1.5, `loudness ${lufs} LUFS`);
+
+const an: any = await asTask('analyze_clip', { path: cutOut });
+ok(an.final?.status === 'completed' && existsSync(join(OUT, 'base.analysis.json')), `analyze_clip ran as a task (${an.final?.status})`);
+const anJ = JSON.parse(readFileSync(join(OUT, 'base.analysis.json'), 'utf8'));
+ok(anJ.target_effects >= 2 && Array.isArray(anJ.heads) && Array.isArray(anJ.numbers), `analysis written (target ${anJ.target_effects} effects)`);
+const timing = join(OUT, 'timing.json');
+writeFileSync(timing, JSON.stringify([{ id: 'a', s: 0.2, e: 1.6, kind: 'title' }, { id: 'b', s: 1.8, e: 3, kind: 'full' }]));
+const rv: any = await rpc('tools/call', { name: 'review_effects', arguments: { video: cutOut, timing_json: timing } });
+ok(rv.result?.content?.filter((x: any) => x.type === 'image').length === 1, 'review_effects returns a sheet');
 
 // cancel: start an export and cancel it at once
 const ex = await rpc('tools/call', { name: 'export_for', arguments: { path: cutOut, platform: 'youtube', out: join(OUT, 'yt.mp4') } });
