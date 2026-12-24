@@ -22,4 +22,6 @@ Set `NEXT_PUBLIC_SITE_URL` when building for production so Open Graph URLs resol
 
 ## Images
 
-Wallpaper: `public/sam_wallpaper.png`. Editor screenshot: `public/images/editor.png`.
+Editor screenshot: `public/images/editor.webp` (from `editor.png`). Share image: `public/images/og.png`.
+
+Example clips in `public/media` are free-licence Pexels footage (30285474, 8135594, 8936261), cut with Sam’s own `cut_video` and `remove_background`.
