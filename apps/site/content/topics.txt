@@ -1,0 +1,102 @@
+agents|claude-video-editing|claude video editing|claude code video editing, claude video editor
+agents|can-claude-edit-videos|can claude edit videos|can claude edit videos in premiere pro, for free
+agents|can-chatgpt-edit-videos|can chatgpt edit videos|chatgpt video editor
+agents|davinci-resolve-mcp|davinci resolve mcp|davinci resolve mcp server, davinci resolve mcp claude
+agents|capcut-mcp|capcut mcp|can claude edit videos on capcut
+agents|premiere-pro-mcp|premiere pro mcp|claude premiere pro
+agents|after-effects-mcp|after effects mcp|claude after effects
+agents|video-editing-mcp|video editing mcp|mcp video editor, best video mcp servers
+agents|ffmpeg-mcp|ffmpeg mcp|ffmpeg with ai agent
+agents|remotion|remotion|what is remotion, remotion tutorial, remotion pricing
+agents|remotion-alternative|remotion alternative|remotion alternatives, remotion vs
+agents|remotion-claude-code|remotion claude code|remotion skills, remotion mcp, claude code remotion
+agents|hyperframes|hyperframes|heygen hyperframes, how to use hyperframes, hyperframes vs remotion
+agents|codex-mcp|codex mcp|add mcp server to codex
+agents|cursor-mcp|cursor mcp|add mcp server to cursor
+agents|best-mcp-servers-for-creators|best mcp servers|mcp servers for claude, mcp for content creators
+agents|agentic-video-editing|agentic video editing|ai video editing agent
+agents|vibe-editing|vibe editing|vibe editing video, prompt to edit
+agents|text-based-video-editing|text based video editing|edit video by editing text
+agents|local-ai-video-editor|local ai video editor|offline ai video editor, private video editing
+agents|open-source-ai-video-editor|open source ai video editor|open source ai video tools
+agents|automate-video-editing|automate video editing|automated video editing, batch video editing
+agents|programmatic-video|programmatic video|video as code
+agents|python-video-editing|python video editing|moviepy, moviepy tutorial
+agents|claude-code-skills-for-video|best claude code skills|claude code video editing skill, agent skills for video
+agents|best-ai-tools-for-video-editing|best ai tools for video editing|ai tools for content creators
+clipping|what-is-clipping|what is clipping|clipping meaning, video clipping explained
+clipping|clip-farming|clip farming|is clip farming illegal, clip farming meaning
+clipping|how-to-start-clipping|how to start clipping|how to become a clipper, how to start clipping on tiktok, for free
+clipping|how-to-make-money-clipping|how to make money clipping|how to start clipping and making money, clip farming money
+clipping|clipping-campaigns|clipping campaigns|streamer clipping campaigns
+clipping|whop-clipping|whop clipping|whop content rewards
+clipping|clipping-agency|clipping agency|how to start a clipping agency
+clipping|clipping-software|clipping software|best clipping software
+clipping|ai-clipping|ai clipping|clipping ai, ai clipping tool, how ai clipping works
+clipping|free-ai-clipping-tool|free ai clipping tool|free ai clipper
+clipping|how-to-clip-youtube-videos|how to clip youtube videos|how to start clipping on youtube
+clipping|podcast-clips|podcast clips|podcast clipping, podcast clip generator
+clipping|turn-youtube-videos-into-shorts|turn youtube videos into shorts|youtube video to shorts, long video to short video ai
+clipping|clipping-for-streamers|how to start clipping for streamers|twitch clips
+clipping|opus-clip-alternative|opus clip alternative|opus clip alternative without watermark
+clipping|opus-clip-pricing|opus clip pricing|opus clip free
+clipping|vizard-ai|vizard ai|vizard ai alternative, vizard ai review
+clipping|opus-clip-vs-descript|opus clip vs descript|
+tools|capcut-alternative|capcut alternative|free capcut alternative
+tools|is-capcut-free|is capcut free|capcut pro free, capcut pricing
+tools|capcut-vs-davinci-resolve|capcut vs davinci resolve|
+tools|capcut-vs-premiere-pro|capcut vs premiere pro|
+tools|davinci-resolve-vs-premiere-pro|davinci resolve vs premiere pro|
+tools|descript-alternative|descript alternative|descript alternatives free
+tools|descript-pricing|descript pricing|is descript free
+tools|descript-vs-capcut|descript vs capcut|
+tools|veed-alternative|veed alternative|veed io alternative
+tools|submagic-alternative|submagic alternative|submagic free
+tools|premiere-pro-alternative|premiere pro alternative|adobe premiere alternative free
+tools|final-cut-pro-alternative|final cut pro alternative|
+tools|imovie-alternative|imovie alternative|
+tools|gling-ai|gling ai|gling alternative, gling ai review
+tools|autopod|autopod|autopod alternative, autopod premiere
+tools|timebolt|timebolt|timebolt alternative
+tools|screen-studio-alternative|screen studio alternative|edit screen recording
+editing|how-to-edit-videos-for-free|how to edit videos for free|edit video for free, free video editor no watermark
+editing|how-to-edit-youtube-videos|how to edit youtube videos|
+editing|how-to-edit-tiktok-videos|how to edit tiktok videos|
+editing|how-to-edit-reels|how to edit reels|best export settings for instagram reels
+editing|video-editing-for-beginners|video editing for beginners|learn video editing, is video editing hard
+editing|video-editing-tips|video editing tips|how to edit videos faster
+editing|video-editing-workflow|video editing workflow|
+editing|how-to-edit-videos-on-mac|how to edit videos on mac|free video editing software for mac
+editing|how-to-trim-a-video-on-mac|how to trim a video on mac|how to cut a video on mac, quicktime trim video
+editing|how-to-combine-videos-on-mac|how to combine videos on mac|
+editing|remove-silence-from-video|remove silence from video|jump cut editor, auto remove silence
+editing|remove-filler-words|remove filler words|remove filler words from video
+editing|jump-cut|jump cut|jump cuts
+editing|j-cut-vs-l-cut|j cut|j cut vs l cut, l cut
+editing|match-cut|match cut|types of cuts in film
+editing|ken-burns-effect|ken burns effect|zoom in effect
+editing|what-is-b-roll|what is b roll|b roll, b roll footage
+editing|b-roll-ideas|b roll ideas|
+editing|how-to-edit-a-podcast|how to edit a podcast|video podcast editing
+editing|talking-head-video|talking head video|how to edit talking head videos
+editing|text-behind-person|text behind image|text behind person video
+specs|animated-captions|animated captions|hormozi captions, karaoke captions, best font for captions
+specs|tiktok-captions|tiktok captions|captions for reels
+specs|srt-file|srt file|how to create srt file, srt vs vtt
+specs|burn-subtitles-into-video|burn subtitles into video|hardcode subtitles, ffmpeg subtitles
+specs|how-to-transcribe-a-video|how to transcribe a video|transcribe video to text free
+specs|whisper-cpp|whisper cpp|whisper subtitles
+specs|instagram-reel-size|instagram reel size|instagram reel dimensions, instagram reels safe zone
+specs|tiktok-safe-zone|tiktok safe zone|tiktok video size
+specs|youtube-shorts-dimensions|youtube shorts dimensions|youtube shorts safe zone, youtube shorts length
+specs|9-16-aspect-ratio|9:16 aspect ratio|9:16 resolution, aspect ratio calculator
+specs|convert-horizontal-video-to-vertical|convert horizontal video to vertical|auto reframe
+specs|h264-vs-h265|h264 vs h265|
+specs|mp4-vs-mov|mp4 vs mov|best video format for youtube
+specs|30fps-vs-60fps|30fps vs 60fps|24fps vs 30fps
+specs|compress-video-for-discord|compress video for discord|video file size calculator
+specs|lufs|lufs|youtube lufs, podcast lufs, ffmpeg loudnorm
+specs|ffmpeg-cheat-sheet|ffmpeg cheat sheet|ffmpeg commands, ffmpeg trim video, ffmpeg crop video
+growth|hook-examples|hook examples|video hooks, tiktok hooks, youtube hooks
+growth|words-per-minute-calculator|words per minute calculator|script timer, words to minutes calculator, how long is a 500 word speech
+growth|video-editing-rates|video editing rates|video editing cost, how much does a video editor cost, video editor hourly rate

@@ -1,0 +1,87 @@
+/* Doubled class on element rules, so article prose styles do not leak in. */
+.tt { container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; width: 100%; margin-block: 32px; padding: 24px; border-radius: 28px; background: #fff; box-shadow: 0 0 0 1px var(--line), 0 24px 48px -34px rgb(148 70 20 / .45); color: var(--ink); font-size: 16px; line-height: 1.5; text-align: left; }
+.tt.tt p, .tt.tt ul { margin: 0; padding: 0; font-size: inherit; line-height: 1.5; list-style: none; }
+.tt.tt li { margin: 0; }
+.tt .tt-title { font-size: 19px; font-weight: 750; letter-spacing: -.02em; line-height: 1.25; }
+.tt.tt .tt-hint { color: var(--body); font-size: 14px; }
+.tt.tt .tt-label { color: var(--ember-deep); font-size: 14px; font-weight: 700; }
+.tt-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(150px, 100%), 1fr)); gap: 12px; align-items: end; }
+.tt-field { display: grid; gap: 6px; min-width: 0; font-size: 14px; font-weight: 650; }
+.tt-field :is(input, select, textarea) { width: 100%; min-width: 0; min-height: 48px; padding: 10px 14px; border: 1px solid rgb(148 70 20 / .25); border-radius: 14px; background: #fffdfa; color: var(--ink); font-family: inherit; font-size: 16px; font-weight: 500; line-height: 1.4; }
+.tt-field textarea { resize: vertical; }
+.tt-field ::placeholder { color: #7a7268; }
+.tt-choice { display: flex; flex-wrap: wrap; gap: 8px; }
+.tt-choice button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-width: 44px; min-height: 44px; padding: 4px 14px; border-radius: 22px; background: #f6efe7; color: var(--ink); font-size: 15px; font-weight: 600; }
+.tt-choice [aria-pressed=true] { background: #fff1e8; box-shadow: inset 0 0 0 2px var(--ember); }
+.tt-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 20px; border-radius: 99px; background: #f1e9df; color: var(--ink); font-size: 15px; font-weight: 650; }
+.tt-primary { background: var(--button); color: #fff; box-shadow: inset 0 1px 0 rgb(255 255 255 / .4), 0 8px 16px -10px rgb(222 79 18 / .8); text-shadow: 0 1px 1px rgb(110 34 0 / .35); }
+.tt-btn:disabled { opacity: .5; cursor: default; }
+.tt-copy { min-width: 76px; }
+.tt-actions { display: flex; flex-wrap: wrap; gap: 8px; min-height: 44px; }
+.tt-result { display: grid; align-content: start; gap: 8px; min-height: 92px; padding: 18px; border-radius: 22px; background: linear-gradient(#fff6ef, #ffeee2); overflow-wrap: anywhere; }
+.tt-tall { min-height: 170px; }
+.tt-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(130px, 100%), 1fr)); gap: 12px; }
+.tt-stat { display: grid; gap: 2px; align-content: start; font-variant-numeric: tabular-nums; }
+.tt-stat span { color: var(--body); font-size: 14px; font-weight: 600; }
+.tt-stat b { font-size: 22px; font-weight: 750; letter-spacing: -.02em; line-height: 1.2; }
+.tt-big b { font-size: 28px; }
+.tt-aspect { display: grid; grid-template-columns: minmax(0, 1fr) 160px; gap: 20px; align-items: center; }
+.tt-aspect > div:first-child { display: grid; gap: 12px; }
+.tt-frame { display: grid; place-items: center; width: 160px; height: 160px; }
+.tt-frame i { display: block; max-width: 100%; max-height: 100%; border: 2px solid var(--ember); border-radius: 8px; background: #ffe6d8; }
+.tt table { width: 100%; margin: 0; border-collapse: collapse; font-size: 15px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.tt .tt-mini :is(th, td) { padding: 8px 4px; border: 0; border-bottom: 1px solid var(--line); text-align: right; }
+.tt .tt-mini th:first-child { text-align: left; }
+.tt-mini caption { padding-bottom: 6px; color: var(--body); font-size: 14px; text-align: left; }
+.tt .tt-code { min-width: 0; margin: 0; padding: 16px; border: 0; border-radius: 18px; background: #26231f; color: #fbeee3; font: 500 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.tt .tt-code code { padding: 0; background: none; color: inherit; font: inherit; }
+.tt .tt-scroll { height: 200px; overflow: auto; }
+.tt-command { display: grid; min-height: 130px; }
+.tt.tt .tt-marked { padding: 14px 16px; border: 1px solid var(--line); border-radius: 18px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.tt-marked del { padding: 1px 3px; border-radius: 4px; background: #ffe0cf; color: #8a2f06; text-decoration-thickness: 2px; }
+.tt-track { display: flex; height: 44px; overflow: hidden; border-radius: 14px; background: #f1e9df; }
+.tt-track i { flex: none; box-shadow: inset -1px 0 0 #fff; background: linear-gradient(#ff9a63, #ef6a2c); transition: width .3s; }
+.tt-track [data-pause=true] { background: #8a8177; }
+.tt-track [data-cut=true] { box-shadow: none; }
+.tt-words { display: flex; flex-wrap: wrap; gap: 6px; }
+.tt-words button { min-width: 44px; min-height: 44px; padding: 0 10px; border-radius: 12px; background: #f6efe7; color: var(--ink); font-size: 16px; font-weight: 500; }
+.tt-words [data-pause=true] { color: var(--body); font-size: 14px; border: 1px dashed rgb(148 70 20 / .4); }
+.tt-words [aria-pressed=true] { background: #fff; box-shadow: inset 0 0 0 1px var(--line); color: #8a2f06; text-decoration: line-through 2px; }
+.tt-hooks { display: grid; gap: 16px; }
+.tt-hooks li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.tt-hooks li span { flex: 1 1 200px; min-width: 0; overflow-wrap: anywhere; }
+.tt .tt-question { display: grid; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.tt-question legend { margin-bottom: 8px; padding: 0; font-weight: 700; }
+.tt-question label, .tt-checks label { display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 10px 14px; border-radius: 16px; background: #faf5ee; cursor: pointer; overflow-wrap: anywhere; }
+.tt-question label:has(:checked) { background: #fff1e8; box-shadow: inset 0 0 0 2px var(--ember); }
+.tt input:is([type=radio], [type=checkbox]) { flex: none; width: 20px; height: 20px; accent-color: var(--ember-deep); }
+.tt-match + .tt-match { padding-top: 10px; border-top: 1px solid var(--line); }
+.tt-match a { display: inline-flex; align-items: center; min-height: 44px; color: #a83b08; font-weight: 650; text-decoration: underline; text-underline-offset: 3px; }
+.tt-progress { height: 8px; overflow: hidden; border-radius: 8px; background: #f1e9df; }
+.tt-progress i { display: block; height: 100%; background: var(--ember); transition: width .25s; }
+.tt.tt .tt-checks { display: grid; gap: 6px; }
+.tt-checks input:checked + span { color: var(--body); text-decoration: line-through; }
+.tt-scroller { position: relative; min-width: 0; overflow-x: auto; border: 1px solid var(--line); border-radius: 18px; }
+.tt-scroller:focus-visible { outline-offset: 0; }
+.tt .tt-scroller :is(th, td) { min-width: 96px; padding: 10px 14px; border: 0; border-bottom: 1px solid var(--line); background: #fff; text-align: left; vertical-align: top; }
+.tt .tt-scroller tbody tr:last-child > * { border-bottom: 0; }
+.tt .tt-scroller thead th { padding: 0; background: #fff6ef; }
+.tt-scroller thead button { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 48px; padding: 6px 14px; color: var(--ink); font-weight: 700; text-align: left; }
+.tt-scroller thead button:focus-visible { outline-offset: -3px; }
+.tt .tt-scroller tr > :first-child { position: sticky; left: -.5px; z-index: 1; max-width: 160px; font-weight: 650; box-shadow: 1px 0 0 var(--line); }
+.tt-mark { display: inline-flex; color: #1f7a46; }
+.tt-mark[data-yes=false] { color: #a02f12; }
+.tt-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tt.tt p.tt-sr { position: absolute; }
+@container (max-width: 420px) {
+  .tt-aspect { grid-template-columns: minmax(0, 1fr); justify-items: center; }
+  .tt-aspect > div:first-child { justify-self: stretch; }
+  .tt-big b { font-size: 24px; }
+}
+@media (max-width: 480px) {
+  .tt { padding: 16px; border-radius: 22px; }
+  .tt .tt-code { font-size: 13px; padding: 12px; }
+  .tt-result { padding: 14px; }
+  .tt .tt-scroller tr > :first-child { min-width: 88px; max-width: 116px; }
+  .tt-choice button { padding: 4px 11px; }
+}

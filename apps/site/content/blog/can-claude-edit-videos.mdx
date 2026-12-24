@@ -1,0 +1,129 @@
+export const meta = {
+  title: "Can Claude edit videos? Yes, with one extra piece",
+  description: "Claude can't open a video file by itself, but it can run an editor that does. What works, what doesn't, and a real test with the numbers.",
+  topic: "agents",
+  keyword: "can claude edit videos",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Yes, if you connect it to an editing tool.** Claude on its own reads text and images. It can't open, play or cut a video file. Give it a tool that can, through Claude Code or an MCP server, and it can transcribe your clip, choose the cuts, add captions and export a finished file. In our test that took 2 minutes 25 seconds for a short reel.
+</Answer>
+
+The confusing part is that "Claude" is several products. What it can do to a video depends on which one you opened.
+
+## Which Claude can edit a video
+
+| Where you use Claude | Can it change a video file? | What it's good for |
+| --- | --- | --- |
+| Claude chat, nothing connected | No | Reading a transcript and marking what to cut |
+| Claude chat with a hosted video connector | Yes, on that company's servers | Editing without installing anything |
+| Claude Code | Yes, on your computer | Running real editing tools on your own files |
+| Claude Code plus a video MCP server | Yes, on your computer | Asking for an edit in plain words |
+
+Claude Code is the one that matters here, because it can run programs on your machine. Even with nothing extra installed, it can write commands for [ffmpeg](https://ffmpeg.org/), the free tool behind a lot of video software. An [MCP server](https://modelcontextprotocol.io/) goes further. It hands Claude ready-made actions such as "transcribe this" and "cut these ranges", so it doesn't have to invent a command each time.
+
+<Layers
+  caption="Claude decides. The tools underneath do the cutting."
+  items={[
+    { title: "You", text: "Cut the pauses and add captions" },
+    { title: "Claude", text: "Reads the transcript, picks what stays" },
+    { title: "Editing tools", text: "Transcribe, cut, caption, render" },
+    { title: "Your files", text: "The clip goes in, a new file comes out" },
+  ]}
+/>
+
+## How it edits without watching
+
+Claude doesn't watch your footage the way you do. It works from two things it can read: the words with their times, and still frames.
+
+That sounds like a handicap, but for someone talking to a camera the transcript *is* the edit. If Claude knows that "um, so" runs from 0.4 to 1.1 seconds, removing it is simple. It's the same idea as [editing a video by editing its text](/blog/text-based-video-editing).
+
+<Flow
+  caption="What happens after you ask."
+  steps={[
+    { title: "Listen", text: "Speech becomes words with times" },
+    { title: "Choose", text: "Claude reads and picks the parts to keep" },
+    { title: "Cut", text: "The tool joins those parts" },
+    { title: "Look", text: "Claude checks still frames of the result" },
+  ]}
+/>
+
+It also explains where Claude struggles. A joke that works because of a look, a dance, a fight scene, or a wedding with no clear dialogue all need eyes on the moving picture. Still frames miss most of it.
+
+## What happened when we tried it
+
+We gave Claude Code a 15.7 second vertical take of a barista, a voiceover with mistakes in it, and one close-up shot. The tool was Sam, which is ours. The request was to make a short reel, cut the ums and pauses, and add captions, b-roll and sound effects.
+
+<Bars
+  caption="Length of the clip before and after."
+  source="our recorded session, December 2026"
+  unit=" s"
+  rows={[
+    { label: "Raw take", value: 15.7 },
+    { label: "Finished reel", value: 7.8, strong: true },
+  ]}
+/>
+
+- It heard 35 words and cut 9 of them, plus the long pauses.
+- It placed the close-up on the words "in small circles", where the voiceover talks about pouring.
+- It raised the sound from -17.6 to -14.1 LUFS, close to the -14 it was aiming for. ([What LUFS means](/blog/lufs))
+- The whole job took 2 minutes 25 seconds.
+
+It wasn't flawless. One cut of the close-up failed because that clip had no sound track, and Claude had to work around it. We fixed that in the tool afterwards. The footage was stock and the voice was a computer voice, so treat this as a test of the editing, not of a real shoot.
+
+<Clip name="demo" caption="The session, turned into a film. The tool names, words and timings come from the recording." />
+
+## Try the idea yourself
+
+This is the core of how Claude edits. Delete words from the transcript and watch the clip get shorter.
+
+<TranscriptCut />
+
+## How to set it up
+
+You need Claude Code, plus a tool that gives it editing actions. With Sam, that's one command:
+
+```bash
+claude mcp add sam -s user -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+```
+
+Then start Claude Code in the folder with your clip and ask it to check the setup. Sam's `sam_status` tool lists anything missing, such as ffmpeg or a speech model, with the command to install it.
+
+A good first request names the file, the goal and the length:
+
+```text
+Use Sam on interview.mp4. Make a vertical clip under 40 seconds.
+Start with the strongest line. Cut the ums and long pauses. Add captions.
+```
+
+Then watch the result and say what to change. "The cut at 0:12 is too tight" works better than "make it better", because Claude can find 0:12. Our guide to [Claude video editing](/blog/claude-video-editing) goes through the full workflow, and [video editing MCP servers](/blog/video-editing-mcp) compares the other tools you can connect.
+
+## What Claude still can't do
+
+- **Judge taste.** It follows rules about pacing well. It can't tell that a take is technically fine but feels off.
+- **See motion properly.** It checks stills. A shaky pan or an odd blink can slip through, so watch the export yourself.
+- **Make a boring recording interesting.** It can only choose from what you filmed.
+- **Work for free without limits.** Tools like Sam and ffmpeg cost nothing, but Claude Code isn’t in the free plan. It needs a paid plan or API credit. Check [Claude's pricing](https://claude.com/pricing) for today's terms.
+
+<Note title="Is your footage uploaded?">
+It depends on the tool. With a local one, the video file stays on your computer, but the transcript and the still frames Claude looks at are sent to Anthropic as part of the chat. A hosted connector uploads the video itself. If that matters for your work, read about [local AI video editors](/blog/local-ai-video-editor).
+</Note>
+
+## Common questions
+
+### Can Claude edit videos in Premiere Pro or DaVinci Resolve?
+
+Yes, through community MCP servers that control the app while it's open. They're useful when you want the edit to land on a timeline you know. See [Premiere Pro](/blog/premiere-pro-mcp) and [DaVinci Resolve](/blog/davinci-resolve-mcp) for what each one can really do.
+
+### Can Claude edit a video I upload to the chat?
+
+Not by itself. The chat accepts documents and images, so upload a transcript instead. Ask it to list the sentences to remove, then make the cuts in any editor.
+
+### Is Claude or ChatGPT better for editing video?
+
+The model matters less than the tool you connect. Both need one. We cover the other side in [can ChatGPT edit videos](/blog/can-chatgpt-edit-videos).
+
+### Will it replace a video editor?
+
+For trimming, captions and cutting a talking video into clips, it can take over most of the repetitive work. For story, taste and anything where the picture leads, you still want a person.

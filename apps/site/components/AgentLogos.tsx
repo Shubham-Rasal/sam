@@ -10,7 +10,7 @@ export function AgentLogos() {
     <ul className="logos" aria-label="Works with">
       {AGENTS.map((a) => (
         <li key={a.id}>
-          <AgentLogo id={a.id} />
+          <i><AgentLogo id={a.id} size={40} /></i>
           {a.name}
         </li>
       ))}

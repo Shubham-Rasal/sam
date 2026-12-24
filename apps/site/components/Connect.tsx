@@ -42,11 +42,12 @@ export function Connect({ prompt, agents }: { prompt: string; agents: Agent[] })
       <div className="tabs" role="group" aria-label="Your agent">
         {agents.map((a) => (
           <button key={a.id} type="button" aria-pressed={a.id === id} onClick={() => setId(a.id)}>
-            <AgentLogo id={a.id} size={20} />
+            <AgentLogo id={a.id} size={26} />
             {a.name}
           </button>
         ))}
       </div>
+      <p className="where">{agent.where ?? "Run this in your terminal"}</p>
       <div className="code">
         <pre tabIndex={0}><code>{agent.code}</code></pre>
         <CopyButton key={agent.id} text={agent.code} label="Copy" />

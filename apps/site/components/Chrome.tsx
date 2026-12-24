@@ -37,6 +37,7 @@ export function Nav() {
         <Link href="/#try">Try it</Link>
         <Link href="/#agent">For your agent</Link>
         <Link href="/#mac">For Mac</Link>
+        <Link href="/blog">Guides</Link>
         <Link href="/#faq">FAQ</Link>
       </nav>
       <div className="glass nav-end">
@@ -71,6 +72,7 @@ export function Closing() {
         <nav aria-label="More">
           <b>More</b>
           <Link href="/#demo">Watch demo</Link>
+          <Link href="/blog">Guides</Link>
           <Link href="/about">About</Link>
           <a href="https://x.com/bluequbit" target="_blank" rel="noopener noreferrer">X</a>
         </nav>
