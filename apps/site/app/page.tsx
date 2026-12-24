@@ -78,7 +78,7 @@ export default function Home() {
                 <li>Exports on your Mac</li>
               </ul>
               <DownloadButton />
-              <p className="note">For Macs with Apple silicon</p>
+              <p className="note">For Apple silicon, macOS 14 or later</p>
               <details className="glass first-open">
                 <summary>Opening it the first time</summary>
                 <p>
