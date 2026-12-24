@@ -391,6 +391,19 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
     return getAgentMainContext();
   }, [agentSettingsRev]);
 
+  /** What the person has to do before the chosen agent can answer (not installed / not signed in). */
+  const [agentSetupHint, setAgentSetupHint] = useState<string | null>(null);
+  useEffect(() => {
+    let stale = false;
+    setAgentSetupHint(null);
+    void window.electronAPI?.agent?.getProviderStatus?.(agentCtx).then((s) => {
+      if (!stale && (!s.installed || s.authenticated === false)) setAgentSetupHint(s.message ?? null);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [agentCtx]);
+
   const chatTitle = useMemo(() => {
     const first = messages.find((m) => m.role === 'user');
     if (first?.text) {
@@ -1166,10 +1179,17 @@ const AgentChatInner: React.FC<AgentChatProps> = ({
         {messages.length === 0 && !isRunning && (
           <div className="editor-cursor-chat-empty">
             <p className="editor-cursor-chat-empty-title">SAM Agent</p>
-            <p className="editor-cursor-chat-empty-text">
-              Use Explore to plan and ideate; switch to Edit to change the timeline. Add clips, captions, or
-              describe the cut you want.
-            </p>
+            {/* The hint replaces the intro so it fits a narrow panel without scrolling out of view. */}
+            {agentSetupHint ? (
+              <p className="editor-cursor-chat-setup" role="status">
+                {agentSetupHint}
+              </p>
+            ) : (
+              <p className="editor-cursor-chat-empty-text">
+                Use Explore to plan and ideate; switch to Edit to change the timeline. Add clips, captions, or
+                describe the cut you want.
+              </p>
+            )}
           </div>
         )}
 

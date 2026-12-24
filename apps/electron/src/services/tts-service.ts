@@ -6,7 +6,6 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { spawn } from 'node:child_process';
 
-const GEMINI_API_KEY = process.env.GEMINI_API_KEY;
 
 /** Read at call time (Electron/dotenv order) and trim quotes/whitespace from .env */
 function getElevenLabsApiKey(): string {
@@ -184,8 +183,8 @@ async function generateTtsGemini(
   voiceName: string,
   voiceoverDir: string
 ): Promise<string> {
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY not set. Add it to .env (get one at https://aistudio.google.com/apikey)');
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('This needs a Gemini API key. Add one in Settings → API Keys (get one at https://aistudio.google.com/apikey).');
   }
   const voice = voiceName || GEMINI_DEFAULT_VOICE;
   const slug = slugify(text);
@@ -193,7 +192,7 @@ async function generateTtsGemini(
   const mp3Path = path.join(voiceoverDir, `${slug}-${Date.now()}.mp3`);
 
   const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${GEMINI_API_KEY}`,
+    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${process.env.GEMINI_API_KEY}`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -243,7 +242,7 @@ export async function generateTts(
     voiceName?: string;
   }
 ): Promise<{ path: string; durationSeconds: number; words: TimedWord[] }> {
-  const provider = options?.provider ?? (GEMINI_API_KEY ? 'gemini' : 'elevenlabs');
+  const provider = options?.provider ?? (process.env.GEMINI_API_KEY ? 'gemini' : 'elevenlabs');
   const voiceoverDir = path.join(destFolder, 'voiceover');
   await fs.mkdir(voiceoverDir, { recursive: true });
 

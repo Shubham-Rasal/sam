@@ -11,7 +11,7 @@
     "package": "electron-forge package",
     "premake": "pnpm --filter @sam/mcp-server build",
     "make": "electron-forge make",
-    "publish": "electron-forge publish",
+    "dmg": "scripts/make-dmg.sh",
     "lint": "eslint --ext .ts,.tsx .",
     "test": "vitest run",
     "benchmark": "vitest run src/editor/__tests__/performance --reporter=verbose",

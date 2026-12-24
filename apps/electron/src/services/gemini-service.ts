@@ -7,8 +7,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const GEMINI_API_KEY =
-  process.env.GEMINI_API_KEY;
 
 const BASE_URL = 'https://generativelanguage.googleapis.com';
 
@@ -41,10 +39,10 @@ const RESPONSE_SCHEMA = {
 };
 
 export async function parsePromptToJson(prompt: string): Promise<ParsedPrompt> {
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('This needs a Gemini API key. Add one in Settings → API Keys.');
   }
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
 
   const response = await fetch(url, {
     method: 'POST',
@@ -127,8 +125,8 @@ export async function uploadFileToGemini(
   filePath: string,
   mimeType?: string
 ): Promise<{ fileUri: string; mimeType: string; resourceName: string }> {
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('This needs a Gemini API key. Add one in Settings → API Keys.');
   }
 
   const resolvedMime = mimeType ?? getMimeTypeForPath(filePath);
@@ -137,7 +135,7 @@ export async function uploadFileToGemini(
   const displayName = path.basename(filePath);
 
   // Step 1: Start resumable upload
-  const startUrl = `${BASE_URL}/upload/v1beta/files?key=${GEMINI_API_KEY}`;
+  const startUrl = `${BASE_URL}/upload/v1beta/files?key=${process.env.GEMINI_API_KEY}`;
   const startResponse = await fetch(startUrl, {
     method: 'POST',
     headers: {
@@ -195,10 +193,10 @@ export async function uploadFileToGemini(
  * Delete an uploaded file from Gemini File API (free quota / privacy).
  */
 export async function deleteGeminiFile(resourceName: string): Promise<void> {
-  if (!GEMINI_API_KEY || !resourceName) return;
+  if (!process.env.GEMINI_API_KEY || !resourceName) return;
   const name = resourceName.startsWith('files/') ? resourceName : resourceName.replace(/^.*\/v1beta\//, '');
   if (!name) return;
-  const url = `${BASE_URL}/v1beta/${name}?key=${GEMINI_API_KEY}`;
+  const url = `${BASE_URL}/v1beta/${name}?key=${process.env.GEMINI_API_KEY}`;
   const res = await fetch(url, { method: 'DELETE' });
   if (!res.ok && res.status !== 404) {
     const t = await res.text();
@@ -222,7 +220,7 @@ export async function waitForFileActive(
     throw new Error('Invalid file URI for polling');
   }
 
-  const getUrl = `${BASE_URL}/v1beta/${name}?key=${GEMINI_API_KEY}`;
+  const getUrl = `${BASE_URL}/v1beta/${name}?key=${process.env.GEMINI_API_KEY}`;
   const start = Date.now();
 
   while (Date.now() - start < maxWaitMs) {
@@ -330,11 +328,11 @@ export async function analyzeVideoSegment(
   startTimeSeconds: number,
   contextPrompt?: string
 ): Promise<VideoSegmentAnalysis> {
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('This needs a Gemini API key. Add one in Settings → API Keys.');
   }
 
-  const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
+  const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
 
   const contextText = contextPrompt
     ? `\n\nContext about this workspace: ${contextPrompt}`
@@ -439,8 +437,8 @@ const TRANSCRIBE_SCHEMA = {
  * Transcribe speech in an audio file (WAV/MP3) using Gemini — real STT, not vision paraphrase.
  */
 export async function transcribeAudioFileWithGemini(audioFilePath: string): Promise<string> {
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('This needs a Gemini API key. Add one in Settings → API Keys.');
   }
   if (!fs.existsSync(audioFilePath)) {
     throw new Error(`Audio file not found: ${audioFilePath}`);
@@ -462,7 +460,7 @@ export async function transcribeAudioFileWithGemini(audioFilePath: string): Prom
   const { fileUri, mimeType: resolvedMime, resourceName } = await uploadFileToGemini(audioFilePath, mime);
   try {
     await waitForFileActive(fileUri);
-    const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
+    const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -615,10 +613,10 @@ async function generateAssetAnalysisFromParts(
   parts: Array<{ text?: string; inline_data?: { mime_type: string; data: string } }>,
   systemPrompt: string
 ): Promise<Omit<AssetAnalysis, 'assetType' | 'raw'>> {
-  if (!GEMINI_API_KEY) {
-    throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
+  if (!process.env.GEMINI_API_KEY) {
+    throw new Error('This needs a Gemini API key. Add one in Settings → API Keys.');
   }
-  const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
+  const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
   const response = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -716,10 +714,10 @@ In transcript, include spoken dialogue and important non-speech audio cues in pl
 
 Return valid JSON only per schema.`;
 
-    if (!GEMINI_API_KEY) {
-      throw new Error('GEMINI_API_KEY not set. Add it to .env (see .env.example)');
+    if (!process.env.GEMINI_API_KEY) {
+      throw new Error('This needs a Gemini API key. Add one in Settings → API Keys.');
     }
-    const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${GEMINI_API_KEY}`;
+    const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
     const response = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

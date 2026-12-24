@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import type { ForgeConfig } from '@electron-forge/shared-types';
 import { MakerSquirrel } from '@electron-forge/maker-squirrel';
@@ -5,33 +6,45 @@ import { MakerZIP } from '@electron-forge/maker-zip';
 import { MakerDeb } from '@electron-forge/maker-deb';
 import { MakerRpm } from '@electron-forge/maker-rpm';
 import { VitePlugin } from '@electron-forge/plugin-vite';
-import { AutoUnpackNativesPlugin } from '@electron-forge/plugin-auto-unpack-natives';
 import { FusesPlugin } from '@electron-forge/plugin-fuses';
 import { FuseV1Options, FuseVersion } from '@electron/fuses';
+import { scrubApp, stageApp } from './scripts/stage-app';
 
-/**
- * Vite plugin's default `ignore` only keeps `/.vite`, which drops `node_modules`.
- * Main/preload mark `better-sqlite3`, `sharp`, `@xenova/transformers`, etc. as external —
- * those must be copied (packager prunes devDependencies) and native `.node` files unpacked from ASAR.
- */
+/** Vite's output is the app; stageApp adds the runtime dependencies. */
 function packagerIgnore(file: string): boolean {
-  if (!file) return false;
-  if (file.startsWith('/.vite')) return false;
-  if (file.startsWith('/node_modules')) return false;
-  if (file.startsWith('/src')) return false;
-  if (file === '/package.json') return false;
-  return true;
+  if (!file || file === '/package.json' || file === '/.vite') return false;
+  return !/^\/\.vite\/(build|renderer)(\/|$)/.test(file);
 }
 
 const config: ForgeConfig = {
   packagerConfig: {
-    asar: true,
+    // Native modules, Remotion's renderer and the bundled binaries all need real files on disk.
+    asar: false,
+    prune: false,
+    appBundleId: 'com.shubhamrasal.sam',
+    appCategoryType: 'public.app-category.video',
+    // The whisper.cpp libraries are built for macOS 14.
+    extendInfo: { LSMinimumSystemVersion: '14.0' },
     icon: path.resolve(__dirname, 'assets/icon'),
     extraResource: [
       path.resolve(__dirname, 'assets'),
       path.resolve(__dirname, '../../packages/mcp-server/dist/mcp-server.cjs'),
     ],
     ignore: packagerIgnore,
+  },
+  hooks: {
+    packageAfterCopy: async (_config, buildPath, _electronVersion, platform, arch) => {
+      await stageApp(buildPath, platform, arch);
+    },
+    postPackage: async (_config, { platform, outputPaths }) => {
+      if (platform !== 'darwin') return;
+      for (const dir of outputPaths) {
+        const app = path.join(dir, 'SAM.app');
+        scrubApp(path.join(app, 'Contents/Resources'));
+        // Sign last: Apple silicon refuses to run a bundle whose signature doesn't match its contents.
+        execFileSync('codesign', ['--force', '--deep', '--sign', '-', app], { stdio: 'inherit' });
+      }
+    },
   },
   makers: [
     new MakerSquirrel({
@@ -42,7 +55,6 @@ const config: ForgeConfig = {
     new MakerDeb({}),
   ],
   plugins: [
-    new AutoUnpackNativesPlugin({}),
     new VitePlugin({
       // `build` can specify multiple entry builds, which can be Main process, Preload scripts, Worker process, etc.
       // If you are familiar with Vite configuration, it will look really familiar.
@@ -71,11 +83,11 @@ const config: ForgeConfig = {
     new FusesPlugin({
       version: FuseVersion.V1,
       [FuseV1Options.RunAsNode]: false,
-      [FuseV1Options.EnableCookieEncryption]: true,
+      [FuseV1Options.EnableCookieEncryption]: false, // would ask for the Keychain; Sam stores no cookies
       [FuseV1Options.EnableNodeOptionsEnvironmentVariable]: false,
       [FuseV1Options.EnableNodeCliInspectArguments]: false,
-      [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: true,
-      [FuseV1Options.OnlyLoadAppFromAsar]: true,
+      [FuseV1Options.EnableEmbeddedAsarIntegrityValidation]: false,
+      [FuseV1Options.OnlyLoadAppFromAsar]: false,
     }),
   ],
 };

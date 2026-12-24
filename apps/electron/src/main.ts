@@ -1,3 +1,4 @@
+import './packaged-env';
 import 'dotenv/config';
 import { app, BrowserWindow, dialog, ipcMain, protocol, session, Menu, shell, nativeImage } from 'electron';
 import path from 'node:path';
@@ -14,7 +15,6 @@ import ffmpegStaticPath from 'ffmpeg-static';
 import * as ffprobeStatic from 'ffprobe-static';
 import { getWaveformPeaksCached } from './services/waveform-peaks';
 import { detectSilenceRegions } from './services/silence-detection';
-import { bundle } from '@remotion/bundler';
 import { makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
 import type { EditSpec, ProjectFontEntry } from './editor/types';
 import { getEditSpecDurationFrames, normalizeSpec } from './editor/spec-utils';
@@ -831,10 +831,13 @@ function registerIpcHandlers() {
                 : mediaType === 'audio'
                   ? 'audio'
                   : 'document';
-          enqueueAnalysis(
-            { assetPath: destPath, workspaceId: ws.id, contextPrompt, kind },
-            sendProgress
-          );
+          // Video analysis runs on Gemini: without a key, importing would only report a failure.
+          if (kind !== 'video' || process.env.GEMINI_API_KEY) {
+            enqueueAnalysis(
+              { assetPath: destPath, workspaceId: ws.id, contextPrompt, kind },
+              sendProgress
+            );
+          }
         }
 
         return { success: true, imported };
@@ -1851,6 +1854,9 @@ function registerIpcHandlers() {
 
   async function getOrCreateRemotionBundle(onBundleProgress?: (progress: number) => void): Promise<string> {
     if (cachedRemotionBundlePath) return cachedRemotionBundlePath;
+    // Installed copies ship the bundle ready-made (see scripts/stage-app.ts).
+    if (app.isPackaged) return path.join(process.resourcesPath, 'remotion');
+    const { bundle } = await import('@remotion/bundler');
     const entryPoint = resolveRemotionEntryPoint();
     const out = await bundle({
       entryPoint,
@@ -2130,7 +2136,7 @@ function registerIpcHandlers() {
           sendProgress({
             status: 'remotion_rendering',
             progress: 12,
-            message: 'Starting video render…',
+            message: 'Starting video render (the first export also downloads a 90 MB renderer)…',
           });
 
           const composition = await selectComposition({

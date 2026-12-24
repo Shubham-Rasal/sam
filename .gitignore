@@ -93,3 +93,5 @@ typings/
 
 # Electron-Forge
 out/
+# Mac release build inputs
+apps/electron/.release/

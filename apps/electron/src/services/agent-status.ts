@@ -29,6 +29,13 @@ function firstLineVersion(text: string): string | null {
   return line && line.length > 0 ? line : null;
 }
 
+const HELP = {
+  opencode: 'OpenCode is not installed. In Terminal run `brew install opencode`, then restart SAM.',
+  codex: 'Codex is not installed. In Terminal run `npm install -g @openai/codex` and `codex login`, then restart SAM.',
+  claude:
+    'Claude Code is not installed. In Terminal run `curl -fsSL https://claude.ai/install.sh | bash` and `claude auth login`, then restart SAM.',
+};
+
 export async function checkProviderStatus(
   kind: ProviderKind,
   ctx: AgentMainContext
@@ -43,19 +50,29 @@ export async function checkProviderStatus(
         installed,
         version: firstLineVersion(`${r.stdout}\n${r.stderr}`),
         authenticated: null,
-        ...(installed ? {} : { message: 'OpenCode CLI not found or failed to run.' }),
+        ...(installed ? {} : { message: HELP.opencode }),
       };
     }
     if (k === 'codex') {
       const bin = ctx.codexBinaryPath.trim() || 'codex';
       const r = await runCapture(bin, ['--version']);
       const installed = r.code === 0 || r.stdout.length > 0;
+      let authenticated: boolean | null = null;
+      if (installed) {
+        const auth = await runCapture(bin, ['login', 'status']);
+        if (`${auth.stdout}\n${auth.stderr}`.toLowerCase().includes('not logged in')) authenticated = false;
+        else if (auth.code === 0) authenticated = true;
+      }
       return {
         kind: k,
         installed,
         version: firstLineVersion(`${r.stdout}\n${r.stderr}`),
-        authenticated: null,
-        ...(installed ? {} : { message: 'Codex CLI not found or failed to run.' }),
+        authenticated,
+        message: !installed
+          ? HELP.codex
+          : authenticated === false
+            ? 'Codex is not signed in. In Terminal run `codex login`.'
+            : undefined,
       };
     }
     const bin = ctx.claudeBinaryPath.trim() || 'claude';
@@ -65,11 +82,11 @@ export async function checkProviderStatus(
     let message: string | undefined;
     if (installed) {
       try {
-        const auth = await runCapture(bin, ['auth', 'status', '--output-format', 'json']);
+        const auth = await runCapture(bin, ['auth', 'status']);
         const combined = `${auth.stdout}\n${auth.stderr}`.toLowerCase();
-        if (combined.includes('not logged') || combined.includes('login required')) {
+        if (/"loggedin":\s*false|not logged|login required/.test(combined)) {
           authenticated = false;
-          message = 'Run `claude auth login` to sign in.';
+          message = 'Claude Code is not signed in. In Terminal run `claude auth login`.';
         } else if (auth.code === 0) {
           authenticated = true;
         }
@@ -77,7 +94,7 @@ export async function checkProviderStatus(
         authenticated = null;
       }
     } else {
-      message = 'Claude Code CLI not found or failed to run.';
+      message = HELP.claude;
     }
     return {
       kind: k,
@@ -93,7 +110,7 @@ export async function checkProviderStatus(
       installed: false,
       version: null,
       authenticated: null,
-      message: isEnoent ? 'CLI binary not found on PATH.' : e instanceof Error ? e.message : String(e),
+      message: isEnoent ? HELP[k] : e instanceof Error ? e.message : String(e),
     };
   }
 }

@@ -13,6 +13,8 @@ export default defineConfig({
         'electron',
         // Native modules that cannot be bundled
         'better-sqlite3',
+        // Finds its .dylib next to its own package
+        'sqlite-vec',
         // whisper.cpp Node addon (prebuilt .node binaries, Metal/GPU paths)
         '@kutalia/whisper-node-addon',
         // Transformers.js and its dependencies (uses ONNX native bindings)

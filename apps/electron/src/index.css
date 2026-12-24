@@ -10268,6 +10268,16 @@ body {
   margin: 0 auto;
 }
 
+.editor-cursor-chat-setup {
+  margin: 0 auto 12px;
+  max-width: 240px;
+  font-size: 0.78rem;
+  line-height: 1.5;
+  color: #fde047;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
 .editor-cursor-chat-msg-user {
   background: #2a2a2e !important;
   border: 1px solid var(--cursor-chat-border) !important;
@@ -10530,6 +10540,7 @@ body {
 
 .editor-cursor-chat-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -10539,10 +10550,12 @@ body {
 
 .editor-cursor-chat-toolbar-left {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   min-width: 0;
-  flex: 1;
+  /* Narrow chat panel: the send buttons drop to their own row instead of covering the menus. */
+  flex: 1 1 130px;
 }
 
 .editor-cursor-chat-mode-wrap,
@@ -10628,6 +10641,7 @@ body {
 .editor-cursor-chat-toolbar-right {
   position: relative;
   display: flex;
+  margin-left: auto;
   align-items: center;
   gap: 2px;
   flex-shrink: 0;

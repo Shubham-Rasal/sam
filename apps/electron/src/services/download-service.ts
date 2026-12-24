@@ -7,7 +7,6 @@ import { createClient } from 'pexels';
 import path from 'node:path';
 import fs from 'node:fs/promises';
 
-const PEXELS_API_KEY = process.env.PEXELS_API_KEY;
 
 export interface PexelsVideoResult {
   id: number;
@@ -24,11 +23,11 @@ export async function searchPexels(
   query: string,
   perPage = 10
 ): Promise<{ videos: PexelsVideoResult[]; page: number; per_page: number; total_results: number }> {
-  if (!PEXELS_API_KEY) {
+  if (!process.env.PEXELS_API_KEY) {
     throw new Error('PEXELS_API_KEY not set. Add it to .env (see .env.example)');
   }
 
-  const client = createClient(PEXELS_API_KEY);
+  const client = createClient(process.env.PEXELS_API_KEY);
   const result = await client.videos.search({
     query,
     per_page: Math.min(perPage, 20),
@@ -63,11 +62,11 @@ export async function downloadPexelsById(
   videoId: number,
   destFolder: string
 ): Promise<string> {
-  if (!PEXELS_API_KEY) {
+  if (!process.env.PEXELS_API_KEY) {
     throw new Error('PEXELS_API_KEY not set. Add it to .env (see .env.example)');
   }
 
-  const client = createClient(PEXELS_API_KEY);
+  const client = createClient(process.env.PEXELS_API_KEY);
   const video = await client.videos.show({ id: videoId });
 
   if (!video || !video.video_files?.length) {
@@ -111,11 +110,11 @@ export async function downloadFromPexels(
   query: string,
   destFolder: string
 ): Promise<string> {
-  if (!PEXELS_API_KEY) {
+  if (!process.env.PEXELS_API_KEY) {
     throw new Error('PEXELS_API_KEY not set. Add it to .env (see .env.example)');
   }
 
-  const client = createClient(PEXELS_API_KEY);
+  const client = createClient(process.env.PEXELS_API_KEY);
   const result = await client.videos.search({
     query,
     per_page: 5,

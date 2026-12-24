@@ -191,11 +191,8 @@ export async function runCodexAgent(params: RunAgentParams): Promise<void> {
   const args = resumeId
     ? ['exec', 'resume', resumeId, '-', '--json', '--skip-git-repo-check', '--model', model]
     : ['exec', '-', '--json', '--skip-git-repo-check', '--model', model];
-  if (agentMode === 'explore') {
-    args.push('--sandbox', 'read-only');
-  } else {
-    args.push('--sandbox', 'workspace-write');
-  }
+  // `exec resume` has no --sandbox flag; the config override works for both.
+  args.push('-c', `sandbox_mode="${agentMode === 'explore' ? 'read-only' : 'workspace-write'}"`);
 
   log(`run mode=${agentMode} cwd=${cwd} model=${model} resume=${resumeId ? 'yes' : 'no'}`);
   streamCancelledByUser = false;

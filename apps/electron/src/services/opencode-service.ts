@@ -9,13 +9,25 @@
 import { spawn } from 'node:child_process';
 import path from 'node:path';
 import fs from 'node:fs/promises';
+import fsSync from 'node:fs';
 import { app } from 'electron';
 import { createOpencodeClient } from '@opencode-ai/sdk';
 import type { OpencodeClient } from '@opencode-ai/sdk';
 
+/** OpenCode writes into its config folder, so installed copies use one outside the app bundle. */
+function getOpenCodeDir(): string {
+  if (!app.isPackaged) return path.join(app.getAppPath(), '.opencode');
+  const dir = path.join(app.getPath('userData'), 'opencode');
+  const config = path.join(dir, 'opencode.json');
+  if (!fsSync.existsSync(config)) {
+    fsSync.mkdirSync(dir, { recursive: true });
+    fsSync.copyFileSync(path.join(process.resourcesPath, 'opencode.json'), config);
+  }
+  return dir;
+}
+
 export function getOpenCodeConfigPath(): string {
-  const appOpenCodeDir = path.join(app.getAppPath(), '.opencode');
-  return path.join(appOpenCodeDir, 'opencode.json');
+  return path.join(getOpenCodeDir(), 'opencode.json');
 }
 
 // Try ports in order; 4096/4097 often used by OpenCode GUI or other instances
@@ -94,7 +106,7 @@ export async function startOpenCodeServer(cwd: string): Promise<{ client: Openco
 
 async function _doStart(cwd: string): Promise<{ client: OpencodeClient }> {
   const projectDir = cwd || process.cwd();
-  const appOpenCodeDir = path.join(app.getAppPath(), '.opencode');
+  const appOpenCodeDir = getOpenCodeDir();
   const configPath = path.join(appOpenCodeDir, 'opencode.json');
   const baseEnv = {
     ...process.env,
