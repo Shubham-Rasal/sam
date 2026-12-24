@@ -1,0 +1,10 @@
+[mcp_servers.sam-editor]
+url = "http://127.0.0.1:7824/mcp"
+
+[mcp_servers.agentation]
+command = "npx"
+args = [
+    "-y",
+    "agentation-mcp",
+    "server",
+]
