@@ -1,10 +1,12 @@
 import Link from "next/link";
+import { SETUP_PROMPT } from "@/lib/agents";
 import { DMG_URL, RELEASES_URL } from "@/lib/links";
+import { CopyButton } from "./Connect";
 import { SamLogo } from "./SamLogo";
 
 export function DownloadButton() {
   return (
-    <a className="btn" href={DMG_URL}>
+    <a className="btn btn-light" href={DMG_URL}>
       <svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M8.500 1.500v9M4.500 7l4 4 4-4M2 15h13" />
       </svg>
@@ -13,8 +15,9 @@ export function DownloadButton() {
   );
 }
 
-export function AgentButton() {
-  return <Link className="btn btn-light" href="/#agent">Add to your agent</Link>;
+/** The main action: one click copies a message that makes any agent install Sam. */
+export function InstallButton() {
+  return <CopyButton text={SETUP_PROMPT} label="Copy install message" done="Copied. Now paste it" big />;
 }
 
 function Brand() {
@@ -37,7 +40,7 @@ export function Nav() {
         <Link href="/#faq">FAQ</Link>
       </nav>
       <div className="glass nav-end">
-        <Link className="btn btn-small" href="/#get">Get Sam</Link>
+        <Link className="btn btn-small" href="/#agent">Install Sam</Link>
       </div>
     </header>
   );
@@ -51,7 +54,7 @@ export function Closing() {
         You talk. <em>Sam edits.</em>
       </h2>
       <div className="ctas">
-        <AgentButton />
+        <InstallButton />
         <DownloadButton />
       </div>
       <div className="footer">

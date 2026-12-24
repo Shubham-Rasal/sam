@@ -4,11 +4,11 @@ import { useEffect, useState } from "react";
 import type { Agent } from "@/lib/agents";
 import { AgentLogo } from "./AgentLogos";
 
-function CopyButton({ text, label, big = false }: { text: string; label: string; big?: boolean }) {
+export function CopyButton({ text, label, done = "Copied", big = false }: { text: string; label: string; done?: string; big?: boolean }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
   useEffect(() => {
     if (state === "idle") return;
-    const id = setTimeout(() => setState("idle"), 2000);
+    const id = setTimeout(() => setState("idle"), 3000);
     return () => clearTimeout(id);
   }, [state]);
   return (
@@ -25,7 +25,7 @@ function CopyButton({ text, label, big = false }: { text: string; label: string;
         }
       }}
     >
-      <span aria-live="polite">{state === "copied" ? "Copied" : state === "failed" ? "Select it to copy" : label}</span>
+      <span aria-live="polite">{state === "copied" ? done : state === "failed" ? "Select it to copy" : label}</span>
     </button>
   );
 }
@@ -37,7 +37,7 @@ export function Connect({ prompt, agents }: { prompt: string; agents: Agent[] })
   return (
     <div className="connect">
       <blockquote>{prompt}</blockquote>
-      <CopyButton text={prompt} label="Copy message" big />
+      <CopyButton text={prompt} label="Copy install message" done="Copied. Now paste it" big />
       <p className="or">Or add it yourself</p>
       <div className="tabs" role="group" aria-label="Your agent">
         {agents.map((a) => (

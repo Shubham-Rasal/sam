@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { AgentLogos } from "@/components/AgentLogos";
-import { AgentButton, Closing, DownloadButton, Nav } from "@/components/Chrome";
+import { Closing, DownloadButton, InstallButton, Nav } from "@/components/Chrome";
 import { Connect } from "@/components/Connect";
 import { Demo } from "@/components/Demo";
 import { Playground } from "@/components/Playground";
@@ -39,9 +39,9 @@ export default function Home() {
           <h1>
             Say the edit. <em>Sam makes it.</em>
           </h1>
-          <p className="lead">Sam is a video editor you talk to. Add it to the agent you already use, or get the Mac app.</p>
+          <p className="lead">Install Sam in the agent you already use and start editing. Paste one message and it sets itself up. No login.</p>
           <div className="ctas">
-            <AgentButton />
+            <InstallButton />
             <DownloadButton />
           </div>
           <AgentLogos />
@@ -58,8 +58,8 @@ export default function Home() {
           <h2>Two ways to use Sam</h2>
           <article className="panel way" id="agent">
             <div>
-              <h3>In your agent</h3>
-              <p>Paste one message and your agent can edit video. Sam brings its own editing skills and runs on your computer.</p>
+              <h3>Install it in your agent</h3>
+              <p>Paste one message and start working. Sam brings its own editing skills and runs on your computer.</p>
               <ul className="ticks">
                 <li>No login</li>
                 <li>Free to use with the agent you have</li>
@@ -82,8 +82,8 @@ export default function Home() {
               <details className="glass first-open">
                 <summary>Opening it the first time</summary>
                 <p>
-                  Drag Sam to Applications and open it. macOS will say it can’t check the app, because this early version isn’t
-                  registered with Apple yet. Open System Settings, go to Privacy &amp; Security, and click Open Anyway.
+                  Drag Sam to Applications and open it. macOS will say it can’t check the app, because it isn’t
+                  notarized by Apple. Open System Settings, go to Privacy &amp; Security, and click Open Anyway.
                 </p>
               </details>
             </div>
