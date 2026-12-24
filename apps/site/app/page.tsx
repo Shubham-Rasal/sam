@@ -19,7 +19,7 @@ const FAQ = [
     "What kind of video is it best at?",
     "Someone talking to a camera: explainers, founder videos, podcast clips and reels.",
   ],
-  ["How do I get it?", "Sam is in early access. Send a message on X and we’ll get you set up."],
+  ["How do I get it?", "Sam is in early access. Send a message to @bluequbit on X and we’ll get you set up."],
 ];
 
 export default function Home() {

@@ -17,7 +17,7 @@ const description =
   "Sam cuts your take, then adds captions, graphics, b-roll and sound. Use the desktop editor, or ask from Claude Code.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3000"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://sam.shubhamrasal.com"),
   title,
   description,
   icons: {

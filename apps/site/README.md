@@ -11,7 +11,7 @@ pnpm dev
 pnpm build
 ```
 
-Set `NEXT_PUBLIC_SITE_URL` when building for production so Open Graph URLs resolve correctly.
+Link previews use https://sam.shubhamrasal.com. Set `NEXT_PUBLIC_SITE_URL` to build for another domain.
 
 “DM for access” uses **private DM compose** only (no public tweet). Set `NEXT_PUBLIC_X_DM_RECIPIENT_ID` to your numeric X user id so the link opens a DM to you with the message prefilled (see `.env.example`).
 
