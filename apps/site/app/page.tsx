@@ -1,25 +1,33 @@
 import Image from "next/image";
-import { AccessButton, Closing, Nav } from "@/components/Chrome";
-import { Features } from "@/components/Features";
+import { AgentLogos } from "@/components/AgentLogos";
+import { AgentButton, Closing, DownloadButton, Nav } from "@/components/Chrome";
+import { Connect } from "@/components/Connect";
+import { Demo } from "@/components/Demo";
+import { Playground } from "@/components/Playground";
 import { Reel } from "@/components/Reel";
-import { SamLogo } from "@/components/SamLogo";
-
-const SKILLS = ["talking-cut", "auto-edit", "explainer-graphics", "broll", "web-references", "sound", "packaging"];
+import { AGENTS, SETUP_PROMPT } from "@/lib/agents";
 
 const FAQ = [
   [
+    "Which one should I get?",
+    "If you already use an agent like Claude Code or Codex, add Sam to it. If you want to see a timeline and move things by hand, get the Mac app. You can use both.",
+  ],
+  [
+    "Do I need an account?",
+    "Sam has no login. In your agent, Sam uses the agent you already have. The Mac app needs Claude Code, Codex or OpenCode on your Mac for its chat.",
+  ],
+  [
     "Does my footage leave my computer?",
-    "Transcribing, cutting and rendering all run on your machine. The AI model you connect sees what it needs to make decisions, such as the transcript and still frames. Online extras like ElevenLabs voices are only used if you add a key.",
+    "Transcribing, cutting and rendering run on your computer. The AI model you use sees what it needs to make decisions, such as the transcript and still frames. Web pages and stock clips come from the internet. If you add a Gemini key to the Mac app, it also sends your video and audio to Google to analyze them.",
   ],
   [
-    "Can I change the edit afterwards?",
-    "Yes. In the editor, every change lands on a normal timeline that you can drag, trim or undo. In Claude Code, just ask for the change.",
+    "What does Sam need to run in my agent?",
+    "Node 22.12 or newer, plus free tools for video, speech and graphics. Sam checks for the video, speech and graphics tools and tells your agent what is missing, so you can say yes to each install.",
   ],
   [
-    "What kind of video is it best at?",
-    "Someone talking to a camera: explainers, founder videos, podcast clips and reels.",
+    "What can Sam do to a video?",
+    "In your agent, Sam can cut pauses and mistakes, add captions, b-roll, graphics and sound, put big words behind the speaker, show web pages with the important line marked, and export for each platform. The Mac app does cuts, captions, b-roll, titles and sound. Both work best with someone talking to a camera.",
   ],
-  ["How do I get it?", "Sam is in early access. Send a message to @bluequbit on X and we’ll get you set up."],
 ];
 
 export default function Home() {
@@ -31,26 +39,62 @@ export default function Home() {
           <h1>
             Say the edit. <em>Sam makes it.</em>
           </h1>
-          <p className="lead">Sam cuts your take, then adds captions, b-roll, graphics and sound.</p>
-          <AccessButton />
-          <p className="note">For your computer, and for Claude Code</p>
-          <div className="hero-phone">
-            <div className="phone">
-              <Reel clip="cut" captions progress label="A finished reel: a barista makes coffee, with captions and a cutaway" />
-            </div>
-            <ul className="asks">
-              <li>Cut the dead air</li>
-              <li>Caption every word</li>
-              <li>Show the coffee dripping</li>
-            </ul>
-            <SamLogo className="hero-mark" />
+          <p className="lead">Sam is a video editor you talk to. Add it to the agent you already use, or get the Mac app.</p>
+          <div className="ctas">
+            <AgentButton />
+            <DownloadButton />
           </div>
+          <AgentLogos />
+          <Demo />
+        </section>
+
+        <section className="ember" id="try">
+          <h2>Try asking</h2>
+          <p className="lead">Pick a request and watch the clip change.</p>
+          <Playground />
+        </section>
+
+        <section className="ways" id="get">
+          <h2>Two ways to use Sam</h2>
+          <article className="panel way" id="agent">
+            <div>
+              <h3>In your agent</h3>
+              <p>Paste one message and your agent can edit video. Sam brings its own editing skills and runs on your computer.</p>
+              <ul className="ticks">
+                <li>No login</li>
+                <li>Free to use with the agent you have</li>
+                <li>Finished files land in your folder</li>
+              </ul>
+            </div>
+            <Connect prompt={SETUP_PROMPT} agents={AGENTS} />
+          </article>
+          <article className="panel way" id="mac">
+            <div>
+              <h3>On your Mac</h3>
+              <p>The same idea with a full timeline. Ask Sam for a change, or make it yourself.</p>
+              <ul className="ticks">
+                <li>Every edit shows up on the timeline</li>
+                <li>Drag, trim or undo anything</li>
+                <li>Exports on your Mac</li>
+              </ul>
+              <DownloadButton />
+              <p className="note">For Macs with Apple silicon</p>
+              <details className="glass first-open">
+                <summary>Opening it the first time</summary>
+                <p>
+                  Drag Sam to Applications and open it. macOS will say it can’t check the app, because this early version isn’t
+                  registered with Apple yet. Open System Settings, go to Privacy &amp; Security, and click Open Anyway.
+                </p>
+              </details>
+            </div>
+            <Image className="shot" src="/images/editor.webp" alt="Sam for Mac, with the chat on the left and the timeline under the preview" width={2000} height={1256} />
+          </article>
         </section>
 
         <section className="how" id="how">
           <div>
-            <h2>How Sam works</h2>
-            <p className="lead">Give Sam the raw take. It keeps the good parts, moves in on the action and cuts away when it helps.</p>
+            <h2>What comes back</h2>
+            <p className="lead">Sam keeps the good parts, moves in on the action and cuts away when it helps.</p>
             <dl className="stat">
               <div><dt>raw take</dt><dd>0:16</dd></div>
               <svg width="26" height="20" viewBox="0 0 26 20" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M2 10h21M15 2l8 8-8 8" /></svg>
@@ -65,65 +109,6 @@ export default function Home() {
             <figcaption><b><em>After</em></b>Cut by Sam</figcaption>
             <Reel clip="cut" captions label="The same take after Sam: shorter, captioned, with a cutaway" />
           </figure>
-        </section>
-
-        <section className="panel steps">
-          <h2>Drop it in. Ask. Post.</h2>
-          <div className="cards">
-            <article>
-              <h3>Drop in a take</h3>
-              <div className="screen"><Reel clip="film" label="A man filming himself with a ring light" /></div>
-            </article>
-            <article>
-              <h3>Tell Sam what you want</h3>
-              <div className="screen chat">
-                <p className="me">Make this a short reel. Cut the dead air and add captions.</p>
-                <p className="sam"><SamLogo className="chat-mark" />On it. Your take is 16 seconds.</p>
-                <ul>
-                  <li>Kept the 3 best parts</li>
-                  <li>Added captions</li>
-                  <li>Found a coffee close-up</li>
-                </ul>
-                <p className="sam"><SamLogo className="chat-mark" />Done. It’s 8 seconds now.</p>
-                <p className="me">Perfect, export it for Reels</p>
-              </div>
-            </article>
-            <article>
-              <h3>Post it anywhere</h3>
-              <div className="screen exports">
-                <Image src="/media/still.webp" alt="The finished video, ready to export" width={720} height={1280} />
-                <ul>
-                  <li>Reels and Shorts<span>9:16</span></li>
-                  <li>YouTube<span>16:9</span></li>
-                  <li>LinkedIn and X<span>1:1</span></li>
-                </ul>
-              </div>
-            </article>
-          </div>
-        </section>
-
-        <section className="mist adds" id="adds">
-          <h2>What Sam adds</h2>
-          <Features />
-        </section>
-
-        <section className="panel use" id="use">
-          <h2>Use it where you work</h2>
-          <div className="places">
-            <article className="glass">
-              <h3>The desktop editor</h3>
-              <p>A full timeline with Sam beside it. Ask for a change, or make it by hand.</p>
-              <Image className="shot" src="/images/editor.webp" alt="The Sam editor, with the chat on the left and the timeline below the preview" width={2000} height={1256} />
-            </article>
-            <article className="glass">
-              <h3>Inside Claude Code</h3>
-              <p>Sam plugs into Claude with its own editing skills, and renders while you keep working.</p>
-              <div className="claude">
-                <p>Cut take-3.mov into a 40 second reel. Open on the best line.</p>
-                <ul>{SKILLS.map((s) => <li key={s}>{s}</li>)}</ul>
-              </div>
-            </article>
-          </div>
         </section>
 
         <section className="panel faq" id="faq">

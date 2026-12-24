@@ -1,1 +1,8 @@
-export const DEMO_VIDEO_URL = "https://www.youtube.com/watch?v=PbdPzC5BN9s";
+export const SITE_URL = "https://sam.shubhamrasal.com";
+
+/** Built by `pnpm --filter @sam/skills-mcp pack:site`. */
+export const MCP_URL = `${SITE_URL}/sam-mcp.tgz`;
+
+/** Always the newest release; the file name must stay the same in every release. */
+export const DMG_URL = "https://github.com/Shubham-Rasal/sam-releases/releases/latest/download/SAM-arm64.dmg";
+export const RELEASES_URL = "https://github.com/Shubham-Rasal/sam-releases/releases";

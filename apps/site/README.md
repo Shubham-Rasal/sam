@@ -11,17 +11,25 @@ pnpm dev
 pnpm build
 ```
 
-Link previews use https://sam.shubhamrasal.com. Set `NEXT_PUBLIC_SITE_URL` to build for another domain.
-
-“DM for access” uses **private DM compose** only (no public tweet). Set `NEXT_PUBLIC_X_DM_RECIPIENT_ID` to your numeric X user id so the link opens a DM to you with the message prefilled (see `.env.example`).
+Link previews use https://sam.shubhamrasal.com. Set `NEXT_PUBLIC_SITE_URL` to build for another domain (see `.env.example`).
 
 ## Pages
 
-- `/` — landing
-- `/about` — about Sam
+- `/`: landing
+- `/about`: about Sam
 
-## Images
+## Downloads
 
-Editor screenshot: `public/images/editor.webp` (from `editor.png`). Share image: `public/images/og.png`.
+- **Agent (MCP + skills):** `public/sam-mcp.tgz`, served at `<site>/sam-mcp.tgz` and run with `npx`. Rebuild it with `pnpm pack:site` in `packages/skills-mcp`, then build the site. The address is `MCP_URL` in `lib/links.ts`.
+- **Mac app:** `SAM-arm64.dmg` from the latest release of [Shubham-Rasal/sam-releases](https://github.com/Shubham-Rasal/sam-releases/releases). The file name must stay the same in every release.
 
-Example clips in `public/media` are free-licence Pexels footage (30285474, 8135594, 8936261), cut with Sam’s own `cut_video` and `remove_background`.
+The per-agent setup commands are in `lib/agents.ts`.
+
+## Media
+
+- `public/media/demo.mp4` and `demo.webp`: the hero film (16:9, with sound) and its poster.
+- `public/media/take.mp4`, `cut.mp4`, `trim.mp4`, `drip.mp4` and the `.webp` posters: vertical example clips for "Try asking" and the before/after. Their caption timings are in `lib/captions.ts`.
+- `public/images/editor.webp`: Mac app screenshot (from `editor.png`).
+- `public/images/og.png`: 1200x630 share image.
+
+The example clips are free-licence Pexels footage (30285474, 8135594, 8936261).

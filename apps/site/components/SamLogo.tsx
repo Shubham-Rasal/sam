@@ -12,7 +12,7 @@ export function SamLogo({
   return (
     <Image
       src="/sam-logo.png"
-      alt="Sam"
+      alt=""
       width={1024}
       height={1024}
       priority={priority}

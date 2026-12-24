@@ -1,0 +1,57 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import type { Agent } from "@/lib/agents";
+import { AgentLogo } from "./AgentLogos";
+
+function CopyButton({ text, label, big = false }: { text: string; label: string; big?: boolean }) {
+  const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
+  useEffect(() => {
+    if (state === "idle") return;
+    const id = setTimeout(() => setState("idle"), 2000);
+    return () => clearTimeout(id);
+  }, [state]);
+  return (
+    <button
+      type="button"
+      className={big ? "btn" : "copy"}
+      onClick={async () => {
+        try {
+          // Throws when the browser denies the clipboard, or has none (plain http).
+          await navigator.clipboard.writeText(text);
+          setState("copied");
+        } catch {
+          setState("failed");
+        }
+      }}
+    >
+      <span aria-live="polite">{state === "copied" ? "Copied" : state === "failed" ? "Select it to copy" : label}</span>
+    </button>
+  );
+}
+
+/** One message that works in every agent, then the exact setup for each one. */
+export function Connect({ prompt, agents }: { prompt: string; agents: Agent[] }) {
+  const [id, setId] = useState(agents[0].id);
+  const agent = agents.find((a) => a.id === id) ?? agents[0];
+  return (
+    <div className="connect">
+      <blockquote>{prompt}</blockquote>
+      <CopyButton text={prompt} label="Copy message" big />
+      <p className="or">Or add it yourself</p>
+      <div className="tabs" role="group" aria-label="Your agent">
+        {agents.map((a) => (
+          <button key={a.id} type="button" aria-pressed={a.id === id} onClick={() => setId(a.id)}>
+            <AgentLogo id={a.id} size={20} />
+            {a.name}
+          </button>
+        ))}
+      </div>
+      <div className="code">
+        <pre tabIndex={0}><code>{agent.code}</code></pre>
+        <CopyButton key={agent.id} text={agent.code} label="Copy" />
+      </div>
+      {agent.href && <a className="textlink" href={agent.href}>Add to {agent.name} in one click</a>}
+    </div>
+  );
+}

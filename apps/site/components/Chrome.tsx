@@ -1,14 +1,20 @@
 import Link from "next/link";
-import { DEMO_VIDEO_URL } from "@/lib/links";
-import { earlyAccessHref } from "@/lib/x-early-access";
+import { DMG_URL, RELEASES_URL } from "@/lib/links";
 import { SamLogo } from "./SamLogo";
 
-export function AccessButton({ small = false }: { small?: boolean }) {
+export function DownloadButton() {
   return (
-    <a className={small ? "btn btn-small" : "btn"} href={earlyAccessHref()} target="_blank" rel="noopener noreferrer">
-      Get early access
+    <a className="btn" href={DMG_URL}>
+      <svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+        <path d="M8.500 1.500v9M4.500 7l4 4 4-4M2 15h13" />
+      </svg>
+      Download for Mac
     </a>
   );
+}
+
+export function AgentButton() {
+  return <Link className="btn btn-light" href="/#agent">Add to your agent</Link>;
 }
 
 function Brand() {
@@ -25,14 +31,13 @@ export function Nav() {
     <header className="nav">
       <Link href="/" className="glass nav-logo"><Brand /></Link>
       <nav className="glass nav-links" aria-label="Primary">
-        <Link href="/#how">How it works</Link>
-        <Link href="/#adds">What it adds</Link>
-        <Link href="/#use">Where it runs</Link>
+        <Link href="/#try">Try it</Link>
+        <Link href="/#agent">For your agent</Link>
+        <Link href="/#mac">For Mac</Link>
         <Link href="/#faq">FAQ</Link>
       </nav>
       <div className="glass nav-end">
-        <a className="nav-demo" href={DEMO_VIDEO_URL} target="_blank" rel="noopener noreferrer">Watch demo</a>
-        <AccessButton small />
+        <Link className="btn btn-small" href="/#get">Get Sam</Link>
       </div>
     </header>
   );
@@ -45,7 +50,10 @@ export function Closing() {
       <h2>
         You talk. <em>Sam edits.</em>
       </h2>
-      <AccessButton />
+      <div className="ctas">
+        <AgentButton />
+        <DownloadButton />
+      </div>
       <div className="footer">
         <div>
           <span className="footer-brand"><Brand /></span>
@@ -53,14 +61,14 @@ export function Closing() {
         </div>
         <nav aria-label="Sam">
           <b>Sam</b>
-          <Link href="/#how">How it works</Link>
-          <Link href="/#adds">What it adds</Link>
-          <Link href="/#use">Where it runs</Link>
+          <Link href="/#agent">For your agent</Link>
+          <Link href="/#mac">For Mac</Link>
+          <a href={RELEASES_URL}>All versions</a>
         </nav>
         <nav aria-label="More">
           <b>More</b>
+          <Link href="/#demo">Watch demo</Link>
           <Link href="/about">About</Link>
-          <a href={DEMO_VIDEO_URL} target="_blank" rel="noopener noreferrer">Watch demo</a>
           <a href="https://x.com/bluequbit" target="_blank" rel="noopener noreferrer">X</a>
         </nav>
       </div>

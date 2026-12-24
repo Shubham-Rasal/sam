@@ -14,7 +14,7 @@ export const viewport: Viewport = {
 
 const title = "Sam: say the edit, and Sam makes it";
 const description =
-  "Sam cuts your take, then adds captions, graphics, b-roll and sound. Use the desktop editor, or ask from Claude Code.";
+  "Sam is a video editor you talk to. Add it to Claude Code, Codex or Cursor with no login, or download the Mac app.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://sam.shubhamrasal.com"),

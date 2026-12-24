@@ -16,7 +16,7 @@ It uses two MCP extensions:
 
 ## Install
 
-Needs Node 20+, `ffmpeg`, `whisper-cpp` and (for graphics) the HyperFrames CLI.
+Needs Node 22.12+, `ffmpeg`, `whisper-cpp` and (for graphics) the HyperFrames CLI.
 
 ```bash
 brew install ffmpeg whisper-cpp
