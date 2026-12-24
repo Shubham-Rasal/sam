@@ -78,14 +78,14 @@ export default async function PostPage({ params }: Props) {
             <TrySam title="Try it on your own video" />
           </div>
         </article>
-        <section className="post-more">
+        {related.length > 0 && <section className="post-more">
           <h2>Keep reading</h2>
           <ul className="post-cards">
             {related.map((p) => (
               <li key={p.slug}><Link href={`/blog/${p.slug}`} prefetch={false}><h3>{p.title}</h3><p>{p.description}</p></Link></li>
             ))}
           </ul>
-        </section>
+        </section>}
       </main>
       <Closing />
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld).replace(/</g, "\\u003c") }} />
