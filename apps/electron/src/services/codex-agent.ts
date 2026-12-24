@@ -1,5 +1,6 @@
 /**
- * OpenAI Codex CLI agent — streams `codex exec` stdout into the shared agent IPC channels.
+ * OpenAI Codex CLI agent — uses `codex exec --json` and maps runtime events into
+ * the shared agent IPC channels used by the editor.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
@@ -8,20 +9,148 @@ import { spawn } from 'node:child_process';
 import type { AgentMainContext, AgentProvider, RunAgentParams, SessionSummary } from './agent-provider';
 import {
   appendUserAndAssistant,
+  getResumeId,
   getStoredMessages,
   listThreadsForProvider,
   loadSessionsFile,
   newUiSessionId,
+  setResumeId,
   upsertThread,
 } from './agent-session-store';
 
-const DEFAULT_MODELS = ['o4-mini', 'o3', 'o3-mini'];
+const DEFAULT_MODELS = ['gpt-5.4-mini', 'gpt-5.4', 'gpt-5.4-codex'];
 
 let currentUiSessionId: string | null = null;
 let activeChild: ReturnType<typeof spawn> | null = null;
+let streamCancelledByUser = false;
 
 function log(msg: string, ...args: unknown[]) {
   console.log(`[CodexAgent] ${msg}`, ...args);
+}
+
+type ToolStatus = 'running' | 'completed' | 'error';
+type CodexJsonEvent = { type?: string; [key: string]: unknown };
+
+function asRecord(v: unknown): Record<string, unknown> | null {
+  if (typeof v === 'object' && v !== null && !Array.isArray(v)) return v as Record<string, unknown>;
+  return null;
+}
+
+function asString(v: unknown): string | null {
+  return typeof v === 'string' ? v : null;
+}
+
+function normalizeStatus(status: string | null | undefined): ToolStatus {
+  const s = (status ?? '').trim().toLowerCase();
+  if (s === 'inprogress' || s === 'in_progress' || s === 'running' || s === 'pending') return 'running';
+  if (s === 'failed' || s === 'error' || s === 'declined') return 'error';
+  return 'completed';
+}
+
+function toolMetaFromItem(itemInput: unknown): {
+  tool: string;
+  title: string;
+  status: ToolStatus;
+  input: Record<string, unknown>;
+  output?: string;
+  error?: string;
+} | null {
+  const item = asRecord(itemInput);
+  if (!item) return null;
+  const type = asString(item.type) ?? 'tool';
+  const lowerType = type.toLowerCase();
+
+  if (lowerType === 'commandexecution') {
+    const command = asString(item.command) ?? 'command';
+    const status = normalizeStatus(asString(item.status));
+    const input: Record<string, unknown> = {
+      command,
+      cwd: asString(item.cwd) ?? '',
+    };
+    const output = asString(item.aggregatedOutput) ?? undefined;
+    const error = status === 'error' ? asString(item.aggregatedOutput) ?? undefined : undefined;
+    return {
+      tool: 'shell',
+      title: command,
+      status,
+      input,
+      ...(output ? { output } : {}),
+      ...(error ? { error } : {}),
+    };
+  }
+
+  if (lowerType === 'mcptoolcall' || lowerType === 'dynamictoolcall' || lowerType === 'collabagenttoolcall') {
+    const toolName = asString(item.tool) ?? (lowerType === 'mcptoolcall' ? 'mcp_tool' : 'tool');
+    const status = normalizeStatus(asString(item.status));
+    const input = (asRecord(item.arguments) ?? {}) as Record<string, unknown>;
+
+    const resultObj = asRecord(item.result);
+    const content = Array.isArray(resultObj?.content) ? resultObj?.content : null;
+    const output =
+      asString(item.result) ??
+      (content ? JSON.stringify(content) : null) ??
+      (Array.isArray(item.contentItems) ? JSON.stringify(item.contentItems) : null) ??
+      undefined;
+
+    const errorObj = asRecord(item.error);
+    const error = asString(errorObj?.message) ?? (status === 'error' ? asString(item.error) ?? undefined : undefined);
+
+    return {
+      tool: toolName,
+      title: toolName,
+      status,
+      input,
+      ...(output ? { output } : {}),
+      ...(error ? { error } : {}),
+    };
+  }
+
+  if (lowerType === 'filechange') {
+    const status = normalizeStatus(asString(item.status));
+    const changes = Array.isArray(item.changes) ? item.changes : [];
+    return {
+      tool: 'apply_patch',
+      title: 'apply_patch',
+      status,
+      input: { changesCount: changes.length },
+      ...(changes.length > 0 ? { output: JSON.stringify(changes) } : {}),
+    };
+  }
+
+  return null;
+}
+
+const TEXT_DELTA_TYPES = new Set([
+  'agent_message_delta',
+  'agentmessagedelta',
+  'agent_message.delta',
+  'agent.message.delta',
+  'content.delta',
+  'text_delta',
+  'assistant_message_delta',
+]);
+
+const REASONING_DELTA_TYPES = new Set([
+  'reasoning_text_delta',
+  'reasoningsummarytextdelta',
+  'reasoning_summary_text_delta',
+  'reasoning_content_delta',
+  'codex/event/reasoning_content_delta',
+]);
+
+export function parseCodexJsonLine(
+  line: string
+): { kind: 'json'; event: CodexJsonEvent } | { kind: 'text'; text: string } {
+  try {
+    const parsed = JSON.parse(line) as unknown;
+    const ev = asRecord(parsed);
+    if (ev && typeof ev.type === 'string') {
+      return { kind: 'json', event: ev };
+    }
+  } catch {
+    /* non-JSON line */
+  }
+  return { kind: 'text', text: line };
 }
 
 function modelPath(workspaceFolder: string | null): string | null {
@@ -54,16 +183,27 @@ export async function runCodexAgent(params: RunAgentParams): Promise<void> {
   const cwd = workspaceFolder || process.cwd();
   const binaryPath = ctx.codexBinaryPath.trim() || 'codex';
   const model = (await readModel(ctx, workspaceFolder)).trim() || DEFAULT_MODELS[0]!;
+  const resumeId = sessionId ? await getResumeId(workspaceFolder, sessionId) : undefined;
 
   if (sessionId) currentUiSessionId = sessionId;
 
-  const fullPrompt = prompt;
-
   const shell = process.platform === 'win32';
-  /** Codex CLI flags vary by version; model is passed via env for compatibility. */
-  const args = ['exec'];
+  const args = resumeId
+    ? ['exec', 'resume', resumeId, '-', '--json', '--skip-git-repo-check', '--model', model]
+    : ['exec', '-', '--json', '--skip-git-repo-check', '--model', model];
+  if (agentMode === 'explore') {
+    args.push('--sandbox', 'read-only');
+  } else {
+    args.push('--sandbox', 'workspace-write');
+  }
 
-  let out = '';
+  log(`run mode=${agentMode} cwd=${cwd} model=${model} resume=${resumeId ? 'yes' : 'no'}`);
+  streamCancelledByUser = false;
+  let stdoutBuffer = '';
+  let assistantText = '';
+  let assistantReasoning = '';
+  let discoveredThreadId: string | null = null;
+  let lastCodexError: string | null = null;
 
   await new Promise<void>((resolve, reject) => {
     const child = spawn(binaryPath, args, {
@@ -79,19 +219,88 @@ export async function runCodexAgent(params: RunAgentParams): Promise<void> {
     });
     activeChild = child;
 
-    child.stdin?.write(fullPrompt, 'utf-8');
+    child.stdin?.write(prompt, 'utf-8');
     child.stdin?.end();
 
     child.stdout?.on('data', (chunk: Buffer | string) => {
-      const s = chunk.toString();
-      out += s;
-      send('agent:stream:delta', { kind: 'text', delta: s });
+      stdoutBuffer += chunk.toString();
+      const lines = stdoutBuffer.split(/\r?\n/);
+      stdoutBuffer = lines.pop() ?? '';
+
+      for (const raw of lines) {
+        const line = raw.trim();
+        if (!line) continue;
+        const parsed = parseCodexJsonLine(line);
+        if (parsed.kind === 'text') {
+          send('agent:stream:delta', { kind: 'text', delta: `${parsed.text}\n` });
+          assistantText += `${parsed.text}\n`;
+          continue;
+        }
+
+        const ev = parsed.event;
+        const typeRaw = (asString(ev.type) ?? '').trim();
+        const type = typeRaw.toLowerCase();
+
+        if (type === 'thread.started') {
+          const threadId = asString(ev.thread_id) ?? asString(ev.threadId);
+          if (threadId) discoveredThreadId = threadId;
+          continue;
+        }
+
+        if (TEXT_DELTA_TYPES.has(type)) {
+          const delta = asString(ev.delta) ?? asString(ev.text) ?? '';
+          if (delta) {
+            send('agent:stream:delta', { kind: 'text', delta });
+            assistantText += delta;
+          }
+          continue;
+        }
+
+        if (REASONING_DELTA_TYPES.has(type)) {
+          const delta = asString(ev.delta) ?? asString(ev.text) ?? '';
+          if (delta) {
+            send('agent:stream:delta', { kind: 'reasoning', delta });
+            assistantReasoning += delta;
+          }
+          continue;
+        }
+
+        if (type === 'item.started' || type === 'item.completed' || type === 'item.updated') {
+          const item = ev.item;
+          const meta = toolMetaFromItem(item);
+          if (meta) {
+            send('agent:tool', {
+              tool: meta.tool,
+              status: meta.status,
+              title: meta.title,
+              input: meta.input,
+              ...(meta.output ? { output: meta.output } : {}),
+              ...(meta.error ? { error: meta.error } : {}),
+            });
+          }
+          continue;
+        }
+
+        if (type === 'error') {
+          const message = asString(ev.message) ?? asString(ev.error) ?? 'Codex error';
+          if (/reconnecting/i.test(message)) {
+            send('agent:stream:delta', { kind: 'text', delta: `\n${message}\n` });
+          } else {
+            lastCodexError = message;
+            send('agent:stream:error', { error: message });
+          }
+          continue;
+        }
+      }
     });
     child.stderr?.on('data', (chunk: Buffer | string) => {
       const s = chunk.toString();
-      if (s.trim()) {
-        send('agent:stream:delta', { kind: 'text', delta: `\n${s}` });
+      const trimmed = s.trim();
+      if (!trimmed) return;
+      if (/failed to connect to websocket/i.test(trimmed)) {
+        lastCodexError = trimmed;
       }
+      send('agent:stream:delta', { kind: 'text', delta: `\n${s}` });
     });
 
     child.on('error', (err) => {
@@ -101,9 +310,14 @@ export async function runCodexAgent(params: RunAgentParams): Promise<void> {
 
     child.on('close', (code) => {
       activeChild = null;
+      if (streamCancelledByUser) {
+        resolve();
+        return;
+      }
       if (code !== 0 && code !== null) {
-        send('agent:stream:error', { error: `Codex exited with code ${code}` });
-        reject(new Error(`Codex exited with code ${code}`));
+        const message = lastCodexError ?? `Codex exited with code ${code}`;
+        send('agent:stream:error', { error: message });
+        reject(new Error(message));
         return;
       }
       resolve();
@@ -120,19 +334,28 @@ export async function runCodexAgent(params: RunAgentParams): Promise<void> {
     throw err;
   });
 
+  if (sessionId && discoveredThreadId) {
+    await setResumeId(workspaceFolder, sessionId, discoveredThreadId);
+  }
+
   if (sessionId && workspaceFolder) {
     const title = prompt.slice(0, 80).trim() || 'Chat';
     await upsertThread(workspaceFolder, 'codex', sessionId, title);
-    if (out.trim()) {
-      await appendUserAndAssistant(workspaceFolder, sessionId, prompt, out.trim());
+    const assistantOut = [assistantReasoning && `(thought)\n${assistantReasoning}\n\n`, assistantText]
+      .filter(Boolean)
+      .join('')
+      .trim();
+    if (assistantOut) {
+      await appendUserAndAssistant(workspaceFolder, sessionId, prompt, assistantOut);
     }
   }
 
-  send('agent:stream:done', { cancelled: false });
+  send('agent:stream:done', { cancelled: streamCancelledByUser });
 }
 
 async function cancelCodexAgent(): Promise<void> {
   if (activeChild && !activeChild.killed) {
+    streamCancelledByUser = true;
     try {
       activeChild.kill('SIGTERM');
     } catch {

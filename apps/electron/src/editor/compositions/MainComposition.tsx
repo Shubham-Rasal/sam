@@ -36,11 +36,23 @@ import { PreviewFrame } from '../preview-frame';
 const FPS = 30;
 const ADJ_EPS = 1 / (FPS * 2); // half a frame — tolerates float drift without joining clips with real gaps
 
-function getFileUrl(path: string): string {
+const MediaBaseUrlContext = React.createContext<string | null>(null);
+
+function getFileUrl(filePath: string, mediaBaseUrl?: string | null): string {
   if (typeof window !== 'undefined' && window.electronAPI?.getFileUrl) {
-    return window.electronAPI.getFileUrl(path);
+    return window.electronAPI.getFileUrl(filePath);
   }
-  return path;
+  // During Remotion headless export, window.electronAPI is unavailable.
+  // Rewrite absolute paths to go through the local media HTTP server.
+  if (mediaBaseUrl && (filePath.startsWith('/') || /^[A-Za-z]:[\\/]/.test(filePath))) {
+    return `${mediaBaseUrl.replace(/\/$/, '')}/media?path=${encodeURIComponent(filePath)}`;
+  }
+  return filePath;
+}
+
+function useFileUrl(filePath: string): string {
+  const mediaBaseUrl = React.useContext(MediaBaseUrlContext);
+  return getFileUrl(filePath, mediaBaseUrl);
 }
 
 function clipTimelineDurationSec(clip: Clip): number {
@@ -138,7 +150,7 @@ interface ClipVideoInnerProps {
 }
 
 const ClipVideoInner: React.FC<ClipVideoInnerProps> = ({ clip, width, height, muted, trimBefore, trimAfter }) => {
-  const src = getFileUrl(clip.videoPath);
+  const src = useFileUrl(clip.videoPath);
   const filter = colorGradeToFilter(clip.colorGrade);
   const media = isImageClip(clip) ? (
     <Img src={src} style={{ width, height, objectFit: 'contain' }} />
@@ -566,15 +578,42 @@ function TextClipLayer({
   );
 }
 
+interface AudioClipSequenceProps {
+  audioClip: NonNullable<EditSpec['audioClips']>[number];
+  spec: EditSpec;
+  exportAudioGain: number;
+}
+
+const AudioClipSequence: React.FC<AudioClipSequenceProps> = ({ audioClip, spec, exportAudioGain }) => {
+  const src = useFileUrl(audioClip.audioPath);
+  const fromFrame = Math.round(audioClip.start * FPS);
+  const trimBeforeSec = audioClip.trimBefore ?? 0;
+  const clipDurationSec = audioClip.end - audioClip.start;
+  const trimAfterSec = audioClip.trimAfter ?? trimBeforeSec + clipDurationSec;
+  const trimBefore = Math.round(trimBeforeSec * FPS);
+  const trimAfter = Math.round(trimAfterSec * FPS);
+  const durationInFramesAudio = Math.max(1, trimAfter - trimBefore);
+  const track = spec.tracks?.find((t) => t.id === audioClip.trackId);
+  const trackVolume = track?.type === 'audio' ? (track.volume ?? 1) : 1;
+  const volume = track?.muted ? 0 : (audioClip.volume ?? 1) * trackVolume * exportAudioGain;
+  return (
+    <Sequence from={fromFrame} durationInFrames={durationInFramesAudio} name={`Audio ${audioClip.id}`}>
+      <Audio src={src} trimBefore={trimBefore} trimAfter={trimAfter} volume={volume} />
+    </Sequence>
+  );
+};
+
 interface MainCompositionProps {
   spec: EditSpec;
   /** Workspace root for loading `.sam/fonts` in preview. */
   workspaceFolder?: string | null;
   /** Master output gain (1 = 100%). Applied to all audio clips. */
   exportAudioGain?: number;
+  /** Local HTTP server base URL (main process) so headless Chrome can load absolute file paths. */
+  mediaBaseUrl?: string | null;
 }
 
-export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspaceFolder, exportAudioGain = 1 }) => {
+export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspaceFolder, exportAudioGain = 1, mediaBaseUrl }) => {
   const { width, height } = useVideoConfig();
   const videoTracks = getVideoTracksCompositionOrder(spec);
   const audioClips = spec.audioClips ?? [];
@@ -589,40 +628,14 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspac
   );
 
   return (
+    <MediaBaseUrlContext.Provider value={mediaBaseUrl ?? null}>
     <AbsoluteFill style={{ backgroundColor: '#000' }}>
       <ProjectFontFaces workspaceFolder={workspaceFolder} spec={spec} />
       {videoContent}
 
-      {(() => {
-        return audioClips.map((audioClip) => {
-          const fromFrame = Math.round(audioClip.start * FPS);
-          const trimBeforeSec = audioClip.trimBefore ?? 0;
-          const clipDurationSec = audioClip.end - audioClip.start;
-          const trimAfterSec = audioClip.trimAfter ?? trimBeforeSec + clipDurationSec;
-          const trimBefore = Math.round(trimBeforeSec * FPS);
-          const trimAfter = Math.round(trimAfterSec * FPS);
-          const durationInFramesAudio = Math.max(1, trimAfter - trimBefore);
-          const track = spec.tracks?.find((t) => t.id === audioClip.trackId);
-          const trackVolume = track?.type === 'audio' ? (track.volume ?? 1) : 1;
-          const volume = track?.muted ? 0 : (audioClip.volume ?? 1) * trackVolume * exportAudioGain;
-
-          return (
-            <Sequence
-              key={audioClip.id}
-              from={fromFrame}
-              durationInFrames={durationInFramesAudio}
-              name={`Audio ${audioClip.id}`}
-            >
-              <Audio
-                src={getFileUrl(audioClip.audioPath)}
-                trimBefore={trimBefore}
-                trimAfter={trimAfter}
-                volume={volume}
-              />
-            </Sequence>
-          );
-        });
-      })()}
+      {audioClips.map((audioClip) => (
+        <AudioClipSequence key={audioClip.id} audioClip={audioClip} spec={spec} exportAudioGain={exportAudioGain} />
+      ))}
 
       {getTextTracks(spec).flatMap((track) =>
         getTextClipsForTrack(spec, track.id).map((tc) => {
@@ -643,6 +656,7 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspac
         })
       )}
     </AbsoluteFill>
+    </MediaBaseUrlContext.Provider>
   );
 };
 
