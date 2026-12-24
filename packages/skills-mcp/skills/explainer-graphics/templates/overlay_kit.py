@@ -578,7 +578,7 @@ class Film:
         for n, (path, t0, vol) in enumerate(sorted(self.sfx_list, key=lambda x: x[1])):
             src = self.asset(path, 'sfx')
             d = round(min(self._dur(path), self.total - t0), 2)
-            if d < 0.1:
+            if d <= 0:  # starts past the end; short effects (a 0.05 s click) are kept
                 continue
             lane = next((i for i, end in enumerate(lanes) if end <= t0), None)
             if lane is None:
@@ -689,7 +689,8 @@ class Film:
             groups.append(cur)
         caps, ctl = [], []
         for gi, g in enumerate(groups):
-            s, e = max(g[0]['s'], 0.05), g[-1]['e'] + 0.15
+            # A word's measured start can run late, leaving the last one a tenth of a second: keep it up long enough to read.
+            s, e = max(g[0]['s'], 0.05), min(max(g[-1]['e'] + 0.15, g[-1]['s'] + 0.45), self.total)
             if gi + 1 < len(groups):
                 e = min(e, groups[gi + 1][0]['s'] - 0.01)
             if self._covered(s):

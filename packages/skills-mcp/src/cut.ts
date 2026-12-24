@@ -167,7 +167,10 @@ export async function cut(o: CutOptions) {
   const voice = join(parts, 'voice.wav');
   const comp = o.compress === false ? '' : ',acompressor=threshold=-26dB:ratio=4:attack=8:release=120:knee=4:makeup=6,alimiter=limit=0.89:level=false';
   const dn = ({ 0: '', 1: ',afftdn=nr=10:nf=-40:tn=1', 2: ',afftdn=nr=20:nf=-35:tn=1' } as const)[o.denoise ?? 1];
-  await run(ff, ['-hide_banner', '-y', '-i', o.audio?.path ?? o.source, '-map', '0:a:0', '-vn', '-af', `aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=75:p=2${dn}${comp}`, '-c:a', 'pcm_s16le', voice], { signal: o.signal });
+  // A clip with no sound (stock b-roll, a screen recording) is cut with a silent track.
+  const silent = !o.audio && !p.acodec;
+  const input = silent ? ['-f', 'lavfi', '-t', String(p.duration), '-i', 'anullsrc=r=48000:cl=stereo'] : ['-i', o.audio?.path ?? o.source];
+  await run(ff, ['-hide_banner', '-y', ...input, '-map', '0:a:0', '-vn', '-af', `aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=75:p=2${dn}${comp}`, '-c:a', 'pcm_s16le', voice], { signal: o.signal });
   const off = o.audio?.offset ?? 0;
 
   // 2. Every piece rendered on its own (in parallel), a whole number of frames long so audio never drifts.
@@ -203,7 +206,7 @@ export async function cut(o: CutOptions) {
   o.progress?.('joining');
   const list = join(parts, 'list.txt');
   writeFileSync(list, pieces.map((x) => `file '${x.file.replace(/'/g, "'\\''")}'`).join('\n') + '\n');
-  const loud = o.lufs === null ? [] : ['-af', `loudnorm=I=${o.lufs ?? -14}:TP=-1.5:LRA=${o.compress === false ? 11 : 5},aresample=48000`];
+  const loud = o.lufs === null || silent ? [] : ['-af', `loudnorm=I=${o.lufs ?? -14}:TP=-1.5:LRA=${o.compress === false ? 11 : 5},aresample=48000`];
   await run(ff, ['-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0:v:0', '-map', '0:a:0',
     '-c:v', 'libx264', '-preset', 'medium', '-crf', String(o.crf ?? 18), '-pix_fmt', 'yuv420p', '-r', String(fps),
     ...loud, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', o.out], {

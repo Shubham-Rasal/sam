@@ -25,6 +25,7 @@ version quickly, show it, change what they say. Do not grade your own work in a 
 | Cut a talking clip down: hook, tight cuts, punch-ins | `talking-cut` |
 | "Auto edit this" / a reel from a talking clip: effects every few seconds, placed and checked for you | `auto-edit` |
 | Infographics, big numbers, lists, comparisons over a talking video; animated captions | `explainer-graphics` |
+| A motion-graphics film from scratch: product demo, launch, how it works | `motion-film` |
 | Stock b-roll from the internet | `broll` |
 | Screenshots of an article, docs or a post with highlighted lines | `web-references` |
 | Sound effects, music bed, loudness | `sound` |

@@ -7,7 +7,8 @@ renders on your machine. Nothing is uploaded.
 It uses two MCP extensions:
 
 - **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `talking-cut`,
-  `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `sound`, `packaging`) is served by the server itself, so
+  `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `motion-film`, `sound`,
+  `packaging`) is served by the server itself, so
   installing the server installs the skills. In Claude Code they appear as `sam:<skill>`.
 - **Tasks** (`io.modelcontextprotocol/tasks`): transcribing, cutting, checking and rendering return a task
   right away and run in the background; Claude Code polls them and shows progress in `/tasks`. Clients
@@ -25,37 +26,41 @@ brew install ffmpeg whisper-cpp
 npm i -g hyperframes
 ```
 
-From the repo root:
+Add Sam to your agent. There is no login:
 
 ```bash
-pnpm install && pnpm --filter @sam/skills-mcp build
+claude mcp add sam -s user -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
 ```
 
 ```bash
-claude mcp add sam -s user -- node "$PWD/packages/skills-mcp/dist/index.js"
+codex mcp add sam -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
 ```
 
-MCP skills need Claude Code 2.1.331 or later. Run the `sam_status` tool once: it checks every dependency and
+Any other client that runs local MCP servers takes the same `npx -y …` command.
+
+Skills load over MCP in Claude Code 2.1.331 or later; other agents read them with `read_skill`. Run the `sam_status` tool once: it checks every dependency and
 prints the command to download a whisper model into `~/.sam/models` (large-v3-turbo is recommended).
 
 ## Tools
 
 | Tool | What it does |
 | --- | --- |
+| `read_skill` | Reads a skill as text, for agents that don't support skills over MCP |
 | `sam_status` | Checks ffmpeg, whisper, model, HyperFrames, Chrome; prints install commands |
 | `set_clips_folder`, `list_footage`, `probe_media` | Find and inspect footage |
-| `new_project` | `source/`, `work/`, `exports/` and a `project.json` |
+| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
 | `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, crops that find the face; writes an edit map on the export clock |
 | `analyze_clip` *(task)* | Head box each second, shot changes, numbers said, pace, target effect count; feeds the overlay kit |
-| `view_frames`, `measure_loudness` | Look and listen checks |
+| `make_sfx` | Synthesizes a whoosh, pop, click, impact and riser, free to publish |
+| `view_frames`, `measure_loudness` | Look (single frames, or contact sheets of the whole video) and listen checks |
 | `review_effects` | Three frames of every effect in a render, for a look-and-fix loop |
 | `check_composition`, `render_composition` *(tasks)* | HyperFrames lint, layout and render |
 | `capture_page` *(task)* | Screenshots of a web page with marked lines, for "on screen" references |
 | `render_still` | HTML to PNG (thumbnails) |
 | `remove_background` *(task)* | Cut the speaker out of a clip |
-| `export_for` *(task)* | Platform presets (YouTube, Shorts, Reels, TikTok, LinkedIn, X) |
+| `export_for` *(task)* | Platform presets (YouTube, Shorts, Reels, TikTok, LinkedIn, X), with an optional size limit |
 
 ## How an edit runs
 
@@ -69,6 +74,19 @@ Because everything is keyed to phrases, re-cutting and re-running the build scri
 
 ## Develop
 
+To run it from a checkout:
+
+```bash
+pnpm install && pnpm --filter @sam/skills-mcp build
+```
+
+```bash
+claude mcp add sam -s user -- node "$PWD/packages/skills-mcp/dist/index.js"
+```
+
+`pnpm --filter @sam/skills-mcp pack:site` builds the public download, `apps/site/public/sam-mcp.tgz`. Everything in
+`dist/` and `skills/` becomes public with it.
+
 ```bash
 pnpm --filter @sam/skills-mcp test
 ```
@@ -78,4 +96,4 @@ cancel, unknown id) on a generated clip. `npx tsx scripts/call.ts <tool> '<json>
 
 ## Licence
 
-MIT. Skills and code are original. Sound effects and stock footage are not included; bring your own.
+MIT. Skills and code are original. Stock footage and recorded sound effects are not included; `make_sfx` synthesizes a basic effect kit.

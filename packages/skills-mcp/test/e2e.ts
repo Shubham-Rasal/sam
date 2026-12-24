@@ -9,7 +9,7 @@
  */
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -137,6 +137,22 @@ const timing = join(OUT, 'timing.json');
 writeFileSync(timing, JSON.stringify([{ id: 'a', s: 0.2, e: 1.6, kind: 'title' }, { id: 'b', s: 1.8, e: 3, kind: 'full' }]));
 const rv: any = await rpc('tools/call', { name: 'review_effects', arguments: { video: cutOut, timing_json: timing } });
 ok(rv.result?.content?.filter((x: any) => x.type === 'image').length === 1, 'review_effects returns a sheet');
+
+// a clip with no sound, generated effects, a size-capped export, contact sheets and the kit in a new project
+const mute = join(OUT, 'mute.mp4');
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', cutOut, '-an', '-c:v', 'copy', mute]);
+const mc: any = await asTask('cut_video', { source: mute, out: join(OUT, 'mute-cut.mp4'), ranges: [{ from: 0, to: 2 }] });
+ok(mc.final?.status === 'completed' && !mc.final.result.isError, 'cut_video takes a clip with no audio');
+const fx: any = await rpc('tools/call', { name: 'make_sfx', arguments: { out_dir: join(OUT, 'sfx') } });
+const kit = Object.values<string>(fx.result?.structuredContent?.sfx_kit ?? {});
+ok(kit.length === 5 && kit.every((f) => existsSync(f)), 'make_sfx writes five effects');
+const small = join(OUT, 'small.mp4');
+const sx: any = await asTask('export_for', { path: cutOut, platform: 'x', out: small, max_mb: 1 });
+ok(sx.final?.status === 'completed' && statSync(small).size <= 1e6, 'export_for keeps under max_mb');
+const sheet: any = await rpc('tools/call', { name: 'view_frames', arguments: { path: cutOut, every: 0.5 } });
+ok(sheet.result?.content?.filter((x: any) => x.type === 'image').length >= 1, 'view_frames every -> contact sheet');
+const np: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'p', root: OUT, sources: [clip] } });
+ok(!np.result?.isError && existsSync(join(OUT, 'p', 'work', 'overlay_kit.py')), 'new_project includes the graphics kit');
 
 // cancel: start an export and cancel it at once
 const ex = await rpc('tools/call', { name: 'export_for', arguments: { path: cutOut, platform: 'youtube', out: join(OUT, 'yt.mp4') } });

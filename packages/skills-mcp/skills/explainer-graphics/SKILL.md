@@ -11,7 +11,7 @@ panels, b-roll, captions and sound effects, each keyed to a phrase.
 
 ## Set up
 
-1. Copy `templates/overlay_kit.py` (read it from this skill) into `<project>/work/`.
+1. `new_project` already put the kit at `<project>/work/overlay_kit.py` (for an older project, copy\n   `templates/overlay_kit.py` from this skill there). Import it; do not retype it.
 2. Write `<project>/work/build.py` that imports `Film`, places beats, calls `captions()` and `write()`.
    Run it with `python3 work/build.py`. It prints every graphic's window; fix any it rejects.
 3. `check_composition` on `work/hf`, fix what it reports, then `render_composition` (`draft` first).

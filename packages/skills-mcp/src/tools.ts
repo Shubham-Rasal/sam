@@ -1,15 +1,18 @@
 /** Sam's tools. Everything runs on this computer; long work answers with an MCP task. */
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, mkdtempSync, rmSync, copyFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { capturePage, renderStill } from './browser.js';
 import { cut } from './cut.js';
+import { makeSfx } from './sfx.js';
 import { analyze, stillsSheet } from './analyze.js';
 import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, VIDEO_EXT, whisperModel } from './media.js';
 import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
 import { errorResult, runJob, type CallToolResult } from './tasks.js';
+
+const OVERLAY_KIT = join(process.env.SAM_SKILLS ?? join(import.meta.dirname, '..', 'skills'), 'explainer-graphics', 'templates', 'overlay_kit.py');
 
 const text = (t: string, structured?: Record<string, unknown>): CallToolResult => ({
   content: [{ type: 'text', text: t }],
@@ -200,7 +203,10 @@ export function registerTools(mcp: McpServer) {
       const pj = join(dir, 'project.json');
       const prev = existsSync(pj) ? JSON.parse(readFileSync(pj, 'utf8')) : {};
       writeFileSync(pj, JSON.stringify({ name, created: prev.created ?? new Date().toISOString(), sources: srcs, versions: prev.versions ?? [] }, null, 1));
-      return text(`Project at ${dir}\nsources: ${linked.join(', ')}\nPut transcripts and cuts in work/, finished videos in exports/ (v1.mp4, v2.mp4, ...).`, { dir, sources: linked });
+      // The graphics kit goes in with the project, so a build script can import it without anyone retyping it.
+      const kit = join(dir, 'work', 'overlay_kit.py');
+      if (!existsSync(kit)) copyFileSync(OVERLAY_KIT, kit);
+      return text(`Project at ${dir}\nsources: ${linked.join(', ')}\ngraphics kit: ${kit}\nPut transcripts and cuts in work/, finished videos in exports/ (v1.mp4, v2.mp4, ...).`, { dir, sources: linked });
     },
   );
 
@@ -325,18 +331,20 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Look at frames',
       description:
-        'Pull frames from a video and return them as images, to check framing, a punch-in, a graphic or a caption with your own eyes. Give exact times, or a count spread evenly across the video. At most 12 frames.',
+        'Pull frames from a video and return them as images, to check framing, a punch-in, a graphic or a caption with your own eyes. Give exact times, or a count spread evenly across the video. At most 12 frames. Pass `every` instead for contact sheets of the whole video (one frame every N seconds): the way to look for overlaps, clipped text, empty frames and dead holds in a motion-graphics film.',
       inputSchema: z.object({
         path: z.string(),
         times: z.array(z.number().min(0)).max(12).optional(),
         count: z.number().int().min(1).max(12).default(6),
         width: z.number().int().min(160).max(1280).default(640),
+        every: z.number().min(0.1).optional().describe('Contact sheets instead: one frame every this many seconds, tiled left to right'),
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ path, times, count, width }) => {
+    async ({ path, times, count, width, every }) => {
       const f = exists(path);
       const p = await probe(f);
+      if (every) return { content: await contactSheets(f, p.duration, every, (p.width ?? 0) < (p.height ?? 0)) };
       const ts = times?.length ? times : Array.from({ length: count }, (_, i) => ((i + 0.5) * p.duration) / count);
       const tmp = mkdtempSync(join(tmpdir(), 'sam-frames-'));
       try {
@@ -351,6 +359,20 @@ export function registerTools(mcp: McpServer) {
       } finally {
         rmSync(tmp, { recursive: true, force: true });
       }
+    },
+  );
+
+  tool(
+    'make_sfx',
+    {
+      title: 'Make sound effects',
+      description:
+        'Synthesize a small sound-effect kit on this computer (whoosh, pop, click, impact, riser WAVs). Free to publish: nothing is downloaded or licensed. Pass the paths as the overlay kit\'s sfx_kit, or place them as <audio> in a composition. Use it when the person has no effects of their own.',
+      inputSchema: z.object({ out_dir: z.string().describe('e.g. <project>/work/sfx') }),
+    },
+    async ({ out_dir }) => {
+      const files = await makeSfx(expand(out_dir));
+      return text(Object.entries(files).map(([k, v]) => `${k}: ${v}`).join('\n'), { sfx_kit: files });
     },
   );
 
@@ -591,10 +613,10 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Export for a platform',
       description:
-        'Re-encode a finished video for one platform (youtube, instagram, tiktok, x, linkedin): right size, frame rate cap, bitrate and -14 LUFS audio. The shape never changes. Runs as a task.',
-      inputSchema: z.object({ path: z.string(), platform: z.enum(['youtube', 'instagram', 'tiktok', 'x', 'linkedin']), out: z.string().optional() }),
+        'Re-encode a finished video for one platform (youtube, instagram, tiktok, x, linkedin): right size, frame rate cap, bitrate and -14 LUFS audio. The shape never changes. Pass max_mb when the file must fit a limit (a website, an email, a chat upload). Runs as a task.',
+      inputSchema: z.object({ path: z.string(), platform: z.enum(['youtube', 'instagram', 'tiktok', 'x', 'linkedin']), out: z.string().optional(), max_mb: z.number().positive().optional().describe('Largest file size to produce, MB (two-pass encode)') }),
     },
-    async ({ path, platform, out }, ctx) =>
+    async ({ path, platform, out, max_mb }, ctx) =>
       runJob(ctx, 'export', async (job) => {
         const f = exists(path);
         const p = await probe(f);
@@ -603,16 +625,50 @@ export function registerTools(mcp: McpServer) {
         const short = Math.min(p.width ?? 1920, p.height ?? 1080);
         const scale = short > spec.maxShort ? (p.width! <= p.height! ? `scale=${spec.maxShort}:-2` : `scale=-2:${spec.maxShort}`) : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
         const fps = Math.min(p.fps ?? 30, spec.fps);
-        await run(
-          need('ffmpeg'),
-          ['-hide_banner', '-y', '-i', f, '-vf', `${scale},fps=${fps}`, '-c:v', 'libx264', '-preset', 'slow', '-crf', String(spec.crf), '-maxrate', spec.maxrate, '-bufsize', spec.maxrate.replace('M', '') + '0M',
-            '-pix_fmt', 'yuv420p', '-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', o],
-          { signal: job.signal },
-        );
+        const video = ['-hide_banner', '-y', '-i', f, '-vf', `${scale},fps=${fps}`, '-c:v', 'libx264', '-preset', 'slow', '-pix_fmt', 'yuv420p'];
+        const audio = ['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-c:a', 'aac', '-b:a', max_mb ? '128k' : '192k', '-ar', '48000', '-movflags', '+faststart', o];
+        if (!max_mb) {
+          await run(need('ffmpeg'), [...video, '-crf', String(spec.crf), '-maxrate', spec.maxrate, '-bufsize', spec.maxrate.replace('M', '') + '0M', ...audio], { signal: job.signal });
+        } else {
+          // Spend the size budget on the picture, less the audio and 5 % for the container and overshoot.
+          const kbps = Math.floor((max_mb * 8000 * 0.95) / p.duration - (p.acodec ? 128 : 0));
+          if (kbps < 100) throw new Error(`${max_mb} MB is too small for ${fmtTime(p.duration)} of video.`);
+          const tmp = mkdtempSync(join(tmpdir(), 'sam-export-'));
+          try {
+            const rate = ['-b:v', `${kbps}k`, '-passlogfile', join(tmp, 'x264'), '-pass'];
+            await run(need('ffmpeg'), [...video, ...rate, '1', '-an', '-f', 'null', '-'], { signal: job.signal });
+            await run(need('ffmpeg'), [...video, ...rate, '2', ...audio], { signal: job.signal });
+          } finally {
+            rmSync(tmp, { recursive: true, force: true });
+          }
+        }
         const q = await probe(o);
         return text(`${platform}: ${o} (${q.width}x${q.height} @ ${q.fps}, ${fmtBytes(q.sizeBytes)})`, { out: o });
       }),
   );
+}
+
+/** The whole video as tiled frames, 16 to a sheet (32 for vertical), at most 6 sheets; times are listed, not burned in. */
+async function contactSheets(f: string, duration: number, every: number, portrait: boolean) {
+  const [cols, rows, cell] = portrait ? [8, 4, 216] : [4, 4, 480];
+  const step = Math.max(every, duration / (cols * rows * 6));
+  const times = Array.from({ length: Math.max(1, Math.ceil(duration / step - 1e-6)) }, (_, i) => i * step);
+  const tmp = mkdtempSync(join(tmpdir(), 'sam-sheet-'));
+  try {
+    const content: Array<Record<string, unknown>> = [];
+    for (let s = 0; s * cols * rows < times.length; s++) {
+      const page = times.slice(s * cols * rows, (s + 1) * cols * rows);
+      for (const [i, t] of page.entries())
+        await run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', Math.min(t, Math.max(0, duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cell}:-2`, '-q:v', '4', join(tmp, `s${s}_${String(i).padStart(3, '0')}.jpg`)]);
+      const sheet = join(tmp, `sheet${s}.jpg`);
+      await run(need('ffmpeg'), ['-hide_banner', '-y', '-framerate', '1', '-i', join(tmp, `s${s}_%03d.jpg`), '-vf', `tile=${cols}x${rows}:padding=6:color=black`, '-frames:v', '1', '-q:v', '4', sheet]);
+      content.push({ type: 'text', text: `${cols} across, left to right then down: ${page.map((t) => t.toFixed(2)).join(', ')} s` });
+      content.push({ type: 'image', data: readFileSync(sheet).toString('base64'), mimeType: 'image/jpeg' });
+    }
+    return content;
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 }
 
 /** hyperframes check --json is long (every frame, every element). Group findings so an agent can act on them. */

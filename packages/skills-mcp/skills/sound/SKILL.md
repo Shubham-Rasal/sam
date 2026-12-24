@@ -7,7 +7,9 @@ description: Sound effects, music beds and loudness for an edited video - whoosh
 
 ## Sources
 
-Use only sounds the person has the right to use:
+If the person has no effects of their own, call `make_sfx`: it synthesizes `whoosh`, `pop`, `click`, `impact`
+and `riser` into a folder, downloads nothing and is free to publish. Otherwise use only sounds the person has
+the right to use:
 
 - their own library, or files they give you;
 - Pixabay sound effects and music (free for commercial use, no attribution needed; do not redistribute the

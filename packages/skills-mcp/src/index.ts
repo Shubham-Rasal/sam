@@ -14,6 +14,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
 import { attachTasks } from './tasks.js';
+import { registerSkillTool } from './skill-tool.js';
 import { registerTools } from './tools.js';
 
 const VERSION = '0.1.0';
@@ -21,6 +22,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const SKILLS_DIR = process.env.SAM_SKILLS ?? join(here, '..', 'skills');
 
 const INSTRUCTIONS = `Sam edits video on this computer. Start with the "sam" skill: it says which other skill fits the job.
+If your client does not list Sam's skills, read them with the read_skill tool.
 Show a first version quickly and change what the person says; do not polish in a loop before showing anything.
 Keep each video's project folder (new_project) and its source clips with every finished render.
 transcribe, cut_video, check_composition, render_composition and export_for can run for minutes: they answer with a task.`;
@@ -30,10 +32,11 @@ const skills = await loadSkills(SKILLS_DIR, {
   onWarning: (w) => process.stderr.write(`sam: skill warning ${w.path}: ${w.message}\n`),
 });
 
-serveStdio(() => {
+serveStdio(async () => {
   const mcp = new McpServer({ name: 'sam', version: VERSION }, { instructions: INSTRUCTIONS });
   skills.attach(mcp);
   attachTasks(mcp);
   registerTools(mcp);
+  await registerSkillTool(mcp, SKILLS_DIR);
   return mcp;
 });
