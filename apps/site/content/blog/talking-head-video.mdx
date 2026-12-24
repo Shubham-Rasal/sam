@@ -1,0 +1,123 @@
+export const meta = {
+  title: "Talking head video: how to film it and edit it",
+  description: "Framing, sound and light for a talking head video, then an editing order for cuts, captions, punch-ins and vertical crops.",
+  topic: "editing",
+  keyword: "talking head video",
+  date: "2026-12-24",
+};
+
+<Answer>
+**A talking head video is one person speaking to the camera, framed from roughly the chest up.** To make a good one: put the lens at eye height, get the microphone close, face a window, and then edit the words before anything else. Cut the false starts and dead air, add captions, and change the picture only when it helps.
+</Answer>
+
+Editing a talking video is mostly editing what was said. Select words below to cut them.
+
+<TranscriptCut />
+
+## Film it so the edit is easy
+
+<Frames
+  caption="The two shapes you are likely to deliver."
+  items={[
+    { label: "YouTube, courses", w: 1920, h: 1080 },
+    { label: "Reels, Shorts, TikTok", w: 1080, h: 1920 },
+  ]}
+/>
+
+**Camera.** At eye height, not looking up your nose from the desk. A starting point is to put your eyes about a third of the way down the frame, with a little space above your hair.
+
+**Look into the lens**, not at yourself on the screen. Cover the preview if you keep glancing at it.
+
+**Sound comes first.** Viewers forgive a soft picture sooner than a hollow, noisy voice. A cheap clip-on or headset mic near your mouth beats an expensive camera's built-in mic across the room. Curtains, rugs and sofas reduce echo.
+
+**Light.** Face a window, or put one lamp slightly to the side and above. Don't sit with the window behind you.
+
+**Delivery.** Write the first sentence word for word and use bullet points for the rest. Say each point as a separate take with a short pause between. Flubbed it? Stop, wait a second, say the whole sentence again. To check your length before recording, use the [words per minute calculator](/blog/words-per-minute-calculator).
+
+[TechSmith's guide](https://www.techsmith.com/blog/talking-head-video/) is a good companion on planning these for training and company videos.
+
+## How to edit talking head videos
+
+<Flow
+  caption="Words, then picture, then polish."
+  steps={[
+    { title: "Transcribe", text: "Words with timestamps" },
+    { title: "Select", text: "Best take of each line" },
+    { title: "Tighten", text: "Dead air and fillers" },
+    { title: "Vary", text: "Punch-ins and cutaways" },
+    { title: "Caption", text: "After cuts are final" },
+    { title: "Level", text: "Voice, then music" },
+  ]}
+/>
+
+**1. Pick takes.** Where you said a line three times, keep the last clean one, unless an earlier one had more life.
+
+**2. Move the best line up.** If your strongest sentence is in the middle, consider opening with it. Our [hook examples](/blog/hook-examples) show ways to start.
+
+**3. Tighten.** Trim long pauses and stalling ums. Leave some breaths.
+
+**4. Vary the picture.** Every removal leaves a jump. Either own it or hide it with a punch-in. The details are in [jump cut](/blog/jump-cut).
+
+**5. Cover what should be seen.** When you name an object, show it. See [b-roll ideas](/blog/b-roll-ideas).
+
+**6. Captions.** Many people watch muted. Keep lines short and clear of your mouth.
+
+**7. Sound.** Level the voice to about -14 LUFS for online video, and keep music far underneath.
+
+## One take, several shots
+
+With a 4K recording you can build a two-camera feel from one camera.
+
+| Framing | Zoom | Use it for |
+| --- | --- | --- |
+| Wide | 100% | Setup, lists, hand gestures |
+| Medium | 115% to 125% | The main argument |
+| Close | 135% to 150% | A confession or punchline, rarely |
+
+On 1080p footage, stay near the first two rows. Cropping further softens the face.
+
+To turn a wide recording into a vertical one with you in the middle, this ffmpeg command takes a centred 9:16 slice:
+
+```bash
+ffmpeg -i wide.mp4 -vf "crop=ih*9/16:ih:(iw-ow)*0.5:0,scale=1080:1920" -c:a copy vertical.mp4
+```
+
+Change `0.5` to `0.3` or `0.7` if you sit left or right of centre. We ran the filter on a test still with ffmpeg 9.0. A fixed crop will not follow you if you move around.
+
+## A real example
+
+We gave Claude Code with Sam, our editor, a 15.7 second vertical take with mistakes in the voiceover. It transcribed 35 words, cut 9 of them and the long pauses, added a cutaway and captions, and produced a 7.8 second reel in 2 minutes 25 seconds. The footage was stock and the voice computer-generated, and one cutaway failed on the way because that clip had no sound, a bug since fixed.
+
+<Clip name="demo" caption="That session, replayed as a film." />
+
+Sam suits this format, one person and one camera. It cannot tell you that your delivery was flat or that take two was warmer. Listen to both.
+
+## Captions, graphics and music
+
+Captions should follow your speech in short groups, sit below the chin or across the chest, and avoid the bottom strip and right edge where vertical apps place buttons. Check names and numbers by hand, since automatic transcripts get those wrong most.
+
+Use on-screen text for what the ear struggles to hold: a number, a web address, three items in a list. A name label early on tells viewers who is speaking. Don't repeat every sentence in two places.
+
+Music is optional. If you use it, choose a track without vocals, keep it far below the voice, and check that you have the right to use it on each platform you post to.
+
+## Check it in the retention graph
+
+After publishing on YouTube, open the video's analytics and look at audience retention. YouTube reports how many viewers were still watching after the first 30 seconds and marks dips and spikes, as its [retention help page](https://support.google.com/youtube/answer/9314415) explains. A dip is a place to look at: a long setup, a repeated point, a minute with no change on screen. Fix that habit in the next recording rather than guessing from the whole video.
+
+## A short shoot-day checklist
+
+Before you press record: lens wiped, eyes at about a third from the top, mic clipped and not rubbing on fabric, fan and notifications off, window in front. Record twenty seconds, play it back with headphones, and only then do the real take. Most problems that cannot be fixed in the edit show up in those twenty seconds.
+
+## Common questions
+
+### How long should a talking head video be?
+
+As long as it keeps saying new things. Write the points, cut any that repeat, and the length follows.
+
+### Why does my talking head video feel boring?
+
+Often it is a slow start, then one unchanging frame. Cut the greeting, open on a specific line, and add a change of picture where the topic changes.
+
+### Do I need a teleprompter?
+
+Not for short videos. If you use one, keep the text close to the lens and narrow, so your eyes don't travel.

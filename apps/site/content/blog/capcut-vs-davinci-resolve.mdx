@@ -1,0 +1,165 @@
+export const meta = {
+  title: "CapCut vs DaVinci Resolve: which free editor fits",
+  description: "CapCut vs DaVinci Resolve on limits, price, captions and learning time, plus a command that tells you if your footage fits Resolve free.",
+  topic: "tools",
+  keyword: "capcut vs davinci resolve",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Choose CapCut for quick vertical posts built from templates, especially on a phone. Choose DaVinci Resolve for longer videos, color work and audio you care about.** Resolve's free edition is a full desktop editor capped at Ultra HD 60 fps and 8-bit. CapCut is faster to learn, but parts of it need a paid plan.
+</Answer>
+
+These two are both called free video editors, and they are free in different ways. CapCut gives you easy tools and charges for many of the extras. Resolve gives away a large professional program and charges once for the advanced features. Neither is the better editor in general. This comparison comes from the makers' documentation, not from a side-by-side test of ours.
+
+<Sides
+  caption="The short version."
+  items={[
+    { title: "CapCut", points: ["Phone, tablet, desktop and browser", "Templates, effects and trend sounds", "Standard and Pro are subscriptions", "Quick to a first video"] },
+    { title: "DaVinci Resolve", points: ["Mac, Windows and Linux", "Editing, color, effects and audio pages", "Studio is $295, paid once", "Slow start, high ceiling"] },
+  ]}
+/>
+
+## What each one costs
+
+As of December 2026:
+
+| | CapCut | DaVinci Resolve |
+| --- | --- | --- |
+| Free version | Yes | Yes |
+| Paid | Standard $9.99 a month, Pro $19.99 a month or $179.99 a year | Studio $295 |
+| Billing | Recurring | One purchase |
+| Watermark when free | None if you skip templates, paid items and the logo ending | None |
+
+CapCut prices are US figures from its [App Store listing](https://apps.apple.com/us/app/capcut-photo-video-editor/id1500855883) and [plan article](https://www.capcut.com/resource/capcut-standard-vs-pro). The full breakdown, including watermarks, is in [is CapCut free](/blog/is-capcut-free). The Studio price is on [Blackmagic's Resolve page](https://www.blackmagicdesign.com/products/davinciresolve).
+
+Over time the gap is simple arithmetic. Studio costs about as much as fifteen months of CapCut Pro at the monthly price, or a bit under twenty months at the yearly one. Many people never need Studio at all.
+
+## Where Resolve's free version stops
+
+Blackmagic states the limits plainly: the free edition handles virtually all 8-bit formats up to 60 fps and 3840 by 2160. Studio adds 10-bit video up to 120 fps, resolutions beyond 4K, its AI tools, text-based editing, magic mask and stronger noise reduction.
+
+This catches people with phone footage. Many phones can record 10-bit HDR video. Check a file before you build an edit on it:
+
+```bash
+ffprobe -v error -select_streams v:0 -show_entries stream=codec_name,width,height,r_frame_rate,pix_fmt -of default=noprint_wrappers=1 clip.mp4
+```
+
+We ran it on a test file we generated in 10-bit HEVC, and it printed `pix_fmt=yuv420p10le`. The `10` is the thing to look for. Plain `yuv420p` is 8-bit. This command made an 8-bit H.264 copy, which we checked with the same tool:
+
+```bash
+ffmpeg -i clip.mp4 -c:v libx264 -pix_fmt yuv420p -crf 18 -c:a copy clip-8bit.mp4
+```
+
+Converting HDR footage this way does not tone-map it, so colors can look washed out. If your camera has an SDR or standard setting, recording that way is the cleaner fix. The difference between those codecs is explained in [H.264 vs H.265](/blog/h264-vs-h265).
+
+## Captions and AI features
+
+CapCut has the more direct route to styled captions, though its own pages disagree on whether automatic captions are free. In Resolve, the AI features and text-based editing belong to Studio, so don't count on the free version to transcribe for you. You can make a subtitle file elsewhere and import it. Our [SRT file guide](/blog/srt-file) shows the format.
+
+Caption style is often the real reason people pick CapCut for shorts:
+
+<CaptionLab preset="bold" />
+
+## Learning time
+
+CapCut looks like a phone app even on a desktop: media on one side, timeline below, effects in a menu. You can cut, caption and export your first video in one sitting.
+
+Resolve is divided into pages, one each for cutting, editing, effects, color, audio and delivery. You can ignore most of them at first and stay on the Cut or Edit page. The learning cost arrives when you want something that CapCut does with one tap, such as a trending transition, and find that Resolve expects you to build it.
+
+<Timeline
+  length={60}
+  caption="An illustration, not a measurement: where effort tends to go on a one-minute video."
+  tracks={[
+    { name: "Template edit", clips: [{ from: 0, to: 15, label: "Cuts" }, { from: 15, to: 40, label: "Pick effects" }, { from: 40, to: 60, label: "Captions", tone: "soft" }] },
+    { name: "Manual grade", clips: [{ from: 0, to: 20, label: "Cuts" }, { from: 20, to: 45, label: "Color", tone: "dark" }, { from: 45, to: 60, label: "Sound", tone: "soft" }] },
+  ]}
+/>
+
+## Pick by what you make
+
+<Picker
+  questions={[
+    { q: "Typical finished length?", options: [
+      { label: "Under 90 seconds", points: { cap: 2 } },
+      { label: "5 minutes or more", points: { res: 3 } },
+    ] },
+    { q: "Where do you edit?", options: [
+      { label: "Mostly a phone", points: { cap: 4 } },
+      { label: "A computer", points: { res: 1 } },
+    ] },
+    { q: "What would you most like to be good at?", options: [
+      { label: "Posting often", points: { cap: 2 } },
+      { label: "Picture and sound", points: { res: 3 } },
+    ] },
+    { q: "Is your work confidential?", options: [
+      { label: "Yes", points: { res: 3 } },
+      { label: "No", points: { cap: 1 } },
+    ] },
+  ]}
+  results={{
+    cap: { title: "CapCut", body: "Start free and watch for Pro badges." },
+    res: { title: "DaVinci Resolve", body: "Start free. Buy Studio only when a limit blocks you." },
+  }}
+/>
+
+The confidential question is there for a reason. CapCut's [terms](https://www.capcut.com/clause/terms-of-service) say user content is treated as non-confidential. Resolve is desktop software that works on your own files.
+
+## The same short video in each
+
+It helps to picture one job: a 45 second vertical video of you explaining something, with captions, one close-up and music.
+
+| Step | In CapCut | In Resolve free |
+| --- | --- | --- |
+| Set up | Pick a vertical canvas | Set the timeline resolution to 1080 by 1920 |
+| Trim the take | Split and delete on the timeline | The same, on the Cut or Edit page |
+| Add the close-up | Drop it on a layer above | Place it on a second video track |
+| Captions | Auto captions, if your plan includes them | Type titles, or import a subtitle file |
+| Color | Filters | The color page, with far finer control |
+| Music and level | Pick a track, adjust volume | Fairlight, with meters and proper mixing |
+| Export | Watch for a Pro badge and the logo ending | Set it up on the Deliver page |
+
+For this job CapCut wins on time, mostly at the caption step. Change the job to a ten minute review with two microphones and a mix of lighting, and Resolve's color and audio tools start to earn the extra setup.
+
+## Where your files live
+
+Resolve keeps projects in a library on your computer, so back up both that library and your media folder. CapCut offers cloud storage on paid plans and works across phone and desktop, which is handy and also means an account sits between you and some of your work. Whichever you pick, keep the original recordings in a folder of your own. Editors come and go; the footage is the part you can't remake.
+
+## Before you settle
+
+<Checklist
+  title="CapCut or Resolve: five checks"
+  items={[
+    "Ran the ffprobe command on footage from my camera",
+    "Know whether I need automatic captions for free",
+    "Tried the heaviest edit on my own computer",
+    "Checked whether my music is licensed for this use",
+    "Decided where the original files are backed up",
+  ]}
+/>
+
+## Using both
+
+A common setup is to edit the long video in Resolve, export it, then cut short posts from it in CapCut. Move finished video files between them. Don't expect a project from one to open in the other.
+
+If neither suits you, [CapCut alternatives](/blog/capcut-alternative) lists lighter free editors, and [DaVinci Resolve vs Premiere Pro](/blog/davinci-resolve-vs-premiere-pro) covers the step up in the other direction.
+
+A third route, if your videos are someone talking to camera: Sam, which is our own tool, lets you ask an AI agent to cut pauses and add captions. It is not a replacement for either editor. It has no color page and no template feed, and it cannot work inside them.
+
+## Common questions
+
+### Is DaVinci Resolve harder than CapCut?
+
+Yes, at the start. Simple cutting on the Cut page is manageable in an afternoon. Color and Fusion take much longer.
+
+### Will my computer run Resolve?
+
+It is a heavier program than CapCut. Check Blackmagic's current requirements for your system before committing a project to it, and try one short edit first.
+
+### Is DaVinci Resolve really free, or is it a trial?
+
+The free edition is a separate version, not a timed trial. The $295 purchase is Studio, which adds features.
+
+### Which is better for YouTube?
+
+Resolve for long videos where sound and picture matter. CapCut for Shorts you want out the same day.

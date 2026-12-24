@@ -1,0 +1,159 @@
+export const meta = {
+  title: "Remotion alternative: 7 options by why you're leaving",
+  description: "Licence cost, React, or wanting no code at all: pick a Remotion alternative by your actual reason, with checked licences, prices and project activity.",
+  topic: "agents",
+  keyword: "remotion alternative",
+  date: "2026-12-24",
+};
+
+<Answer>
+The closest free Remotion alternative is **HyperFrames**, which renders HTML to video under Apache 2.0. **Motion Canvas** and **Revideo** are MIT licensed TypeScript options, and **Manim** suits maths animation in Python. If you would rather not run a renderer, **Shotstack** and **Creatomate** render from an API for a monthly fee.
+</Answer>
+
+## First, check that you need to leave
+
+The usual reason is the licence, and many people who worry about it owe nothing. As of December 2026, Remotion is free for individuals, for-profit companies of up to 3 people and non-profits (a few kinds of which must ask first). Above that it is $25 per seat per month for people making videos, or $0.01 per render with a $100 monthly minimum for automated products ([pricing](https://www.remotion.dev/docs/license/pricing), [FAQ](https://www.remotion.dev/docs/license/faq)).
+
+If you are inside the free group, moving costs you time and saves no money. Our [Remotion explainer](/blog/remotion) has the full licence table.
+
+## Which reason is yours
+
+<Picker
+  questions={[
+    { q: "Why are you looking?", options: [
+      { label: "The company licence", points: { hf: 2, mc: 1 } },
+      { label: "We don't want to write React", points: { hf: 2 } },
+      { label: "We don't want to run rendering servers", points: { api: 4 } },
+      { label: "We want to edit footage, not code graphics", points: { editor: 5 } },
+    ] },
+    { q: "What are the videos?", options: [
+      { label: "Title cards, promos, data videos", points: { hf: 2, api: 1 } },
+      { label: "Diagrams that explain something over a voice", points: { mc: 3 } },
+      { label: "Maths and science", points: { manim: 6 } },
+    ] },
+  ]}
+  results={{
+    hf: { title: "HyperFrames", body: "HTML and CSS instead of React, Apache 2.0, renders locally.", href: "/blog/hyperframes" },
+    mc: { title: "Motion Canvas", body: "TypeScript animations with a live editor, MIT licensed." },
+    manim: { title: "Manim", body: "Python library built for mathematical animation, MIT licensed." },
+    api: { title: "A rendering API", body: "Shotstack or Creatomate: send a description, get a file back." },
+    editor: { title: "A video editor, not a framework", body: "Use an editor that cuts from the transcript.", href: "/blog/text-based-video-editing" },
+  }}
+/>
+
+## What the alternative would cost instead
+
+Put your own numbers in before deciding. Here are two cases for a company of ten, which is over Remotion's free limit, using list prices from December 2026.
+
+**Three people make videos by hand or with an agent.** Remotion for Creators is 3 seats at $25, so $75 a month. A free framework saves $900 a year, minus the hours spent learning and porting. If the team already knows React, that trade often favours staying.
+
+**Software renders 20,000 half-minute videos a month.** Remotion for Automators at $0.01 a render comes to $200, on top of whatever your servers cost. That volume is 10,000 finished minutes, which on Shotstack is the $499 plan with no servers to run. A free framework has no licence line at all, but you still pay for the machines.
+
+<Bars
+  caption="Monthly list price for 20,000 videos of 30 seconds. Server costs for the first two are not included."
+  source="remotion.dev and shotstack.io pricing pages, December 2026"
+  prefix="$"
+  rows={[
+    { label: "HyperFrames licence", value: 0 },
+    { label: "Remotion Automators", value: 200, strong: true },
+    { label: "Shotstack plan with rendering", value: 499 },
+  ]}
+/>
+
+These are not like for like. The hosted price includes the machines, the queue and someone else being on call.
+
+## The list side by side
+
+<DataTable
+  columns={["Option", "You write", "Licence or price", "Last activity we saw", "Free to self-host"]}
+  rows={[
+    ["HyperFrames", "HTML, CSS, JavaScript", "Apache 2.0", "Commits December 2026", true],
+    ["Motion Canvas", "TypeScript", "MIT", "npm release December 2024, commits July 2026", true],
+    ["Revideo", "TypeScript", "MIT", "Commits July 2026", true],
+    ["Manim Community", "Python", "MIT", "Commits December 2026", true],
+    ["MoviePy", "Python", "MIT", "Commits August 2026", true],
+    ["Shotstack", "JSON over an API", "From $39 a month, or $10 packs", "Hosted service", false],
+    ["Creatomate", "JSON or a template editor", "From $45 a month billed yearly", "Hosted service", false],
+  ]}
+  filterBy="Free to self-host"
+  note="Licences and dates from each project's GitHub and npm pages, prices from each pricing page, all checked in December 2026."
+/>
+
+### HyperFrames
+
+HeyGen's [framework](https://github.com/heygen-com/hyperframes) is the nearest like for like: a headless browser draws each frame and FFmpeg encodes them. You write a web page instead of a component. It ships agent skills, including one for porting a Remotion project, and HeyGen is frank that it [refuses to translate](https://hyperframes.heygen.com/guides/hyperframes-vs-remotion) some React patterns. The catch is that it is younger, with fewer tutorials and templates. We use it for graphics in our own editor.
+
+### Motion Canvas
+
+[Motion Canvas](https://github.com/motion-canvas/motion-canvas) describes animations with TypeScript generator functions and gives you a live preview editor. It is good at vector explainers timed to a voiceover, which its README names as the purpose. Check the release history before you build a product on it: the newest core package on npm is from December 2024.
+
+### Revideo
+
+[Revideo](https://github.com/midrender/revideo) started from Motion Canvas and turns it toward rendering videos from code in an application. The repository now lives under the `midrender` organisation, so older links and tutorials may point elsewhere.
+
+### Manim
+
+[Manim Community](https://docs.manim.community/) is the Python choice for equations, graphs and geometry. It is not a general video editor.
+
+### MoviePy
+
+If your job is cutting and combining existing files from Python, you want [MoviePy](https://zulko.github.io/moviepy/) or plain FFmpeg, not an animation framework. Our [Python video editing tutorial](/blog/python-video-editing) has timed examples.
+
+### Shotstack and Creatomate
+
+These take away the servers. [Shotstack](https://shotstack.io/pricing/) charges by rendered minute: 20 cents a minute pay as you go, with plans from $39 a month, and 10 free credits that expire after 30 days. [Creatomate](https://creatomate.com/pricing) has a template editor as well as an API, 50 free credits to try (free output is a small preview), and paid plans from $45 a month billed yearly. You give up local rendering, and your source files go to their servers.
+
+## Read the licence on the part you ship
+
+"Open source" on a landing page is not always the whole story. MIT and Apache 2.0 let you use the code in a commercial product with no headcount rule, as long as you keep the notices. Apache 2.0 also includes a patent grant. Hosted services are governed by their terms of use, and their extras can have separate licences: Shotstack's pricing page says its embeddable editor is source-available under a PolyForm Shield licence, which restricts competing uses.
+
+Also check what comes with your videos rather than your code. Fonts, music, stock clips and templates each carry their own terms, and switching frameworks changes none of them. A template bought for one tool may not be licensed for reuse in a port.
+
+## What each option changes for your code
+
+<Sides
+  caption="Moving is mostly about what you have to rewrite."
+  items={[
+    { title: "HTML frameworks", points: ["React components become HTML and a timeline", "Frame numbers become seconds", "Existing CSS mostly survives"] },
+    { title: "TypeScript or Python libraries", points: ["Scenes are rewritten from scratch", "Animation style differs a lot", "Good when starting fresh"] },
+    { title: "Rendering APIs", points: ["Scenes become templates or JSON", "No render servers to run", "Cost grows with minutes or credits"] },
+  ]}
+/>
+
+Before moving anything, pick your hardest scene and rebuild only that one. If it takes a day, you know what the other scenes will cost. Compare the output frame by frame, not by eye at full speed, because small easing and font differences hide in motion.
+
+## What you might miss
+
+Leaving has costs that no price table shows. Remotion has a large library of templates and answered questions, a Player for putting a live preview inside a web app, a Studio with a timeline, and a documented route to rendering on AWS Lambda. Typed inputs catch mistakes before a render starts. Check which of those your project touches, then check that your replacement has an answer for each one. A missing preview component is a much bigger problem for a video editor in the browser than for a nightly batch job.
+
+## A one-afternoon test for any candidate
+
+Write down five things your videos actually need, then try to break the candidate with them:
+
+1. Your longest real headline, in your brand font.
+2. A video file placed inside the scene, with its sound.
+3. Captions that must land on spoken words.
+4. A chart or image loaded from your data.
+5. A batch of 20 renders, run unattended, with one deliberately bad row.
+
+The fifth one is where hobby setups fail. Find out whether a bad row stops the whole batch, whether you can tell which row it was, and whether rendering again gives the same file. Then time the batch on the machine that will run it in production.
+
+For anything with an agent writing the code, add a sixth: give the same short brief to the agent twice, once per framework, and count how many notes it takes before you would publish the result. That count says more about your daily work than a feature list does.
+
+## Common questions
+
+### Is there a free open source alternative to Remotion?
+
+Yes. HyperFrames (Apache 2.0), Motion Canvas, Revideo, Manim and MoviePy (all MIT) have no headcount rule.
+
+### Is Remotion itself open source?
+
+Its code is public, but the licence restricts free use by company size, so it does not meet the usual definition.
+
+### Can I move a Remotion project automatically?
+
+Partly. HyperFrames publishes a porting skill for agents. Expect to review the result, especially components that hold state or use third-party React libraries. Videos made [with an agent in Remotion](/blog/remotion-claude-code) tend to be simple functions of the frame, which are the easier ones to port.
+
+### What if I only wanted the agent part, not React?
+
+Then the framework matters less than the workflow. An agent can drive HyperFrames, MoviePy or FFmpeg too.

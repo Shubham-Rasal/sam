@@ -1,0 +1,106 @@
+export const meta = {
+  title: "How to trim a video on Mac: QuickTime, Finder, Photos",
+  description: "Trim a video on a Mac with QuickTime, Finder or Photos, cut a piece from the middle, save without losing the original, and remove footage for good.",
+  topic: "editing",
+  keyword: "how to trim a video on mac",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To trim a video on a Mac,** open it in QuickTime Player, press Command-T (or choose Edit > Trim), drag the yellow handles around the part you want to keep, and click Trim. Then save. To skip opening an app, Control-click the file in Finder and choose Quick Actions > Trim.
+</Answer>
+
+Nothing to install: all three methods are Apple's own. Menu names below follow Apple's current user guides, checked December 2026.
+
+## QuickTime trim video, step by step
+
+1. Right-click the file, choose Open With, then QuickTime Player.
+2. Choose **Edit > Trim**, or press **Command-T**.
+3. Drag the left and right yellow handles. Everything outside them will be removed.
+4. For a precise edge, click and hold a handle to see single frames.
+5. Click **Trim**.
+6. Save with **File > Save**, or close the window and name the file when asked.
+
+Keep your original: work on a duplicate, or save under a new name. Apple's page on [trimming in QuickTime](https://support.apple.com/guide/quicktime-player/qtpf2115f6fd/mac) shows the same controls.
+
+## Cut a section out of the middle
+
+Trimming only shortens the ends. To cut the middle of a video on a Mac, split it in QuickTime first.
+
+1. Choose **View > Show Clips**.
+2. Move the red playhead to where the bad part begins, then choose **Edit > Split Clip** (Command-Y).
+3. Move to where it ends and split again. The arrow keys nudge the playhead.
+4. Select the middle piece and delete it.
+5. Click **Done**, then save.
+
+<Timeline
+  length={60}
+  caption="Two splits and one delete remove seconds 20 to 35 of a one minute clip."
+  tracks={[
+    { name: "Before", clips: [{ from: 0, to: 20, label: "Keep" }, { from: 20, to: 35, label: "Delete", tone: "cut" }, { from: 35, to: 60, label: "Keep" }] },
+    { name: "After", clips: [{ from: 0, to: 20, label: "Keep" }, { from: 20, to: 45, label: "Keep", tone: "soft" }] },
+  ]}
+/>
+
+## Which of the three to use
+
+| Situation | Use |
+| --- | --- |
+| A file in a folder, ends only | Finder Quick Actions |
+| Need to see single frames or cut the middle | QuickTime Player |
+| The video is in your photo library | Photos |
+
+For a screen recording, the usual job is removing the seconds where you reach for the stop button. Finder handles that. For an interview where the question starts mid sentence, use QuickTime and hold the handle to find the frame just before the first word. Play the two seconds around each edge with sound on, since a clipped syllable is easy to miss on a silent scrub.
+
+## Trim from Finder without opening an app
+
+Select the video, Control-click it, choose **Quick Actions**, then **Trim**. Drag the yellow handles, click Play to check, and click Done. You are asked whether to replace the original or create a new file. Choose the new file unless you are sure. This is in Apple's [Finder Quick Actions guide](https://support.apple.com/guide/mac-help/perform-quick-actions-in-the-finder-on-mac-mchl97ff9142/mac), which notes that the options offered depend on the file type.
+
+## Trim in Photos
+
+For videos in your photo library, double-click one, click **Edit**, click **Adjust**, and drag the trim handles at either end. [Apple says](https://support.apple.com/guide/photos/phte8a1fcd79/mac) Photos does not delete the trimmed footage: drag the handles back, or click Revert to Original, to recover it. That is handy for second thoughts. To get a shorter file to send, export the video from Photos.
+
+## Save as MP4 or make the file smaller
+
+QuickTime exports .mov files, not MP4. **File > Export As** offers smaller resolutions, and for 4K and 1080p a choice between HEVC for a smaller file and H.264 for wider compatibility. If a site insists on MP4, iMovie can [export one](https://support.apple.com/en-us/102371). To hit a size limit, see [compressing video for Discord](/blog/compress-video-for-discord).
+
+## When the trimmed part must really be gone
+
+This matters if you are cutting out a password, a face or an address.
+
+Some trimming methods copy the video without re-encoding it. That keeps full quality, but such a copy can only start on a keyframe, a complete picture that appears every few seconds. We tested this with FFmpeg's copy mode, not with QuickTime: we kept seconds 3 to 9 of a 32.5 second clip. The player showed about 6 seconds, but the file held 272 frames, just over 9 seconds of video. Telling FFmpeg to ignore the edit list brought back the clip's very first frame.
+
+We did not test what Apple's apps keep inside the file. If it matters, export a new re-encoded copy and send that one. With FFmpeg, choose Exact:
+
+<FfmpegBuilder op="trim" />
+
+On the same clip, the exact cut held 6.0 seconds and nothing else. It took re-encoding, so there is a small quality cost. More commands are in the [FFmpeg cheat sheet](/blog/ffmpeg-cheat-sheet).
+
+## Trim several files the same way
+
+The Apple apps work on one file at a time. If every recording starts with the same countdown, a short loop with FFmpeg removes the first five seconds from each MP4 in a folder:
+
+```bash
+mkdir -p trimmed
+for f in *.mp4; do ffmpeg -ss 5 -i "$f" -c:v libx264 -crf 18 -c:a aac "trimmed/$f"; done
+```
+
+The originals stay where they are. Spot check a couple of results before deleting anything.
+
+## Trimming many mistakes
+
+For two cuts, QuickTime is ideal. For a ten minute talk with thirty stumbles, it is slow. A timeline editor such as [iMovie](/blog/how-to-edit-videos-on-mac) is better, and tools that [remove silence](/blog/remove-silence-from-video) can find the gaps for you. Sam, our tool, cuts by the words in the transcript when you ask, which suits one person talking to camera and not much else.
+
+## Common questions
+
+### Why is Trim greyed out or missing?
+
+Check that the file is open in QuickTime Player and not in a Finder preview. Some formats QuickTime can't edit; convert those to MP4 or MOV first. Copy-protected video can't be exported.
+
+### Does trimming lower the quality?
+
+Cutting does not need to. Exporting at a lower resolution or re-encoding can.
+
+### Can I undo a trim after saving?
+
+In Photos, yes, with Revert to Original. After saving over a file in QuickTime or Finder, don't expect to get the footage back, which is why a duplicate is worth the two seconds.

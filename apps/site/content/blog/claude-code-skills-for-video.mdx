@@ -1,0 +1,141 @@
+export const meta = {
+  title: "Best Claude Code skills for video, compared",
+  description: "The best Claude Code skills for video: what each does, what key or licence it needs, how big its instructions are, and when to skip it.",
+  topic: "agents",
+  keyword: "best claude code skills",
+  date: "2026-12-24",
+};
+
+<Answer>
+**The best Claude Code skills for video depend on the job: video-use for cutting raw takes, HyperFrames or Remotion for graphics made from code, and claude-video (the `watch` skill) for letting Claude study a video.** Install one, not all. Each adds instructions Claude may follow with your permissions.
+</Answer>
+
+## The video skills compared
+
+Star counts and file sizes were read from GitHub on December 24, 2026. "Main file" is the size of the `SKILL.md` Claude loads when the skill is used; most skills pull in more files after that.
+
+<DataTable
+  columns={["Skill", "Job", "Stars", "Main file (KB)", "Works without another account"]}
+  rows={[
+    ["video-use", "Cut raw footage", 32718, 26, false],
+    ["HyperFrames", "Graphics and video from HTML", 113258, 8, true],
+    ["Remotion skills", "Video from React code", 10166, 5, true],
+    ["claude-video (watch)", "Watch and summarise a video", 24288, 17, true],
+  ]}
+  filterBy="Works without another account"
+  note="Stars belong to the whole repository. Your Claude plan is extra in every case."
+/>
+
+Stars measure attention, not quality. We read these repositories; we didn't install and run them for this page, so there is no winner by test here.
+
+## video-use: editing your own takes
+
+[video-use](https://github.com/browser-use/video-use), from the Browser Use team, is the closest to "edit this footage for me". It transcribes, proposes a plan, cuts, grades, adds overlays and burns subtitles, and it keeps the session's files in an `edit/` folder next to your footage.
+
+The catch is transcription: it uses ElevenLabs, so you need an ElevenLabs API key and your audio is sent there. It also needs ffmpeg and Python dependencies. The license is MIT.
+
+## HyperFrames and Remotion: video written as code
+
+Neither is mainly a tool for trimming a recording. They make titles, explainers, product films and animated captions.
+
+[HyperFrames](https://github.com/heygen-com/hyperframes), by HeyGen, renders HTML and CSS to MP4 and is Apache 2.0. Its repository ships skills for Claude Code and Codex, and it can render on your own computer. HeyGen also sells a hosted studio; you don't need it for local renders.
+
+[Remotion's skills](https://github.com/remotion-dev/skills) teach Claude its React framework. Remotion is [free for individuals and companies of up to three people](https://www.remotion.dev/docs/license/pricing); bigger companies need a paid license. Read [Remotion with Claude Code](/blog/remotion-claude-code) for the workflow, or [HyperFrames](/blog/hyperframes) for the other route.
+
+## claude-video: giving Claude eyes
+
+[claude-video](https://github.com/bradautomates/claude-video) adds a `watch` skill that turns a link or file into timed frames and a transcript. Use it to study a competitor's structure or find a moment in a long recording. It does not edit.
+
+Read its setup choices before using private footage: with a Gemini key set, files are uploaded to Google. Its local mode never contacts Google, though some transcription options are cloud services. Only analyse videos you're allowed to download.
+
+## When to skip each one
+
+| Skill | Skip it if |
+| --- | --- |
+| video-use | Your audio can't leave your computer, or you don't want a second account |
+| HyperFrames | You only need to trim a recording |
+| Remotion skills | You don't want a React project, or your company needs a license you won't buy |
+| claude-video | You expected it to change the file |
+
+## A request to try with each
+
+```text
+video-use:   Edit the takes in this folder into a 90 second intro. Show me the plan first.
+HyperFrames: Make a 15 second title film for my app from these three screenshots.
+Remotion:    Create a composition that animates this list of numbers, one per second.
+watch:       Watch this clip and list each shot with its start time.
+```
+
+These work best with your own files named and a length given. "Make it good" leaves the model to guess.
+
+## Skills that arrive with an MCP server
+
+Some servers carry their own skills, so there's nothing to copy into folders. Sam, our tool, ships skills for talking-head cuts, b-roll, sound, explainer graphics, motion films and packaging. Its starting guide is 3.5 KB and points to the others when a job calls for them.
+
+The difference matters. A skill on its own is instructions. An MCP server is the actions too: transcribe, cut, render. Sam works best on one person talking to camera and doesn't publish for you. The [Claude video editing workflow](/blog/claude-video-editing) shows it in use.
+
+## Why main file size matters
+
+<Layers
+  caption="A skill loads in stages, so unused ones cost little."
+  items={[
+    { title: "Name and description", text: "Listed at the start, so Claude knows it exists" },
+    { title: "SKILL.md", text: "Loaded when the skill is used" },
+    { title: "Extra files and scripts", text: "Read or run only when needed" },
+  ]}
+/>
+
+The list of descriptions has a budget: about 1% of the model's context window, according to the [Claude Code skills docs](https://code.claude.com/docs/en/skills). Install dozens and Claude starts dropping descriptions for the ones you use least, so it may stop picking them. Run `/doctor` to see what your list costs.
+
+## Combining them without a mess
+
+A workable pairing is one skill or server that cuts and one that draws. For example, cut the recording first, then make an animated title with HyperFrames or Remotion and join it on. Do the cut first, since graphics are timed to the words that survive.
+
+Two skills that both claim "edit video" will compete, and Claude may pick either. Keep one per job, or name the one you want in the request. Keep project-specific skills inside that project's `.claude/skills/` folder, so your client's rules don't follow you into other work.
+
+## Good skills outside video
+
+Most searches for good skills are about code, so briefly: [superpowers](https://github.com/obra/superpowers) adds a planning and testing method for software work. Anthropic's [skills repository](https://github.com/anthropics/skills) has document skills (PDF, Word, Excel, PowerPoint), a frontend design skill and `skill-creator`. Start with the last one if you want your own.
+
+## Write your own video skill
+
+A skill is a folder with a `SKILL.md` file. Personal ones go in `~/.claude/skills/<name>/`, project ones in `.claude/skills/<name>/`. Here is a small, real one for loudness:
+
+```markdown
+---
+name: level-audio
+description: Set a video's sound to -14 LUFS for posting. Use when asked to fix volume or level audio.
+---
+
+1. Run: ffmpeg -i INPUT -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:v copy -c:a aac -b:a 192k -ar 48000 OUTPUT
+2. Never overwrite INPUT.
+3. Measure with: ffmpeg -i OUTPUT -af ebur128 -f null -
+4. Report the Integrated value.
+```
+
+We ran both ffmpeg commands on a test clip: it came out at -14.6 LUFS. We didn't test Claude picking up the skill itself. See [LUFS explained](/blog/lufs) for what the number means.
+
+## How to choose
+
+<Picker
+  questions={[
+    { q: "What do you start with?", options: [{ label: "Footage I recorded", points: { use: 3, sam: 3 } }, { label: "An idea or a script", points: { code: 3 } }, { label: "Someone's video I want to study", points: { watch: 4 } }] },
+    { q: "Can audio go to a cloud service?", options: [{ label: "Yes", points: { use: 1 } }, { label: "No", points: { sam: 2 } }] },
+  ]}
+  results={{
+    sam: { title: "Sam's MCP server", body: "Transcribes and renders locally. Free.", href: "/" },
+    use: { title: "video-use", body: "A skill for cutting raw takes. Needs an ElevenLabs key." },
+    code: { title: "HyperFrames or Remotion", body: "For graphics and films made from code." },
+    watch: { title: "claude-video", body: "For analysis, not editing." },
+  }}
+/>
+
+## Turn a skill off without deleting it
+
+Skills you stop using still sit in the list. Delete the skill's folder to remove a personal or project one. To keep it but stop Claude starting it on its own, add `disable-model-invocation: true` to the top section of its `SKILL.md`; you can then still run it by typing its name after `/`. Plugin skills are managed from the plugin menu.
+
+If Claude ignores a skill you expected it to use, call it by name once. If that works, the problem is the description: rewrite it to start with the job in the words you'd type, such as "cut a talking video" and not "media workflow helper".
+
+## Before you install any skill
+
+Read the `SKILL.md` and any scripts. A skill can tell Claude to run commands, and some include code that runs on your machine. Prefer the project's own repository over copies on skill directory sites, which may be old or changed. Follow the install steps in that repository, and remove what you stop using.

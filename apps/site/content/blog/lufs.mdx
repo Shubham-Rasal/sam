@@ -1,0 +1,144 @@
+export const meta = {
+  title: "LUFS explained: targets for YouTube and podcasts",
+  description: "What LUFS measures, which platform targets are official and which are not, what happens to loud and quiet uploads, and ffmpeg commands we tested.",
+  topic: "specs",
+  keyword: "lufs",
+  date: "2026-12-24",
+};
+
+<Answer>
+**LUFS is a measure of how loud audio sounds across a whole file.** It is counted below digital full scale, so -14 is louder than -23. Aim near -14 for YouTube and Spotify, -16 for Apple Podcasts and -23 for European broadcast, with true peaks at -1 dB or lower. YouTube's figure comes from outside measurement; it is not an official published target.
+</Answer>
+
+<Loudness target="youtube" />
+
+## What LUFS measures
+
+LUFS stands for loudness units relative to full scale. A peak meter shows the highest instant. LUFS averages over time, weights frequencies roughly as hearing does and ignores long quiet stretches. The method is the ITU standard BS.1770, and LKFS is another name for the same unit.
+
+Three readings turn up in most meters:
+
+- **Integrated:** one number for the whole file. This is what platform targets mean.
+- **True peak:** the highest level the waveform reaches, including between samples. It tells you how close you are to distortion.
+- **Loudness range (LRA):** how far the loud and quiet parts are apart.
+
+One LU is a difference of one decibel. Turning a file up 3 dB raises its LUFS by 3.
+
+## Which targets are official
+
+| Where | Target | Who says so |
+| --- | --- | --- |
+| Spotify | -14 LUFS, true peak -1 dB | [Spotify](https://support.spotify.com/us/artists/article/loudness-normalization/), published |
+| Apple Podcasts | -16, within 1; true peak -1 | [Apple](https://podcasters.apple.com/support/893-audio-requirements), published |
+| European broadcast | -23 LUFS | [EBU R 128](https://tech.ebu.ch/publications/r128), published |
+| YouTube | about -14 | Not published. [Reported by a mastering engineer](https://www.meterplugs.com/blog/2019/09/18/youtube-changes-loudness-reference-to-14-lufs.html) from YouTube's own playback stats, 2019 |
+| TikTok, Instagram | none we could find | Numbers online come from third parties and disagree |
+
+So "YouTube LUFS -14" is a well-supported observation, not a rule you can cite from YouTube.
+
+## Loud and quiet uploads
+
+A platform that normalises changes the playback volume. It does not repair your mix.
+
+<Sides
+  caption="What happens to a file that misses the target."
+  items={[
+    { title: "Too loud", points: ["Turned down on YouTube and Spotify", "Any squashing done to get loud stays audible"] },
+    { title: "Too quiet on YouTube", points: ["Left as it is, by outside measurements", "Sounds weak next to other videos"] },
+    { title: "Too quiet on Spotify", points: ["Turned up, keeping 1 dB of peak headroom", "Peaks can stop it reaching -14"] },
+  ]}
+/>
+
+Spotify's own example: a track at -20 LUFS with a true peak of -5 is only lifted to -16. Premium listeners can also pick -11 or -19 instead of -14, and Spotify says its web player and many third-party devices don't normalise at all.
+
+## Podcast LUFS
+
+Deliver -16 LUFS for Apple Podcasts. It is a sensible single master for other podcast apps too, though their rules differ. Level each speaker before the final step: an integrated number can be exactly right while the guest is half as loud as the host. The order of jobs is in [how to edit a podcast](/blog/how-to-edit-a-podcast).
+
+## Measure a file
+
+```bash
+ffmpeg -nostats -i video.mp4 -vn -af ebur128=peak=true -f null -
+```
+
+Read the summary at the end: `I` is integrated loudness, `Peak` is true peak. We ran it on a few files:
+
+| File | Integrated | True peak |
+| --- | --- | --- |
+| Our demo film | -13.2 LUFS | -1.3 dBTP |
+| Speech from the Mac's `say` voice | -18.9 | -4.4 |
+| The same speech turned down 12 dB | -30.9 | -16.4 |
+| The same speech compressed and boosted | -13.5 | -0.8 |
+
+The voice files are computer speech made for this test, not a real recording.
+
+## FFmpeg loudnorm
+
+The [loudnorm filter](https://ffmpeg.org/ffmpeg-filters.html#loudnorm) sets a target for you. The quick, single-pass form:
+
+```bash
+ffmpeg -i in.mp4 -af loudnorm=I=-14:TP=-1:LRA=11 -c:v copy -ar 48000 out.mp4
+```
+
+Keep the `-ar 48000`. Without it, our output came out at a 192 kHz sample rate, because the filter works at a higher rate internally.
+
+For a closer result, run it twice. The first run only measures and prints the values:
+
+```bash
+ffmpeg -i in.mp4 -af loudnorm=I=-14:TP=-1:LRA=11:print_format=json -f null -
+```
+
+Put those values into the second run:
+
+```bash
+ffmpeg -i in.mp4 -af loudnorm=I=-14:TP=-1:LRA=11:measured_I=INPUT_I:measured_TP=INPUT_TP:measured_LRA=INPUT_LRA:measured_thresh=INPUT_THRESH:offset=TARGET_OFFSET:linear=true -c:v copy -ar 48000 out.mp4
+```
+
+What we got, aiming for -14:
+
+| Input | One pass | Two passes | Plain volume boost |
+| --- | --- | --- | --- |
+| Quiet speech (-30.9) | -14.5 | -14.1 | -14.0, but peak +0.5 |
+| Normal speech (-18.9) | -14.5 | -14.1 | -14.0, but peak +0.5 |
+
+<Bars
+  caption="How far the quiet file ended from the -14 target with loudnorm."
+  source="our test with ffmpeg, December 2026"
+  unit=" LU"
+  rows={[
+    { label: "One pass", value: 0.5 },
+    { label: "Two passes", value: 0.1, strong: true },
+  ]}
+/>
+
+The plain `volume` filter hit the number exactly and pushed peaks past full scale, which clips. loudnorm held them at -1. To do so it ran in "dynamic" mode on both speech files, even with `linear=true`, meaning it changed the level over time and not by one fixed amount. Check the summary if that matters to you, or set a lower target.
+
+## Fix the recording first
+
+Normalising raises the noise along with the voice. Move the microphone closer, and reduce noise before you set loudness. Make loudness the last step, after cuts, music and effects. When you have trimmed a [talking head video](/blog/talking-head-video), measure the finished export, not the raw take.
+
+Sam, our editor, can denoise and level a voice to -14 LUFS. In the recorded session we publish, it took a take from -17.6 to -14.1. It won't balance a music mix by ear, and for -16 or -23 you should measure and set the target yourself with the commands above. For captions on the same video, see [animated captions](/blog/animated-captions).
+
+## Video with music under a voice
+
+The integrated number covers everything together, so loud music can reach the target while the words sit low underneath. Set the balance first: voice clearly on top, music well below it, or ducked while someone speaks. Then normalise the finished mix once. Running loudnorm on the voice, again on the music and again on the total tends to flatten the whole thing.
+
+Short clips need care. A 5 second sting has little material to average, and one bang can dominate the reading. Trust your ears over the number there.
+
+## See what YouTube did to your video
+
+Right-click the player on a computer and open **Stats for nerds**. The volume line shows how loud YouTube judged the video compared with its reference and how far it turned playback down. A "content loudness" figure above zero means yours was louder than the reference. A negative one means it was quieter and, as the engineer Ian Shepherd [describes it](https://productionadvice.co.uk/stats-for-nerds/), was not raised. It is the quickest way to check the -14 claim on your own upload.
+
+## Common questions
+
+### Is -14 LUFS too quiet for video?
+
+No. It matches what YouTube appears to play at. Making it louder only gets it turned down.
+
+### What is the difference between LUFS and dB?
+
+Decibels can describe many things. LUFS is a particular loudness measurement, weighted and averaged, on a decibel-sized scale.
+
+### Can I hit the target and still sound bad?
+
+Yes. A number says nothing about noise, room echo or harsh peaks of speech. Listen on headphones and a phone speaker.

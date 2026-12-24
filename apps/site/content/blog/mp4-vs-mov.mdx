@@ -1,0 +1,135 @@
+export const meta = {
+  title: "MP4 vs MOV: the difference and which to use",
+  description: "MP4 and MOV are containers, not quality levels. We converted one to the other and compared the streams. What to export for YouTube and for editing.",
+  topic: "specs",
+  keyword: "mp4 vs mov",
+  date: "2026-12-24",
+};
+
+<Answer>
+**MP4 vs MOV is mostly a difference of wrapper, not of quality.** Both can hold the same H.264 or HEVC video. Use MP4 for uploading and sharing. Keep MOV when your camera or editor gives you one, especially if it holds ProRes. You can often convert between them in a second without re-encoding.
+</Answer>
+
+## A container holds streams
+
+A video file has two layers. The outer one is the container, which the file extension names. Inside are the streams: the compressed picture and the compressed sound, each made with a codec. Picture quality lives in the streams.
+
+<Layers
+  caption="Changing the top layer need not touch the ones below."
+  items={[
+    { title: "Container", text: "MP4 or MOV: the index, timing and labels" },
+    { title: "Video stream", text: "H.264, HEVC, ProRes and others" },
+    { title: "Audio stream", text: "AAC, PCM and others" },
+  ]}
+/>
+
+The two are close relatives. MOV is Apple's [QuickTime File Format](https://developer.apple.com/documentation/quicktime-file-format), and the ISO design behind MP4 grew out of it, as the Library of Congress notes in its [MP4 format description](https://www.loc.gov/preservation/digital/formats/fdd/fdd000155.shtml).
+
+## We converted one and compared
+
+We took a 32.5 second H.264 and AAC file and copied its streams into a MOV, then back into an MP4:
+
+```bash
+ffmpeg -i in.mp4 -c copy out.mov
+ffmpeg -i out.mov -c copy -movflags +faststart back.mp4
+```
+
+| File | Size in bytes | Time to make |
+| --- | --- | --- |
+| Original MP4 | 5,431,444 | |
+| Copied to MOV | 5,431,494 | 0.05 s |
+| Copied back to MP4 | 5,431,444 | 0.08 s |
+
+The MOV was 50 bytes bigger. A checksum of each video stream and each audio stream was identical in all three files. Nothing was compressed again, so nothing was lost.
+
+This is called remuxing. It is the right first move when a site or app refuses your MOV. Renaming the file instead leaves a QuickTime file with a misleading name.
+
+## Why MOV files are often much larger
+
+Because of what tends to be inside. Cameras and editing apps use MOV to carry heavy codecs such as ProRes, which keep much more data so the footage stands up to editing. We encoded 3 seconds of the same clip as ProRes HQ with uncompressed audio and got a 38 MB MOV. That is about 100 megabits a second, against roughly 1.3 for the whole original file.
+
+The ProRes did not add quality to footage that had already been compressed. It only stored it in a much bigger form.
+
+This also marks where copying stops working. When we tried to copy that ProRes stream into an MP4, ffmpeg refused: the container had no tag for it. To get an MP4 you must re-encode:
+
+```bash
+ffmpeg -i edit.mov -c:v libx264 -crf 18 -c:a aac -b:a 192k -movflags +faststart share.mp4
+```
+
+Re-encoding takes real time and loses a little quality, so keep the MOV as your master.
+
+## Best video format for YouTube
+
+YouTube's [recommended settings](https://support.google.com/youtube/answer/1722171) name MP4 as the container, with H.264 video, AAC-LC, Opus or Eclipsa audio at 48 kHz, and the file index at the front (that is what `+faststart` does). MOV is on its [list of accepted formats](https://support.google.com/youtube/troubleshooter/2888402) too, as are WebM and ProRes, so a MOV straight from your phone will upload fine.
+
+For bitrate and frame rate choices, see [how to edit YouTube videos](/blog/how-to-edit-youtube-videos).
+
+## Pick for your situation
+
+<Picker
+  questions={[
+    { q: "What happens to the file next?", options: [
+      { label: "Upload or send it", points: { mp4: 2 } },
+      { label: "More editing", points: { mov: 2 } },
+    ] },
+    { q: "What is inside it now?", options: [
+      { label: "H.264 or HEVC", points: { mp4: 1 } },
+      { label: "ProRes", points: { mov: 2 } },
+    ] },
+    { q: "Who has to open it?", options: [
+      { label: "Anyone, on any device", points: { mp4: 2 } },
+      { label: "Me, in a video editor", points: { mov: 1 } },
+    ] },
+  ]}
+  results={{
+    mp4: { title: "Use MP4", body: "H.264 with AAC plays in the most places. If the streams already match, copy them across without re-encoding." },
+    mov: { title: "Keep the MOV", body: "It is your working or master file. Make an MP4 copy only when you need to share it." },
+  }}
+/>
+
+## On a Mac, on Windows, in an editor
+
+macOS plays both. On other systems, what matters most is whether the codec inside is supported: an HEVC file from an iPhone can fail on an older computer in either container. Our [H.264 vs H.265 comparison](/blog/h264-vs-h265) shows what you give up by choosing the older codec.
+
+When joining clips, matching codecs, sizes and frame rates matters more than matching extensions; see [how to combine videos on a Mac](/blog/how-to-combine-videos-on-mac). Sam, our editor, reads footage and exports finished files for a platform. For a plain container swap you don't need it, the one-line command above is enough.
+
+## When a MOV won't open or upload
+
+Find out what is inside before you convert anything:
+
+```bash
+ffprobe -v error -show_entries stream=codec_type,codec_name -of compact clip.mov
+```
+
+- **h264 and aac:** copy into MP4 as shown above. Instant and lossless.
+- **hevc and aac:** copying works, but the other side still has to decode HEVC. If it can't, re-encode to H.264.
+- **prores:** re-encode. It is a working format and too large to send anyway.
+- **pcm audio:** uncompressed sound from a camera or recorder. Newer ffmpeg will copy it into MP4, as ours did with ffmpeg 9, but many players don't expect it there. Copy the video and convert the sound:
+
+```bash
+ffmpeg -i clip.mov -c:v copy -c:a aac -b:a 192k -movflags +faststart clip.mp4
+```
+
+A few things a plain copy may leave behind: extra data tracks, such as timecode or location metadata from a phone, don't always carry over. If you need them for an edit, keep the original alongside the MP4.
+
+## Fast start: the MP4 setting worth knowing
+
+An MP4 keeps an index of where every frame is. By default ffmpeg writes it at the end of the file, because it only knows the positions once it has finished. A browser then has to fetch the end before it can begin playing.
+
+`-movflags +faststart` moves the index to the front after writing. It changes nothing about picture or sound, takes a moment on a short file, and is what YouTube's settings page asks for. Add it to any MP4 that someone will play from a link.
+
+It also explains a common failure: a recording that was cut off, by a crash or a full card, may never have had its index written. The footage is there but the player can't find it, and converting the container with `-c copy` won't work either, since ffmpeg needs that index too. Try your camera's or recorder's repair option before anything else, and work on a copy of the file.
+
+## Common questions
+
+### Is MOV better quality than MP4?
+
+Not by itself. With the same streams inside, they are the same picture and sound.
+
+### Does converting MOV to MP4 lose quality?
+
+Not if you copy the streams with `-c copy`. It does if the converter re-encodes, which many online tools do without saying.
+
+### Why does my iPhone record MOV?
+
+QuickTime is Apple's own format. The video inside is usually HEVC or H.264, and can be ProRes on models that offer it.

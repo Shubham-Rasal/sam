@@ -1,0 +1,123 @@
+export const meta = {
+  title: "Screen Studio alternative: Windows and free picks",
+  description: "Screen Studio alternatives for Windows, Linux and tight budgets, the licence detail in the free ones, and how to edit a screen recording zoom.",
+  topic: "tools",
+  keyword: "screen studio alternative",
+  date: "2026-12-24",
+};
+
+<Answer>
+**The closest free Screen Studio alternative is OpenScreen, now maintained as a community fork.** It records on Mac, Windows and Linux and adds zooms. Cap and Recordly are free for personal use but charge for commercial work. If you only need a plain capture on a Mac, the built-in screenshot toolbar costs nothing.
+</Answer>
+
+[Screen Studio](https://screen.studio/pricing) is a Mac screen recorder that makes demos look produced: it zooms toward your clicks, smooths the cursor, frames the window and can turn the result vertical. As of December 2026 it costs $29 a month, or $9 a month billed yearly, with 40% off for students and educators. There is no free plan.
+
+People look elsewhere for two reasons: they are on Windows or Linux, or they make a few videos a year and don't want a subscription.
+
+## The alternatives
+
+<DataTable
+  columns={["Tool", "Systems", "Commercial use", "Source", "Free for work"]}
+  rows={[
+    ["OpenScreen (fork)", "Mac, Windows, Linux", "Free", "Open, MIT", true],
+    ["Cap", "Mac, Windows, Linux", "$29 a year or $58 once", "Open", false],
+    ["Recordly", "Mac, Windows, Linux (experimental)", "Paid licence for official builds", "Open, AGPL", false],
+    ["Screen Studio", "Mac", "From $9 a month, yearly", "Closed", false],
+  ]}
+  filterBy="Free for work"
+  note="From each project's own pages, December 2026."
+/>
+
+We read these projects' pages and repositories; we did not install them, so we can't tell you whose zoom feels best.
+
+### OpenScreen: check which one you download
+
+The [original OpenScreen repository](https://github.com/siddharthvaddem/openscreen) is archived and no longer maintained, and many round-ups still link to it. Its note points to [the community fork](https://github.com/getopenscreen/openscreen), which released version 2.5.0 in December 2026. The fork lists auto and manual zooms, cursor styling, on-device captions, webcam overlay and MP4 or GIF export, under the MIT licence.
+
+### Cap: free, unless the video is for work
+
+[Cap](https://cap.so/pricing) has a full editor with 4K 60 fps export in its free tier, which it marks as personal use. Commercial use of the desktop app is $29 a year, or $58 once. Cap Pro, at $12 per user a month ($8.16 billed yearly), adds unlimited share links and cloud features. It is the one to look at if you also want to replace Loom.
+
+### Recordly
+
+[Recordly](https://github.com/webadderallorg/Recordly) focuses on the same polished demo style, with auto zoom and captions, and is free for personal projects. Its repository says official downloads need a commercial licence for business use. The price did not load when we checked, so see its site.
+
+### What about OBS or QuickTime?
+
+[OBS](https://obsproject.com/) and Apple's screenshot toolbar record well and cost nothing. Neither adds automatic zooms afterwards. That is fine if you will edit elsewhere.
+
+## Decide by how often you record
+
+<Sides
+  caption="The honest split."
+  items={[
+    { title: "Pay for Screen Studio", points: ["You're on a Mac", "You ship demos every week", "Auto zoom saves you real time"], pick: true },
+    { title: "Use a free tool", points: ["A few videos a year", "Windows or Linux", "You don't mind placing zooms"] },
+  ]}
+/>
+
+## Record so you have less to fix
+
+Half of a good demo is decided before you press stop, whichever tool records it.
+
+<Flow
+  caption="Ten minutes of preparation saves an hour of editing."
+  steps={[
+    { title: "Clear", text: "Close tabs, silence notifications" },
+    { title: "Enlarge", text: "Zoom the app so text reads on a phone" },
+    { title: "Rehearse", text: "Click through it once" },
+    { title: "Record", text: "Pause on each result" },
+  ]}
+/>
+
+Check the frame for things you don't want public: email addresses, API keys, customer names, bookmarks. Re-recording is quicker than blurring, and a blur that misses two frames still leaks.
+
+Record your voice separately if you stumble while clicking. It is easier to fit narration to a finished picture than to do both at once, and you can redo one sentence without redoing the demo.
+
+## What you give up with a free tool
+
+Screen Studio's selling point is how little you have to do. Its site lists automatic zoom from your clicks, smoothing for the cursor, a webcam that keeps clear of what you point at, motion blur, and a vertical version that re-aims the zooms for you. A free recorder may offer several of those, but each one you place or fix by hand adds minutes to every video.
+
+So compare on your own workflow. Record the same 60 seconds of clicking in two tools and count what you had to adjust before it looked right. Check the export too: the resolution, the frame rate, whether your microphone and system sound both came through, and whether anything you hid is still hidden. Open-source projects can change quickly or stop, as the first OpenScreen did, so keep the exported MP4 and not only the project file.
+
+## How to edit a screen recording you already have
+
+A new recorder doesn't help with the file sitting on your desktop. Three edits fix most screen recordings: cut the waiting, zoom into the part that matters, and size it for where it will go.
+
+The zoom is the one that looks hard. [FFmpeg](https://ffmpeg.org/ffmpeg-filters.html#zoompan) can do a single one. This eases in to 1.6x at 2 seconds, holds, and eases out by 6 seconds:
+
+```bash
+ffmpeg -i demo.mp4 -vf "zoompan=z='1+0.6*clip((in_time-2)/0.5,0,1)*clip((6-in_time)/0.5,0,1)':x='(iw-iw/zoom)*0.3':y='(ih-ih/zoom)*0.4':d=1:s=1920x1080:fps=30" -c:v libx264 -crf 18 -c:a copy zoomed.mp4
+```
+
+The `0.3` and `0.4` set where the zoom points, from 0 (left or top) to 1 (right or bottom). We ran it on 8 seconds of 1080p video and it rendered in about 8 seconds on an Apple M4 Pro. Set `s` and `fps` to match your recording, or it will be resampled. Small text gets soft when enlarged, so record at the highest resolution you can.
+
+Try how a slow move reads compared with a still frame:
+
+<KenBurns />
+
+For cutting dead time without any install on a Mac, see [how to trim a video on Mac](/blog/how-to-trim-a-video-on-mac).
+
+If the finished file is too big to send, work out the bitrate that fits before you export again:
+
+<FileSizeCalculator limitMb={25} minutes={3} presets={[{ label: "Email", mb: 25 }]} />
+
+Screen recordings are mostly still picture, so they often compress far better than camera footage. Try a smaller export and read the smallest text on a phone before you settle. The steps are in [compressing video to fit a limit](/blog/compress-video-for-discord).
+
+## Asking for the zooms
+
+Sam, which we make, can edit an existing recording on request from Claude Code, Codex, Cursor, Antigravity or OpenCode: punch in at a given moment, cut pauses, add captions and graphics, export under a size limit. It does not record your screen and it does not track your cursor, so it replaces none of the capture side. Pair it with any recorder above if you want to say "zoom into the settings panel at 0:14" instead of writing the command.
+
+## Common questions
+
+### Is there a Screen Studio alternative for Windows?
+
+Yes. The OpenScreen fork, Cap and Recordly all offer Windows builds.
+
+### Is Screen Studio free for students?
+
+Not free. It offers students and educators 40% off.
+
+### How do I make a screen recording vertical?
+
+Crop to the area you are clicking in, or stack the screen above your camera. [The 9:16 aspect ratio guide](/blog/9-16-aspect-ratio) has the sizes.

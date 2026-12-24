@@ -1,0 +1,109 @@
+export const meta = {
+  title: "J cut vs L cut: hear it first, or keep hearing it",
+  description: "The difference between a J cut and an L cut, film examples, how to make one in your editor and an ffmpeg command we ran.",
+  topic: "editing",
+  keyword: "j cut",
+  date: "2026-12-24",
+};
+
+<Answer>
+**In a J cut you hear the next shot before you see it. In an L cut you keep hearing the last shot after the picture has changed.** Both are split edits: the sound and picture change at different moments. A J cut pulls the viewer forward. An L cut lets a line land while you show the reaction.
+</Answer>
+
+Drag the sound edit left and right. Watch what the word "B" does.
+
+<SplitEdit mode="j" />
+
+## Where the letters come from
+
+Look at the second clip on a timeline. In a [J cut](https://en.wikipedia.org/wiki/J_cut), its audio sticks out to the left, under the first picture, like the tail of a J. In an [L cut](https://en.wikipedia.org/wiki/L_cut), the first clip's audio sticks out to the right, like the foot of an L.
+
+<Timeline
+  length={12}
+  caption="J cut at 4 seconds, L cut at 8 seconds. Picture and sound edits are offset by one second."
+  tracks={[
+    { name: "Picture", clips: [{ from: 0, to: 4, label: "A" }, { from: 4, to: 8, label: "B", tone: "dark" }, { from: 8, to: 12, label: "C", tone: "soft" }] },
+    { name: "Sound", clips: [{ from: 0, to: 3, label: "A" }, { from: 3, to: 9, label: "B", tone: "dark" }, { from: 9, to: 12, label: "C", tone: "soft" }] },
+  ]}
+/>
+
+## Which one to use
+
+| Situation | Use | Why |
+| --- | --- | --- |
+| Moving to a new place | J cut | The sound announces it before the picture arrives |
+| Opening a video | J cut over black or a title | Attention starts with the first sound |
+| The listener's face matters more than the speaker's | L cut | The line continues over the reaction |
+| Interview cutting to footage | L cut | The voice carries on while you show the thing |
+| A sharp, surprising change | Neither | A straight cut hits harder |
+
+## Examples in films
+
+StudioBinder's [breakdown of the J cut](https://www.studiobinder.com/blog/what-is-a-j-cut-in-film/) points to three:
+
+- **Good Will Hunting:** in dialogue, the edit lets you watch reactions while the talk carries on.
+- **Blue Valentine:** a small beep at the end of one scene leads into a jump in time.
+- **Kill Bill Vol. 1:** heavy breathing is heard before the first picture appears.
+
+For the L cut, its [companion article](https://www.studiobinder.com/blog/what-is-an-l-cut-in-film/) cites the closing of The Dark Knight, where speech carries across into a montage as voiceover. Watch any of these with your eyes closed for a moment, then again with the sound off. The two edits become obvious.
+
+## How to make a split edit
+
+The move is the same everywhere: separate the sound from the picture for a moment, then drag one edge.
+
+**Final Cut Pro.** Apple's [split edit guide](https://support.apple.com/guide/final-cut-pro/create-split-edits-ver1632d82c/mac) says to select the clip, choose Clip > Expand Audio (Control-S), and drag the video start point to the right. The audio now starts first. The two stay in sync.
+
+**Other timeline editors.** Unlink or expand the audio, then either drag one audio edge past the cut or roll the picture edit on its own. Keep both clips' sync intact: you are changing where each one starts and ends, not sliding the sound along.
+
+**ffmpeg.** You state the two cut times separately. Here the sound switches at 3 seconds and the picture at 4, a one second J cut. We ran it with `a.mp4` as a test clip with a voice and `b.mp4` as the second shot, taking the second voice from 10 seconds into the first file:
+
+```bash
+ffmpeg -i a.mp4 -i b.mp4 -filter_complex \
+"[0:v]trim=0:4,setpts=PTS-STARTPTS,scale=540:960,setsar=1,fps=30,format=yuv420p[va];
+ [1:v]setpts=PTS-STARTPTS,scale=540:960,setsar=1,fps=30,format=yuv420p[vb];
+ [va][vb]concat=n=2:v=1:a=0[v];
+ [0:a]atrim=0:3,asetpts=PTS-STARTPTS[aa];
+ [0:a]atrim=10:13,asetpts=PTS-STARTPTS[ab];
+ [aa][ab]concat=n=2:v=0:a=1[a]" \
+-map "[v]" -map "[a]" jcut.mp4
+```
+
+With a 2 second second shot, both streams came out at exactly 6 seconds. That is the check to make: if picture and sound totals differ, one of your four times is wrong.
+
+## A worked example: an interview with footage
+
+Say your guest talks about opening a bakery, and you have shots of the ovens and the morning queue. Here is one way to lay it out.
+
+1. Start on the ovens with their sound, and bring the guest's voice in underneath after a second. That is a J cut: we hear the speaker before meeting them.
+2. Cut the picture to the guest as they finish their first thought, so the face arrives on a meaningful line.
+3. When they mention the queue, keep the voice and switch to the queue. That is an L cut.
+4. Let the street noise of the next location rise while the guest is still on screen, then cut the picture to it. Another J cut.
+
+Notice that no join has sound and picture changing together. That is why the sequence feels like one continuous thought, although it may be built from recordings made hours apart. It also gives you freedom: under every cutaway you can remove sentences from the answer without showing a jump.
+
+To decide where an offset goes, listen to the audio alone and pick the best sound join first, usually in a breath between sentences. Then move only the picture cut until it falls on a look, a gesture or a new idea. Doing both at once is harder and usually ends in a straight cut.
+
+## Mistakes to avoid
+
+- **Overlapping two voices.** The clips should hand over, not talk at once. Overlap room tone or music if you like, not two sentences.
+- **Offsets that are too long.** Start around half a second to a second. Much longer and viewers wonder whose voice it is.
+- **A mouth moving with the wrong words.** Put the offset over a listener, a wide shot or a cutaway.
+- **A click at the join.** Add an audio fade of a few frames.
+
+## Related cuts
+
+A split edit changes when you hear things. A [match cut](/blog/match-cut) changes how the two pictures relate, and a [jump cut](/blog/jump-cut) skips time inside one shot. Split edits are also how [b-roll](/blog/what-is-b-roll) sits over a voice: the picture leaves and the speech stays. If you are [editing a podcast](/blog/how-to-edit-a-podcast) with two cameras, an L cut on the listener is the move you will use most.
+
+## Common questions
+
+### Is a J cut the same as a sound bridge?
+
+A J cut is one way to make a sound bridge. The wider term covers any sound that carries across a picture change, including music that spans both scenes.
+
+### Can phone editors do J and L cuts?
+
+Yes, if they let you detach the audio from a clip and trim it on its own track. Look for a command named detach, extract or separate audio.
+
+### Do these work in short vertical videos?
+
+They do. Keep the offset short, and remember captions follow the voice, so they will change before the picture does in a J cut.

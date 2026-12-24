@@ -1,0 +1,170 @@
+export const meta = {
+  title: "Programmatic video: how video as code works",
+  description: "What programmatic video means, the four ways to do it, one design rendered into three videos, and when code beats a timeline.",
+  topic: "agents",
+  keyword: "programmatic video",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Programmatic video is video produced by code instead of by hand on a timeline.** You build one template, feed it data such as names, prices or clips, and a renderer writes a finished file for each row. It pays off when you need many versions of the same design. For a single video made from your own footage, an editor is faster.
+</Answer>
+
+The phrase has a second meaning in advertising, where "programmatic video" is the automated buying of ad space. This guide is about making the videos.
+
+## Video as code, in one picture
+
+<Flow
+  caption="One design, many outputs."
+  steps={[
+    { title: "Template", text: "Layout, motion and timing" },
+    { title: "Data", text: "A row per video: words, images, clips" },
+    { title: "Render", text: "Frames drawn and encoded" },
+    { title: "Check", text: "Look at samples before sending" },
+  ]}
+/>
+
+The template is the part a person designs once. The data is what changes. Because the two are separate, fixing a typo in the layout fixes it in every video, and adding a hundred customers adds no design work.
+
+## A worked example: one listing video per property
+
+Say an estate agency wants a short video for every new listing. The design is made once: a photo, the address, the price, the number of bedrooms and the agency's logo. The data comes from the listing sheet.
+
+| id | address | price | beds | photo |
+| --- | --- | --- | --- | --- |
+| A104 | 12 Harbour Road | 385,000 | 2 | a104.jpg |
+| A105 | 3 Orchard Lane | 540,000 | 4 | a105.jpg |
+
+Each row becomes one file named after its `id`. When the price of A104 drops, someone changes one cell and renders that row again. When the agency changes its logo, the template changes once and every listing can be rebuilt.
+
+This is also the test of whether you have a programmatic job at all. If you can write the differences between videos as columns, you do. If each video needs someone to decide what is interesting about it, you don't.
+
+## Build the template to survive the data
+
+Design with the worst row, not the nicest one. Before the first real run:
+
+1. Put the longest address and the largest price into the template and look at it.
+2. Use a photo that is portrait when the frame expects landscape.
+3. Leave one optional field empty.
+4. Watch the result on a phone, where small type disappears.
+5. Keep the motion short and plain. A move that charms once is tiresome on the fortieth video.
+
+Give each variable a type and a default. HyperFrames can declare both in the composition and has a `--strict-variables` flag that fails a render when a value is undeclared or the wrong type. Remotion can validate inputs against a schema. Either way, a row with a mistake should stop loudly rather than render a blank.
+
+## Where to run the renders
+
+- **Your laptop.** Fine for tens of videos. Nothing to set up and nothing to pay.
+- **A server or a scheduled job.** For a steady daily batch. You maintain the machine, the fonts and FFmpeg on it.
+- **Your cloud account.** Both Remotion and HyperFrames document rendering on AWS Lambda, which spreads a large batch over many short-lived machines.
+- **A hosted API.** You send JSON and collect files. Price grows with volume, and your assets must be reachable by the service.
+
+Check the licence for the route you pick. Remotion charges companies of 4 or more, and automated rendering is billed per render with a monthly minimum ([pricing](https://www.remotion.dev/docs/license/pricing), December 2026). HyperFrames is Apache 2.0. The [alternatives page](/blog/remotion-alternative) compares the costs with numbers.
+
+## Four ways to make programmatic video
+
+| Approach | What you write | Good at | Examples |
+| --- | --- | --- | --- |
+| Browser rendering | HTML or React | Text, layout, motion graphics | [HyperFrames](https://github.com/heygen-com/hyperframes), [Remotion](https://www.remotion.dev/) |
+| Animation libraries | TypeScript or Python | Diagrams and maths | [Motion Canvas](https://github.com/motion-canvas/motion-canvas), [Manim](https://docs.manim.community/) |
+| Editing libraries | Python or command lines | Cutting and joining real footage | [MoviePy](https://zulko.github.io/moviepy/), [FFmpeg](https://ffmpeg.org/) |
+| Rendering APIs | JSON sent to a service | No servers to run | [Shotstack](https://shotstack.io/pricing/), [Creatomate](https://creatomate.com/pricing) |
+
+The split that matters is whether your picture is drawn or filmed. Browser renderers draw it. FFmpeg and MoviePy rearrange what a camera already recorded.
+
+<Picker
+  questions={[
+    { q: "Where does the picture come from?", options: [
+      { label: "Drawn: text, shapes, charts", points: { browser: 3, api: 1 } },
+      { label: "Filmed: clips I already have", points: { edit: 4 } },
+    ] },
+    { q: "Who runs it?", options: [
+      { label: "Our own developers and machines", points: { browser: 1, edit: 1 } },
+      { label: "We'd rather pay a service", points: { api: 4 } },
+    ] },
+    { q: "Preferred language?", options: [
+      { label: "HTML, JavaScript or React", points: { browser: 2 } },
+      { label: "Python", points: { edit: 2 } },
+      { label: "None, we use no-code tools", points: { api: 3 } },
+    ] },
+  ]}
+  results={{
+    browser: { title: "A browser renderer", body: "HyperFrames for HTML, Remotion for React.", href: "/blog/hyperframes" },
+    edit: { title: "An editing library", body: "MoviePy or FFmpeg, driven by a script.", href: "/blog/python-video-editing" },
+    api: { title: "A rendering API", body: "Send data, receive files, pay by minute or credit." },
+  }}
+/>
+
+## A batch render, for real
+
+We built a 3 second title card in HyperFrames with one variable, the text, and gave it a data file with three rows:
+
+```bash
+printf '[{"text":"Monday"},{"text":"Tuesday"},{"text":"Wednesday"}]' > rows.json
+hyperframes render title --batch rows.json -o "day-{text}.mp4"
+```
+
+Three files came out, `day-Monday.mp4` and so on. We did the same in Remotion with a 15 line script that loops over the words. The full source for both is in our [HyperFrames guide](/blog/hyperframes) and [Remotion guide](/blog/remotion).
+
+Render time grows with the number of rows, and longer scenes with video inside them cost far more. Time your own template, on the machine that will do the work, before you promise a delivery date.
+
+## The part without a framework
+
+You can do a small version of video as code with FFmpeg alone. This builder writes the command for joining clips; put it in a loop and you have a batch.
+
+<FfmpegBuilder op="join" />
+
+## What goes wrong at volume
+
+The first video is the easy one. These are the things to design for:
+
+- **Long text.** "Sam" fits and "Alexandria-Marguerite" may not. Set a smaller size past a length, or wrap.
+- **Missing data.** Decide whether an empty field stops the row or hides the element.
+- **Wrong data.** A wrong price rendered a thousand times is a thousand wrong videos. Check samples from the start, middle and end.
+- **Assets that move.** A logo loaded from a web address can change or vanish between runs. Keep copies with the project.
+- **Rights.** Code does not clear music or footage for you. You need the same permission for video number 900 as for number 1.
+
+Name files from a stable ID, not from a person's name, so reruns overwrite the right file.
+
+## Check the files without watching all of them
+
+Nobody watches a thousand videos. Let the computer catch the obvious failures, then watch a sample. This prints the size and frame count of every output:
+
+```bash
+for f in day-*.mp4; do
+  echo "$f $(ffprobe -v error -select_streams v -show_entries stream=width,height,nb_frames -of csv=p=0 "$f")"
+done
+```
+
+For our batch it printed:
+
+```text
+day-Monday.mp4 1280,720,90
+day-Tuesday.mp4 1280,720,90
+day-Wednesday.mp4 1280,720,90
+```
+
+A row with a different frame count, a missing file or a tiny file size is where to look first. It will not tell you that a headline overlaps the logo, so also open the rows with the longest text and a handful picked at random. Keep the data file that produced each batch next to the outputs, so you can say exactly what went into any video later.
+
+## When not to do it
+
+Skip code when you will make the design once, when the story depends on choosing moments from footage, or when nobody on the team will maintain the template. A recorded interview is edited by listening to it, which is a different kind of [automation for video editing](/blog/automate-video-editing).
+
+A coding agent lowers the bar here. You can describe the template and let it write the code, then run the batch yourself, which is the idea behind [using Remotion with Claude Code](/blog/remotion-claude-code). You still own the checking.
+
+## Common questions
+
+### What is programmatic video creation used for?
+
+Personalised messages, product and property listings, data recaps, release announcements, localised versions of one ad, and captions or lower thirds applied to many clips.
+
+### Do I need to be a developer?
+
+To build a template by hand, some code is needed. Template editors on the rendering services and coding agents both reduce how much.
+
+### Is it cheaper than hiring an editor?
+
+For repeated formats, usually, once the template exists. For one-off storytelling, no. Count the hours to build and maintain the template, not only the render cost.
+
+### Is AI video generation the same thing?
+
+No. A generator invents pixels from a prompt and can differ on each run. A template renders exactly what the data says, which is why it suits prices and names.

@@ -1,0 +1,121 @@
+export const meta = {
+  title: "Vizard AI review of pricing, limits and fit",
+  description: "What Vizard AI does, what the free and paid plans include as of December 2026, who it suits, and the alternatives when it does not.",
+  topic: "clipping",
+  keyword: "vizard ai",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Vizard AI is a browser service that cuts long videos into short, captioned vertical clips, and now also has an agent that makes videos from a description.** As of December 2026 it is free for 60 credits a month with a watermark, then $29 a month for 600. It suits talking video in volume more than hand-crafted edits.
+</Answer>
+
+This is a review of the published product: the plans, limits and documentation. We have not run footage through it, so there is no verdict here on how good its clips look.
+
+## Two products, one balance
+
+Vizard now sells two things from one account, according to its [pricing page](https://vizard.ai/pricing):
+
+<Layers
+  caption="How the pieces sit."
+  items={[
+    { title: "Your account", text: "One pool of credits" },
+    { title: "Vizard Clipping", text: "A long video in, short clips out. One credit per uploaded minute" },
+    { title: "Vizard Agent", text: "Describe a video. Cost varies by model and task" },
+  ]}
+/>
+
+The shared balance matters. If you experiment with generated video in the Agent, you have fewer minutes left for clipping. This guide is mainly about Clipping.
+
+## Vizard AI pricing and limits
+
+| | Free | Creator | Business |
+| --- | --- | --- | --- |
+| Price, month to month | $0 | $29 | $39 |
+| Price, billed yearly | $0 | $174 | $234 |
+| Credits | 60 a month | From 600 a month | From 600 a month |
+| Export | 720p, watermark | Up to 4K, no watermark | Up to 4K, no watermark |
+| Longest upload | 60 minutes, 1 GB | 10 hours, 30 GB | 10 hours, 30 GB |
+| Storage | 3 days | 100 GB | While subscribed |
+| Social accounts | 1 | 6 | 20 |
+
+Checked December 2026. Paid credits roll over for two months, and free ones do not. Creator and Business offer larger credit tiers, up to 6,200 a month. Business lists extra team members at $5 a month each. There is also a Studio plan with 10,000 credits, billed monthly only.
+
+The page also lists an API and an MCP connector on every plan, the free one included, with tighter rate limits there. That means an assistant such as Claude can be connected to it.
+
+## Free plan: what is in the way
+
+The free export is limited to 720p, stamped, and capped at 10 minutes of export length. Scheduling is not included, and the transcript downloads as plain text only, not SRT. Since storage lasts three days, download the same day. If you want captions as a file, you can [make an SRT](/blog/srt-file) yourself.
+
+## How Vizard Clipping works
+
+You upload a recording and it returns a set of suggested clips. Each comes with captions and a vertical frame that follows faces. You review them, edit the text or timing where needed, apply a template and export or schedule. The pricing page lists auto reframe, face tracking, emojis, keyword highlights and automatic B-roll among the clipping features.
+
+Two of those deserve a check. Automatic B-roll can cover the moment the speaker's face matters most, and emojis quickly look dated. Turn off what you would not add by hand.
+
+## What it costs per hour
+
+At the month-to-month Creator price, $29 for 600 credits is about $2.90 for each hour of source video. Billed yearly, $174 for 7,200 credits is about $1.45. That only holds if you use them. At two hours of uploads a month, the yearly plan is $14.50 for 120 minutes.
+
+If you record less than an hour a month, the free plan covers it, provided you can live with the watermark.
+
+## Get better clips from it
+
+- Upload the final edit of an episode, not the raw recording with restarts in it.
+- Trim dead air at the start and end, since uploaded minutes cost credits.
+- Record speakers on a plain, steady frame. Face tracking has an easier job when nobody walks around.
+- Say full thoughts. A clip that begins with "yeah, so that" has nowhere to go.
+
+The same habits help any tool, which is why a trial on your normal footage tells you more than a demo reel. For podcasts in particular, see [how to make podcast clips](/blog/podcast-clips).
+
+## Who it suits
+
+- **Weekly shows and webinars.** 600 minutes a month covers about ten hour-long recordings.
+- **Teams.** Business adds shared projects and many social accounts.
+- **People who want to post from the same place.** Paid plans schedule to six platforms.
+
+It is a weaker fit if you post two clips a month, if footage may not leave your machine, or if your moments are visual and silent.
+
+## Judging the clips during a trial
+
+Vizard will give you a list. Grade it against the screen it will play on. Captions near the bottom or right edge can sit under app buttons. Drag the sample text to see the covered areas:
+
+<SafeZones platform="reels" />
+
+Then check, for each clip:
+
+1. It starts on a sentence that makes sense alone.
+2. The crop keeps the speaker when they move.
+3. Names and numbers are captioned correctly.
+4. The ending is not cut mid-thought.
+
+Count how many clips pass without edits. That number, more than the feature list, tells you if the subscription saves time.
+
+## Vizard AI alternatives
+
+| Alternative | Choose it if | Price point |
+| --- | --- | --- |
+| [OpusClip](https://www.opus.pro/pricing) | You want the lowest monthly entry | $15 for 150 minutes |
+| [Klap](https://klap.app/pricing) | Your sources are very long | $29 for 100 clips |
+| [Descript](https://www.descript.com/pricing) | You edit the full episode too | $24 for 10 hours |
+| Sam (ours) | You want cutting on your own computer | Free, plus your agent |
+
+Sam is not a like-for-like replacement: it has no web dashboard, moment ranking or posting. You ask an agent such as Claude Code for a clip and it edits the file locally. See [clipping software](/blog/clipping-software) for the wider field, or the [Opus Clip alternatives](/blog/opus-clip-alternative) comparison, which includes a price per hour chart. For the basics of the method, read [how AI clipping works](/blog/ai-clipping).
+
+## Common questions
+
+### Is Vizard AI free?
+
+Yes, up to 60 credits a month, with a watermark, 720p export and three day storage. No unlimited free tier is listed.
+
+### Does Vizard remove the watermark on the cheapest plan?
+
+Yes. Creator lists watermark-free export for both Clipping and the Agent.
+
+### Is my footage used to train AI?
+
+Vizard's pricing page says the Agent uses your footage and messages only to make your videos, not for training. The sentence names the Agent, so read the privacy policy if the Clipping side matters to you.
+
+### Can I cancel any time?
+
+The page says yes, from account settings, with the plan running to the end of the paid period. Subscriptions renew automatically until then.

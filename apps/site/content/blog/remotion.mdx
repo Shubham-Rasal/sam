@@ -1,0 +1,209 @@
+export const meta = {
+  title: "Remotion: what it is, what it costs, a working example",
+  description: "Remotion turns React code into video. Who gets it free, what companies pay, a small example we rendered, and when to skip it.",
+  topic: "agents",
+  keyword: "remotion",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Remotion is a framework for making videos with React code.** You write a component, it receives a frame number, and Remotion renders every frame into a video file on your computer or a server. It is free for individuals and for companies of up to 3 people. Larger companies pay, from $25 a month per seat (December 2026).
+</Answer>
+
+## What Remotion is, in one idea
+
+The name covers a few things that are easy to mix up: a library you write video components with, a renderer that turns them into files, a Studio for previewing and adjusting them, and a Player that shows a composition inside your own website. You can use the first two and ignore the rest.
+
+A video is a stack of still pictures. Remotion lets you say what each picture looks like, using the same HTML, CSS and React you would use for a web page. The one new thing is a function, `useCurrentFrame()`, that tells your component which picture it is drawing. ([Remotion's basics page](https://www.remotion.dev/docs/the-fundamentals))
+
+Every video has four settings: width, height, frames per second and length in frames. A 3 second clip at 30 frames per second is 90 frames. Your component draws frame 0, then frame 1, up to frame 89.
+
+<Flow
+  caption="How code becomes an MP4."
+  steps={[
+    { title: "Component", text: "React code that reads the frame number" },
+    { title: "Composition", text: "Size, frame rate and length" },
+    { title: "Browser", text: "A headless Chrome draws each frame" },
+    { title: "Encode", text: "Frames and sound become a video file" },
+  ]}
+/>
+
+Frame rate matters here because you count time in frames. Change it and every timing number in your code means something else. See how the common rates look:
+
+<FrameRates />
+
+## What people use Remotion for
+
+Remotion earns its setup when the same design is needed many times, or when the picture is made from data:
+
+- A short recap video per customer, with their own numbers in it.
+- A product video for every item in a catalogue.
+- Release notes or a changelog that become a 20 second clip on every release.
+- Charts, maps and counters that must match a spreadsheet exactly.
+- Titles, lower thirds and explainers that a team wants in version control.
+
+The common thread is repeatability. The same input gives the same frames, so a fix to the design reaches every video on the next render.
+
+<Sides
+  caption="The choice is about how often you repeat the work."
+  items={[
+    { title: "A timeline editor", points: ["Drag clips and see them at once", "Best for one video built from footage", "Every new version is more hand work"] },
+    { title: "Remotion", points: ["Describe each frame in code", "Best for many videos from one design", "A new version is a new set of inputs"], pick: true },
+  ]}
+/>
+
+## A Remotion example you can copy
+
+This is a complete title card: the words slide up, hold, and fade out. It goes in `src/index.jsx`.
+
+```jsx
+import { AbsoluteFill, Composition, interpolate, registerRoot, useCurrentFrame } from "remotion";
+
+const Title = ({ text }) => {
+  const frame = useCurrentFrame(); // 0 to 89
+  const opacity = interpolate(frame, [0, 15, 75, 89], [0, 1, 1, 0]);
+  const y = interpolate(frame, [0, 15], [40, 0], { extrapolateRight: "clamp" });
+  return (
+    <AbsoluteFill style={{ background: "#101014", justifyContent: "center", alignItems: "center" }}>
+      <h1 style={{ color: "white", font: "800 120px Helvetica", opacity, transform: `translateY(${y}px)` }}>{text}</h1>
+    </AbsoluteFill>
+  );
+};
+
+registerRoot(() => (
+  <Composition id="Title" component={Title} durationInFrames={90} fps={30}
+    width={1280} height={720} defaultProps={{ text: "Made with code" }} />
+));
+```
+
+`interpolate` is the workhorse. It reads as "as the frame goes from 0 to 15, move the value from 40 to 0".
+
+The parts, so you can change them:
+
+| Line | What it controls |
+| --- | --- |
+| `durationInFrames={90}` | Length: 90 frames at 30 per second is 3 seconds |
+| `[0, 15, 75, 89]` | Fade in over half a second, hold, fade out |
+| `extrapolateRight: "clamp"` | Stops the value moving after frame 15, so the words stay put |
+| `AbsoluteFill` | A full-frame layer, the usual background for a scene |
+| `defaultProps` | The text used when you pass nothing |
+
+One rule catches web developers: animate from the frame number, not with CSS transitions or timers. Remotion may draw frames out of order and in parallel, so anything that depends on real time will flicker or freeze ([Remotion on flickering](https://www.remotion.dev/docs/flickering)).
+
+To render it from a script, install the packages:
+
+```bash
+npm i remotion @remotion/bundler @remotion/renderer react react-dom
+```
+
+Then save this as `render.mjs` next to `src`:
+
+```js
+import { bundle } from "@remotion/bundler";
+import { renderMedia, selectComposition } from "@remotion/renderer";
+import path from "node:path";
+
+const serveUrl = await bundle({ entryPoint: path.resolve("src/index.jsx") });
+
+for (const text of process.argv.slice(2)) {
+  const inputProps = { text };
+  const composition = await selectComposition({ serveUrl, id: "Title", inputProps });
+  await renderMedia({ composition, serveUrl, inputProps, codec: "h264",
+    concurrency: 2, outputLocation: `${text}.mp4` });
+  console.log(`${text}.mp4`);
+}
+```
+
+```bash
+node render.mjs "Monday" "Tuesday" "Wednesday"
+```
+
+You get three videos from one design, which is the main reason people pick code over a timeline. We cover that idea on its own in [programmatic video](/blog/programmatic-video).
+
+## What it did on our machine
+
+We ran those two files with Remotion 4.0.438 on an M4 Pro MacBook (24 GB) and got 1280×720 videos of 90 frames. The script bundles the code once and reuses it for every name in the list. The newest release on npm when we checked was 4.0.551.
+
+## Remotion tutorial: the short path from nothing
+
+Remotion's own [getting started page](https://www.remotion.dev/docs/) gives this route. We did not run the installer for this guide.
+
+```bash
+npx create-video@latest --yes --blank my-video
+cd my-video
+npx remotion skills add
+npm run dev
+```
+
+The last command opens Remotion Studio, a preview with a timeline in your browser. The third one adds instructions for coding agents, so you can describe the video instead of writing it. That route has its own guide: [using Remotion with Claude Code](/blog/remotion-claude-code).
+
+A sensible order for learning it by hand:
+
+1. Change the text and colours in the example above and render again.
+2. Add a second element that appears 15 frames later.
+3. Move repeated scenes into their own components and place them with `<Sequence>`.
+4. Feed the composition real data through `defaultProps` and `inputProps`.
+5. Add a video or audio file only after the text animation feels right.
+
+## Remotion pricing and licence
+
+Remotion's source code is public, but it is not a standard open source licence. The [licence](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md) and [pricing page](https://www.remotion.dev/docs/license/pricing) say this, as of December 2026:
+
+| Who you are | What you pay |
+| --- | --- |
+| An individual | Nothing, commercial use included |
+| A for-profit company of up to 3 people | Nothing |
+| A non-profit | Nothing (some kinds need written permission) |
+| A bigger company making videos in the Studio, by hand or with an agent | $25 per seat per month |
+| A bigger company with its own code that renders, or building a video product | $0.01 per render, at least $100 a month |
+| Enterprise terms | From $500 a month |
+
+The headcount is your whole company, not the number of people touching Remotion. Government bodies and schools are on the list of non-profits that must ask first ([licence FAQ](https://www.remotion.dev/docs/license/faq)). The licence also [changes in version 5.0](https://www.remotion.dev/docs/license/5-0-changes), which counts founders and contractors toward the headcount.
+
+Note what counts as automated: Remotion's [licence FAQ](https://www.remotion.dev/docs/license/faq) includes owning code that calls `renderMedia()` or `npx remotion render`, and using the Player. A company of 4 or more that runs the script above is in the per-render row, not the per-seat one.
+
+Answer two questions to see which row you are in. Treat it as a pointer and read the terms before you rely on it.
+
+<Picker
+  questions={[
+    { q: "Who is using it?", options: [
+      { label: "Just me, or a company of 3 people or fewer", points: { free: 9 } },
+      { label: "A company of 4 or more", points: { seat: 1, auto: 1 } },
+    ] },
+    { q: "How are videos made?", options: [
+      { label: "People make them in the Studio or with an agent", points: { seat: 2 } },
+      { label: "Our own code calls the renderer, or our product uses the Player", points: { auto: 2 } },
+    ] },
+  ]}
+  results={{
+    free: { title: "Free licence", body: "No account needed. All features are included." },
+    seat: { title: "Company licence, Creators", body: "$25 per person per month (December 2026)." },
+    auto: { title: "Company licence, Automators", body: "$0.01 per render with a $100 monthly minimum (December 2026)." },
+  }}
+/>
+
+## When Remotion is the wrong tool
+
+- **You want to edit footage you filmed.** Remotion can place video, but cutting a talking take by hand in React is slow work. A tool that works from the transcript fits better: see [text-based video editing](/blog/text-based-video-editing).
+- **You don't write code and don't want an agent to.** Use a timeline editor.
+- **Your company is over the free limit and the licence is a blocker.** The [Remotion alternatives](/blog/remotion-alternative) list includes permissively licensed ones.
+
+One disclosure: we make Sam, a video editor you talk to. Sam uses HyperFrames, not Remotion, for its graphics, so weigh our view of the two with that in mind. Our [HyperFrames guide](/blog/hyperframes) compares them.
+
+## Common questions
+
+### Is Remotion free?
+
+For individuals and companies of up to 3 people, yes, including paid client work. Bigger for-profit companies need a company licence.
+
+### Do I need to know React?
+
+To write it yourself, yes, the basics: components and props. With a coding agent you can start without it, but reading the code helps when a timing is off.
+
+### Does Remotion render in the cloud?
+
+It renders locally by default. There is also a Lambda option for rendering on your own AWS account, documented on Remotion's site.
+
+### Is Remotion an AI video generator?
+
+No. It draws exactly what the code says. It does not invent footage of people or places. An AI agent can write the code, which is a different thing.

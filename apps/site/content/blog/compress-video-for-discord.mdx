@@ -1,0 +1,124 @@
+export const meta = {
+  title: "Compress video for Discord: fit the 20 MB limit",
+  description: "Discord's current upload limits, the bitrate that fits your clip, which resolution to pick by length (we measured) and one script that does it.",
+  topic: "specs",
+  keyword: "compress video for discord",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To compress video for Discord on a free account, get it under 20 MB.** Work out the bitrate from the clip's length and encode to that with H.264. As a guide from our test: keep 1080p for clips around 2 minutes, drop to 720p around 5 minutes, and to 480p around 10.
+</Answer>
+
+<FileSizeCalculator limitMb={20} minutes={3} presets={[{ label: "Free", mb: 20 }, { label: "Nitro Basic", mb: 50 }, { label: "Nitro", mb: 1000 }]} />
+
+## Discord's upload limits now
+
+| Account | Limit per file |
+| --- | --- |
+| Free | 20 MB |
+| Nitro Basic | 50 MB |
+| Nitro | 1 GB |
+
+The free limit went from 10 MB to 20 MB in August 2026, according to Discord's [File Attachments FAQ](https://support.discord.com/hc/en-us/articles/25444343291031-File-Attachments-FAQ). The Nitro figures are from the [Nitro page](https://discord.com/nitro). Checked December 2026. If a guide tells you 8, 10 or 25 MB, it is describing an earlier limit.
+
+## Length decides the resolution
+
+A size limit is really a bitrate budget: the longer the clip, the fewer bits each second gets. Spread over too many pixels, a small budget turns into blocks.
+
+<Flow
+  caption="Fitting a clip under a limit."
+  steps={[
+    { title: "Trim", text: "Cut what nobody needs to see" },
+    { title: "Budget", text: "Limit divided by length gives the bitrate" },
+    { title: "Resolution", text: "Fewer pixels for longer clips" },
+    { title: "Two passes", text: "Encode to the target size" },
+  ]}
+/>
+
+We took an 8 second stretch of a 1080p, 30 fps motion graphics film and encoded it at the video bitrate that a 2, 5 and 10 minute clip would get under 20 MB, at three resolutions. Each result was scaled back to 1080p and scored with VMAF, where higher is better. Settings: x264, preset medium, two passes, no audio in the test files; these bitrates leave room for about 64 kbps of sound.
+
+| Clip length (video bitrate) | 1080p | 720p | 480p |
+| --- | --- | --- | --- |
+| 2 minutes (1,200 kbps) | **95** | 90 | 82 |
+| 5 minutes (450 kbps) | 79 | **81** | 75 |
+| 10 minutes (190 kbps) | 35 | 56 | **58** |
+
+<Bars
+  caption="The 10 minute budget. Keeping 1080p is by far the worst choice."
+  source="our test with x264, December 2026"
+  rows={[
+    { label: "1080p", value: 35 },
+    { label: "720p", value: 56 },
+    { label: "480p", value: 58, strong: true },
+  ]}
+/>
+
+The common advice to always scale down first would have cost quality at 2 minutes. Scaling down only pays when the bitrate is too small for the frame.
+
+Camera footage, grain and game play are harder to compress than clean graphics. For those, move to the smaller resolution sooner. A 60 fps clip can also go to 30; see [30fps vs 60fps](/blog/30fps-vs-60fps).
+
+## One script that does it
+
+Save this as `fit.sh`. It reads the duration, works out a video bitrate with 5% spare, and encodes twice.
+
+```bash
+#!/bin/sh
+# usage: sh fit.sh input.mp4 limit_MB height
+secs=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$1")
+video=$(awk -v mb="$2" -v s="$secs" 'BEGIN { printf "%d", mb * 8000 * 0.95 / s - 96 }')
+ffmpeg -y -i "$1" -vf "scale=-2:$3" -c:v libx264 -b:v ${video}k -pix_fmt yuv420p -pass 1 -an -f null /dev/null &&
+ffmpeg -y -i "$1" -vf "scale=-2:$3" -c:v libx264 -b:v ${video}k -pix_fmt yuv420p -pass 2 -c:a aac -b:a 96k -movflags +faststart discord.mp4
+```
+
+```bash
+sh fit.sh clip.mp4 20 720
+```
+
+We ran it on an 8 second, 2.5 MB clip with a 1 MB limit: the output was 0.90 MB. It lands under the target on purpose. It is written for macOS and Linux; on Windows, run it in WSL or Git Bash. For a vertical video, the last number is still the height, so use 1280 for a 720 × 1280 result.
+
+If the bitrate it works out is tiny or negative, the clip is too long for the limit. Cut it, or share a link instead.
+
+## Trim before you compress
+
+The cheapest way to gain quality is to send less. Cutting a 4 minute recording to the 2 minutes that matter doubles the bits for each second. You can trim without re-encoding:
+
+```bash
+ffmpeg -ss 00:00:30 -i in.mp4 -t 60 -c copy part.mp4
+```
+
+The cut snaps to a keyframe, so it may start slightly early. On a Mac, there are point-and-click ways in [how to trim a video](/blog/how-to-trim-a-video-on-mac). If the slack is dead air, [removing silence](/blog/remove-silence-from-video) shortens it for you.
+
+## Without the command line
+
+Web compressors such as [8mb.video](https://8mb.video) do the arithmetic for you. Before you use one with anything private, read whether it sends your file to a server or works inside your browser. HandBrake is a free desktop app that keeps the file on your machine.
+
+Sam, our editor, can cut a clip and export it with a size limit when you ask from an agent such as Claude Code. It needs ffmpeg and a few other tools installed, so it is more setup than you want for a single clip.
+
+## Where the bytes go
+
+At long lengths the sound takes a real share. The script gives audio 96 kbps. On a 10 minute clip under 20 MB the whole budget is under 270 kbps, so the sound is using more than a third of it. For speech, change `96k` and the `- 96` to 64 in the script and give the difference to the picture. For a clip where the sound doesn't matter, replace the audio options in the second pass with `-an` and remove the subtraction.
+
+Then check what you made before you send it:
+
+```bash
+ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height -of default=noprint_wrappers=1 discord.mp4
+```
+
+`size` is in bytes: it should be below 20,000,000, and the codec should read `h264` with `aac`. Then open the file and look at the busiest moment, not the first frame. If that part falls apart, you have three levers left, in this order: trim more, halve the frame rate from 60 to 30, or drop one resolution step. Raising the bitrate is not one of them, because the limit already decided it.
+
+One thing that doesn't work is compressing the same file again and again. Each round starts from a damaged picture. Always go back to the original recording and encode once with better settings. Keep that original until you have watched the Discord copy, since the small file is no use as a source for anything else.
+
+## Common questions
+
+### Why is my file rejected when it says 20 MB?
+
+Tools count megabytes in two ways, a million bytes or 1,048,576. Aim a little under and it stops mattering.
+
+### Should I use H.265 to get better quality?
+
+Stick with H.264 for sharing, since it plays on the most devices. We didn't test how Discord's apps play H.265. The [codec comparison](/blog/h264-vs-h265) has our size numbers.
+
+### Does Discord compress my video again?
+
+Discord's FAQ says the size limit is now checked before any compression on mobile, as on desktop. Send a file that already fits, and watch it back in the channel.

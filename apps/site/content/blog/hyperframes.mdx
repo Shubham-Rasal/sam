@@ -1,0 +1,193 @@
+export const meta = {
+  title: "HyperFrames: HeyGen's HTML-to-video tool, tested",
+  description: "What HyperFrames is, how to use it in four ways, a working composition we rendered, and how HyperFrames compares with Remotion.",
+  topic: "agents",
+  keyword: "hyperframes",
+  date: "2026-12-24",
+};
+
+<Answer>
+**HyperFrames is HeyGen's open source framework that turns HTML, CSS and JavaScript into MP4 video.** You write a web page, mark when each element appears, and it captures the page frame by frame. It is free under Apache 2.0, runs on your own computer, and is designed so coding agents can write the pages for you.
+</Answer>
+
+## Four things called HyperFrames
+
+Searching the name turns up a framework, an app and a chat connector. They share a format and differ in where the work happens. This is how the [project's README](https://github.com/heygen-com/hyperframes) lays it out, as of December 2026:
+
+| You use | What you need | Cost |
+| --- | --- | --- |
+| Studio in the browser | A free HeyGen account | Free plan; Pro is $25 a month |
+| Studio app for Mac, Windows or Linux | A download | Free plan; Pro is $25 a month |
+| Your coding agent or the command line | Node.js 22.19+ and FFmpeg | The framework is free; you pay for your agent |
+| A connector in Claude, ChatGPT or Grok (beta) | A HeyGen account; on ChatGPT, a Business, Enterprise or Edu workspace | See the plan terms |
+
+<Picker
+  questions={[
+    { q: "Do you want to install anything?", options: [
+      { label: "No", points: { web: 3, chat: 2 } },
+      { label: "Yes", points: { app: 2, cli: 2 } },
+    ] },
+    { q: "Where do you like to work?", options: [
+      { label: "A visual editor", points: { web: 2, app: 3 } },
+      { label: "A terminal with an agent", points: { cli: 4 } },
+      { label: "A chat window", points: { chat: 4 } },
+    ] },
+  ]}
+  results={{
+    web: { title: "HyperFrames Studio in the browser", body: "Describe the video and change it by typing or pointing." },
+    app: { title: "HyperFrames Studio app", body: "The same editor on your computer, with its own agent or your Claude Code or Codex." },
+    cli: { title: "Skills plus the command line", body: "Your agent writes HTML files in your project and renders them locally." },
+    chat: { title: "The HyperFrames connector", body: "Nothing to install. Rendering happens on HeyGen's side and it is in beta." },
+  }}
+/>
+
+## How HyperFrames renders a page
+
+A screen recording captures whatever the browser manages to draw in real time, dropped frames included. HyperFrames does not play the page. It asks for one exact moment, waits for the page to show it, takes the picture, and moves on to the next.
+
+<Flow
+  caption="One frame at a time, so a slow computer makes a slow render and not a choppy video."
+  steps={[
+    { title: "Load", text: "A headless Chrome opens your HTML" },
+    { title: "Seek", text: "The timeline jumps to a frame's time" },
+    { title: "Capture", text: "That frame is photographed" },
+    { title: "Encode", text: "FFmpeg joins frames and audio" },
+  ]}
+/>
+
+That design explains most of the rules you will meet, and why the same project can render on a laptop or a server.
+
+Because a composition is a web page, things you already have tend to carry over: a chart drawn with SVG, a product screen built in HTML, a CSS layout from a landing page. The README lists launch videos from a website, captioned social clips, data visualisations, changelog videos with animated code, and slide decks among its uses. It also ships a catalogue of ready-made blocks, so a chart or a lower third does not have to start from a blank file.
+
+## How to use HyperFrames with an agent
+
+For Claude Code, Codex or Cursor, the [quickstart](https://hyperframes.heygen.com/quickstart) has you add the skills, which teach the agent the format:
+
+```bash
+npx skills add heygen-com/hyperframes
+```
+
+HyperFrames also needs FFmpeg for the final encode and a recent Node.js. Install those first if your agent reports they are missing.
+
+Then open your agent in an empty folder and describe the video: length, size, the words on screen, and the files to use. `npx hyperframes preview` opens it in a browser, and `npx hyperframes render` writes the MP4.
+
+A request that works has specifics in it:
+
+```text
+Make a 12 second vertical video, 1080x1920. Three text cards, four seconds each:
+"Cold brew", "18 hours", "Out Friday". Cream background, dark brown type.
+Use logo.png from this folder on the last card. No voice. Render it when the preview looks right.
+```
+
+Then give notes the way you would to a person: "the second card leaves too early", with a time if you have one. The files stay in your folder, so you can also open the HTML and change a word yourself.
+
+## A composition written by hand
+
+You don't need an agent. This is a whole 3 second title card, saved as `title/index.html`:
+
+```html
+<!doctype html>
+<html data-composition-variables='[{"id":"text","type":"string","label":"Title","default":"Made with code"}]'>
+<head>
+  <meta charset="utf-8">
+  <style>
+    body { margin: 0; }
+    #stage { position: relative; width: 1280px; height: 720px; background: #101014; }
+    h1 { position: absolute; inset: 0; margin: 0; display: grid; place-items: center;
+         color: white; font: 800 120px Helvetica; }
+  </style>
+</head>
+<body>
+  <div id="stage" data-composition-id="title" data-start="0" data-duration="3"
+       data-width="1280" data-height="720" data-fps="30">
+    <h1 id="text" class="clip" data-start="0" data-duration="3" data-track-index="0">Made with code</h1>
+  </div>
+  <script src="https://cdn.jsdelivr.net/npm/gsap@3.14.2/dist/gsap.min.js"></script>
+  <script>
+    const { text } = window.__hyperframes.getVariables();
+    document.querySelector("#text").textContent = text;
+    const tl = gsap.timeline({ paused: true });
+    tl.from("#text", { opacity: 0, y: 40, duration: 0.5, ease: "none" }, 0);
+    tl.to("#text", { opacity: 0, duration: 0.5, ease: "none" }, 2.5);
+    window.__timelines = window.__timelines || {};
+    window.__timelines["title"] = tl;
+  </script>
+</body>
+</html>
+```
+
+Then check it and render it:
+
+```bash
+hyperframes lint title
+hyperframes render title -o title.mp4
+```
+
+The rules that matter: anything timed needs `class="clip"` with a start, a duration and a track; the animation timeline is created paused; and it is registered under the composition's id. HyperFrames moves that paused timeline to each frame's time and takes a picture, so the same input gives the same frames.
+
+<Timeline
+  length={3}
+  caption="The three seconds of the title card."
+  tracks={[{ name: "Text", clips: [
+    { from: 0, to: 0.5, label: "rise in", tone: "soft" },
+    { from: 0.5, to: 2.5, label: "hold" },
+    { from: 2.5, to: 3, label: "fade", tone: "soft" },
+  ] }]}
+/>
+
+`lint` earned its place while we wrote this. Our first version wrapped the heading in an extra timed `div`, and it returned a warning asking for that block to be split into its own sub-composition. Putting `class="clip"` straight on the heading cleared it.
+
+Two other things to watch. The page loads GSAP from a public web address, so that render needs a connection; keep a local copy if you render offline. And the font is whatever the rendering machine has, so ship a font file with the project if the video must look the same on a server.
+
+## Render a batch from one file
+
+We ran that file with the HyperFrames CLI 0.9.94 on an M4 Pro MacBook (24 GB). We also wrote the same card in Remotion 4.0.438. Both came out 1280×720, 90 frames, H.264, and frames from the middle look nearly identical. The npm release when we checked was 0.10.68, newer than the one we ran.
+
+One file per row takes one extra flag and a small data file:
+
+```bash
+printf '[{"text":"Monday"},{"text":"Tuesday"},{"text":"Wednesday"}]' > rows.json
+hyperframes render title --batch rows.json -o "day-{text}.mp4"
+```
+
+## HyperFrames vs Remotion
+
+| | HyperFrames | Remotion |
+| --- | --- | --- |
+| You write | HTML, CSS, JavaScript | React components |
+| Time is counted in | Seconds | Frames |
+| Licence | Apache 2.0 | Free up to 3 people, paid above ([terms](https://www.remotion.dev/docs/license/pricing)) |
+| Good starting point | An existing web page or design | An existing React codebase |
+| Track record | Newer (on npm since March 2026) | Older, with more tutorials and templates |
+
+HeyGen's own [comparison page](https://hyperframes.heygen.com/guides/hyperframes-vs-remotion) reports one run of the same 15 second launch video with each, written by Claude Code. HeyGen calls both good videos and says one run does not settle quality. It also says plainly that Remotion is more established. If you are comparing more widely, see the [alternatives to Remotion](/blog/remotion-alternative); if you have chosen React, start with [what Remotion is](/blog/remotion).
+
+## What HyperFrames is not good for
+
+- **Inventing footage.** It draws what the page says. Generated people and places come from separate video models.
+- **Quick trims.** For cutting the dead air out of one recording, a normal editor is less work.
+- **Copying anything without thought.** A page that uses random numbers or the real clock renders differently each time, which breaks the point.
+
+We make Sam, a video editor you talk to, and Sam uses HyperFrames for its graphics. Sam's part is the footage around them: transcribing, cutting on whole words, captions and export. That split is a fair way to think about [agentic video editing](/blog/agentic-video-editing) in general.
+
+## Common questions
+
+### Is HyperFrames free?
+
+The framework and CLI are open source under Apache 2.0, and local renders cost nothing. The Studio products have a free plan and a paid one, and cloud features use credits.
+
+### Do you need a HeyGen account to use it?
+
+Not for the local command line: the commands above did not ask for one. The browser Studio and the chat connector need one.
+
+### Can HyperFrames edit my own video?
+
+Yes. A composition can contain your video and audio files with text and graphics on top, and the Studio app is built around dropping in footage.
+
+### What is the HyperFrames MCP?
+
+A hosted connector that lets a chat product create and render videos through your HeyGen account, with no local install. HeyGen's [connector guide](https://hyperframes.heygen.com/guides/mcp) marks it as beta, so features and plan requirements can change.
+
+### Should you pick it for a team?
+
+It fits a team that already writes HTML and wants no per-seat licence. Before you commit, render one of your own heavier scenes, with your fonts and video files, on the machine that will do the real work. A text card says little about a two minute film.

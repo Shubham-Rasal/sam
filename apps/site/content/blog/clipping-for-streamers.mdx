@@ -1,0 +1,134 @@
+export const meta = {
+  title: "How to start clipping for streamers (with permission)",
+  description: "How to start clipping for streamers: get permission, capture Twitch clips, stack facecam over gameplay, post with disclosure and find paid work.",
+  topic: "clipping",
+  keyword: "how to start clipping for streamers",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To start clipping for streamers, pick one who allows it, either through a paid campaign that names their streams or by asking them in writing. Save moments as they happen, turn each into a vertical video with the facecam and the game both readable, and label it as paid if anyone pays you.** A clip button is not permission to repost for money.
+</Answer>
+
+## Two ways in
+
+<Sides
+  caption="Both need permission. They differ in who you answer to."
+  items={[
+    { title: "Paid campaign", points: ["Listed on a marketplace with rules", "Paid per approved views", "Open to strangers, so crowded", "Can end within days"] },
+    { title: "Work with one streamer", points: ["You ask them directly", "Terms are whatever you agree", "Often starts unpaid or small", "Can grow into regular editing"] },
+  ]}
+/>
+
+For campaigns, Content Rewards keeps a [list of streamers with open and paused campaigns](https://contentrewards.com/articles/which-streamers-allow-clipping). Check the status: when we looked on December 24, 2026, that page showed many December campaigns already paused with their budgets spent. A budget shared by hundreds of clippers is thin. On the TJR campaign it listed 1,028 clippers.
+
+For the direct route, choose a small or mid-sized streamer whose chat you already sit in. They are more likely to read your message and to need help.
+
+## A permission message you can copy
+
+```text
+Hi NAME, I watch your streams and want to make vertical clips of them.
+May I post them on TikTok / Shorts / Reels from my account ACCOUNT?
+I'll credit you, won't edit things to change what you meant, and will take
+any clip down if you ask. Is money involved for either of us, and are there
+games, guests or topics I should leave out?
+```
+
+Keep the reply. Permission to clip for fun is not automatically permission to earn from it, so say which you mean. Ask about guests too: the streamer may not be able to speak for them.
+
+## Capturing moments
+
+On Twitch you can make a clip from the player while watching, if the streamer allows it. They can [turn clips off or limit them to followers or subscribers](https://dev.twitch.tv/docs/api/clips/). A published clip runs from 5 to 60 seconds, and you can adjust which part of the recent footage it covers.
+
+While watching, note the time and one line about why it mattered. A story told over four minutes will not fit a single Twitch clip, so ask whether you may use the full recording.
+
+If you have a recording file and only want the last 30 seconds:
+
+```bash
+ffmpeg -sseof -30 -i recording.mp4 -c copy last30.mp4
+```
+
+## Facecam on top, game below
+
+Cropping the middle of a gameplay stream to vertical usually cuts off the streamer's face. Stacking fixes that. This command assumes a 1920x1080 recording with a 640x360 camera box in the bottom right corner:
+
+```bash
+ffmpeg -i moment.mp4 -filter_complex "[0:v]split[a][b];[a]crop=640:360:1280:720,scale=1080:608[cam];[b]crop=ih*1080/1312:ih,scale=1080:1312[game];[cam][game]vstack" -c:a copy stacked.mp4
+```
+
+We ran this filter on a 10 second piece of a 1920x1080 demo film, not a real stream, and got a 1080x1920 file. Change the first crop to match where the camera sits: the numbers are width, height, then the distance from the left and from the top.
+
+<Frames
+  caption="The stacked layout."
+  items={[
+    { label: "Camera panel", w: 1080, h: 608 },
+    { label: "Game panel", w: 1080, h: 1312 },
+    { label: "Finished post", w: 1080, h: 1920 },
+  ]}
+/>
+
+For talking streams with no game, a moving crop that follows the face works better:
+
+<Reframe />
+
+## Edit for someone who has never seen them
+
+Start on the reaction or the line that sets up the problem. Add captions, keep them clear of the app's buttons using the [TikTok safe zone](/blog/tiktok-safe-zone), and end as soon as the moment pays off. Don't add fake chat messages or cut a reply so it answers a different question.
+
+Music is the usual trap. A song playing on stream is still someone else's song, and the streamer's permission does not cover it. Mute that part or pick another moment.
+
+## Posting and getting paid
+
+If money changes hands, say "Ad" or "Paid partnership" in the video and caption; the [FTC guidance for creators](https://www.ftc.gov/business-guidance/resources/disclosures-101-social-media-influencers) applies to clips too. Don't buy views. Platforms may also [limit accounts that only re-upload others' moments](https://creators.instagram.com/blog/rewarding-original-creators-on-instagram), so add something: context, a title that explains the stakes, a tighter story.
+
+<Flow
+  caption="One moment, start to finish."
+  steps={[
+    { title: "Permission", text: "Campaign brief or written yes" },
+    { title: "Capture", text: "Clip it or note the time" },
+    { title: "Reshape", text: "Stack or follow the face" },
+    { title: "Label", text: "Captions and ad notice" },
+    { title: "Post", text: "Submit the link if it's a campaign" },
+  ]}
+/>
+
+For rates and floors, see [streamer campaign terms](/blog/clipping-campaigns). If you are completely new, do the [first week plan](/blog/how-to-start-clipping) first.
+
+## Choosing which moments to cut
+
+Look for a clear turn: a plan that fails, a win nobody expected, a strong opinion, a funny exchange with chat. The viewer needs to see the setup and the result. A scream with no visible cause reads as noise to a stranger.
+
+| Stream moment | What to keep | What to cut |
+| --- | --- | --- |
+| Big play | A few seconds of the situation, the play, the reaction | Menu time and the replay talk |
+| Story | The question that started it and the ending | Side remarks and alerts |
+| Chat exchange | The message on screen and the answer | Unrelated messages |
+| Failure | The confident claim, then the fail | The long explanation afterwards |
+
+If the game text is important, check it is still readable after scaling down. If chat matters, read the question out in a caption instead of shrinking the whole chat box.
+
+## Keeping a streamer as a client
+
+Send a short batch and ask what they would not have posted. Keep a running list of their limits. Deliver on the same days each week. Store the source file and timestamp of every clip, so you can fix or remove one quickly when a guest objects.
+
+When it becomes regular work, stop relying on views for pay and agree a fee. The hours are real whether a clip travels or not, and [freelance editing prices](/blog/video-editing-rates) give you a starting point. Agree who owns the account the clips are posted from, because that is where the audience ends up.
+
+## A simple weekly routine
+
+One stream a week is enough to begin. Watch live or skim the recording and keep timestamps. Cut three to five moments, choosing different kinds so you learn what travels. Post them spaced out, not all at once. A week later, look at how long people watched each, and ask the streamer which ones sounded like them.
+
+Keep what you learn about the streamer in a short note: running jokes, names to spell correctly in captions, games that get a reaction, subjects they dislike. That note is what makes your second month of clips better than the first, and it is hard for a stranger working from a campaign brief to match.
+
+## Common questions
+
+### Can I clip any streamer?
+
+You can use the platform's clip button where it is enabled. Uploading that elsewhere, especially for money, needs the streamer's permission.
+
+### Do I need OBS or a recording of the stream?
+
+No. With the streamer's permission, Twitch clips or footage from their past broadcasts are enough. Ask before you record a stream yourself.
+
+### How do I ask a streamer to pay me?
+
+Show three clips made with their permission and what they did, then propose a fee per clip or per month. Don't promise view counts.

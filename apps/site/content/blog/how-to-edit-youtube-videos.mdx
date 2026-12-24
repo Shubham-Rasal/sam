@@ -1,0 +1,127 @@
+export const meta = {
+  title: "How to edit YouTube videos, from raw file to upload",
+  description: "One full YouTube edit in order: cut the talk, cover it with b-roll, set sound, export with YouTube's own settings, then add chapters and end screens.",
+  topic: "editing",
+  keyword: "how to edit youtube videos",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To edit a YouTube video, work from the words outward.** Cut your talking track until it says only what you mean, then add b-roll and graphics over it, then music, captions and sound level. Export as MP4 with H.264 at the frame rate you filmed. Upload, then add chapters and an end screen in YouTube Studio.
+</Answer>
+
+This guide follows one ordinary video, a person explaining something to camera for about eight minutes, from the files on the card to the published page. The order matters more than the editor. Any of the usual ones will do: Resolve, Premiere Pro, Final Cut, iMovie, CapCut.
+
+<Flow
+  caption="The order that avoids doing work twice."
+  steps={[
+    { title: "Gather", text: "One folder, files backed up" },
+    { title: "Talk cut", text: "Keep the best takes, drop the rest" },
+    { title: "Pictures", text: "B-roll, screenshots, titles" },
+    { title: "Sound", text: "Voice level, then music" },
+    { title: "Export", text: "MP4, then watch it" },
+    { title: "Publish", text: "Chapters, end screen, captions" },
+  ]}
+/>
+
+## Gather the files
+
+Make one folder for the video with footage, sound, images and exports inside it. Copy the card there before you delete anything. Set your project to the frame rate you filmed at, often 24, 30 or 60.
+
+## Cut the talking track first
+
+Drop all your talking footage on the timeline and watch it once without fixing anything. Mark the takes you like. Then:
+
+1. Delete retakes, keeping the last good one in most cases.
+2. Cut the warm-up. Start on the first sentence that tells viewers what they will get.
+3. Tighten pauses that are only thinking time. Leave the ones that let a point land.
+4. Remove whole sections that repeat an earlier one.
+
+Do not add a single effect yet. Anything you decorate and then delete is wasted time. If you say "um" a lot, [removing filler words](/blog/remove-filler-words) has faster ways than hunting each one by hand.
+
+Read your transcript at this point, if your editor makes one. Weak sections are easier to spot on the page than in the player.
+
+## Cover the talk with pictures
+
+Now show what you are saying. Use b-roll when you name a thing, a screenshot when you quote a page, a title when you list steps. Keep your face for opinions, jokes and anything that needs trust.
+
+<BrollTimeline />
+
+Cutaways also hide the joins where you removed words. A second option is to punch in on every other piece so the change of framing looks chosen. [What b-roll is](/blog/what-is-b-roll) explains where to find it and what to film yourself.
+
+## Shape the first 30 seconds last
+
+Once the body is cut, go back to the start. You now know what the video delivers, so the opening can promise exactly that. Say the point or show the result, skip the channel intro, and cut to the first real step. If the title says you will fix bitter coffee, the first picture should be coffee, not your logo.
+
+Here is the finished timeline of a short section, so you can see how the layers sit. The voice runs without a break while the pictures change above it.
+
+<Timeline
+  length={30}
+  caption="A 30 second stretch of a finished edit."
+  tracks={[
+    { name: "Titles", clips: [{ from: 12, to: 17, label: "Step 1", tone: "soft" }] },
+    { name: "B-roll", clips: [{ from: 6, to: 11, label: "Grinder" }, { from: 19, to: 25, label: "Pouring" }] },
+    { name: "Camera", clips: [{ from: 0, to: 14, label: "You" }, { from: 14, to: 30, label: "You, closer", tone: "dark" }] },
+    { name: "Music", clips: [{ from: 0, to: 6, label: "Up" }, { from: 6, to: 30, label: "Low", tone: "soft" }] },
+  ]}
+/>
+
+## Set the sound
+
+Do this after the picture cut, because moving clips moves the audio with it. For music that will not draw a claim, the YouTube Audio Library inside Studio is the simple source: YouTube calls its [tracks copyright-safe](https://support.google.com/youtube/answer/3376882), and some need a credit in the description.
+
+- Even out the voice so quiet lines and loud lines sit close together.
+- Bring the whole mix to around -14 [LUFS](/blog/lufs), a common target for online video.
+- Keep music low enough that you never strain to catch a word. Listen once on a phone speaker.
+
+## Export settings YouTube asks for
+
+YouTube's [recommended upload settings](https://support.google.com/youtube/answer/1722171) come down to this: MP4, H.264 High profile, AAC audio at 48 kHz, the same frame rate you recorded, and the "fast start" layout. For normal 1080p it suggests 8 Mbps at 24 to 30 fps and 12 Mbps at 48 to 60 fps. For 4K it suggests 35 to 45 Mbps, or 53 to 68 at the higher frame rates.
+
+Most editors have a YouTube preset that does this. With FFmpeg, for a 30 fps 1080p master:
+
+```bash
+ffmpeg -i master.mp4 -c:v libx264 -profile:v high -pix_fmt yuv420p -b:v 8M -g 15 -bf 2 \
+  -c:a aac -ar 48000 -b:a 384k -movflags +faststart youtube.mp4
+```
+
+We ran it on a 32.5 second 1080p demo video of ours. The result read back as H.264 High, 30 fps, 48 kHz, about 8.3 Mbps, and 34 MB. The source was only 5.4 MB. That growth is expected, and it adds no detail: a higher bitrate only protects what is already there from the next round of compression, which YouTube will do.
+
+Watch the exported file from start to end before uploading. Look for black frames, a cut-off last word and captions that are wrong.
+
+## After the upload
+
+**Chapters.** Put timestamps in the description. YouTube's [chapter rules](https://support.google.com/youtube/answer/9884579): the first one is 00:00, you need at least three in ascending order, and each chapter runs at least 10 seconds.
+
+**End screen.** It can cover the last [5 to 20 seconds](https://support.google.com/youtube/answer/6388789), on videos of 25 seconds or longer. Leave yourself a tail for it in the edit: keep talking or hold a calm shot, with room for two video boxes.
+
+**Captions.** Read the automatic ones and fix names and numbers, or upload your own [SRT file](/blog/srt-file).
+
+**A mistake you spot later.** You can [trim the start, end or a middle section in YouTube Studio](https://support.google.com/youtube/answer/9057455) and keep the same URL, views and comments. You can't insert new footage that way. YouTube notes limits for some videos with over 100,000 views, and saved changes can't be reverted.
+
+## How long it takes
+
+There is no honest single number. It depends on how much you filmed and how much you decorate. A rough way to plan: watching the raw footage takes at least its own length, the talk cut takes longer than that, and every graphic you make by hand is its own small job. Time your next three videos and you will have a figure that is true for you.
+
+If the slow part is the talk cut, an agent can take a first pass. Sam, our tool, transcribes on your computer, cuts whole words and pauses, and levels the voice when you ask in plain words. It works best with one person talking to camera, it can't upload to YouTube, and you should still watch what it cut.
+
+## A last pass before you press publish
+
+<Checklist
+  title="YouTube upload check"
+  items={["Title says what the video delivers", "Watched the export from start to end", "First line of the description is useful on its own", "Chapters start at 00:00", "Last 20 seconds leave room for an end screen", "Captions corrected for names and numbers", "Thumbnail readable at phone size"]}
+/>
+
+## Common questions
+
+### What do YouTubers use to edit videos?
+
+There is no one tool. Premiere Pro, Final Cut Pro, DaVinci Resolve and CapCut are all common choices. [Free options](/blog/how-to-edit-videos-for-free) are enough to start.
+
+### Can I edit a video after it is on YouTube?
+
+You can trim, cut sections, blur and add end screens in YouTube Studio. Replacing the footage itself needs a new upload with a new URL.
+
+### Should I film in 4K?
+
+It gives you room to punch in on a 1080p export. The price is larger files and a slower edit. If your computer struggles, 1080p is a sound choice.

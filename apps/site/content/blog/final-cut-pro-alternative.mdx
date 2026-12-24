@@ -1,0 +1,126 @@
+export const meta = {
+  title: "Final Cut Pro alternative: 5 cases, 5 answers",
+  description: "Windows, price, teamwork or an older Mac: which Final Cut Pro alternative fits your case, what it costs, and how to get your timelines out.",
+  topic: "tools",
+  keyword: "final cut pro alternative",
+  date: "2026-12-24",
+};
+
+<Answer>
+**DaVinci Resolve is the strongest free Final Cut Pro alternative, and it also runs on Windows and Linux.** Premiere Pro is the choice if your clients use it. iMovie covers simple cuts on a Mac for nothing, and Kdenlive is the open source route. If price is the worry, note that Final Cut can still be bought once.
+</Answer>
+
+## First, what does Final Cut cost now?
+
+It depends which way you buy it. [Apple's page](https://www.apple.com/final-cut-pro/), as of December 2026, lists both:
+
+| Way to buy | Price | Worth knowing |
+| --- | --- | --- |
+| One-time, Mac App Store | $299.99 | Keeps getting updates; some premium content is left out |
+| Apple Creator Studio | $12.99 a month or $129 a year | Includes Motion, Compressor, Logic Pro and more; 30 day trial |
+| Creator Studio, students and teachers | $2.99 a month or $29.99 a year | Eligibility required |
+
+So "I don't want a subscription" is not by itself a reason to leave. At $129 a year, the one-time price is a little over two years of subscribing.
+
+The better reasons to look elsewhere: you are moving to Windows, you work with people on other systems, your Mac can't run macOS 26.6, or the magnetic timeline never felt right.
+
+## Which alternative fits your case
+
+<Picker
+  questions={[
+    { q: "Which computer will you edit on?", options: [
+      { label: "Only a Mac", points: { imovie: 1, resolve: 1 } },
+      { label: "Windows or Linux, or a mix", points: { resolve: 2, kdenlive: 2 } },
+    ] },
+    { q: "What do you make?", options: [
+      { label: "Simple home or school videos", points: { imovie: 3 } },
+      { label: "YouTube and client work", points: { resolve: 3, premiere: 1 } },
+      { label: "Work handed to other editors who use Adobe", points: { premiere: 4 } },
+    ] },
+    { q: "What can you spend?", options: [
+      { label: "Nothing", points: { resolve: 2, kdenlive: 2, imovie: 2 } },
+      { label: "A monthly fee is fine", points: { premiere: 2 } },
+    ] },
+  ]}
+  results={{
+    resolve: { title: "DaVinci Resolve", body: "Free version up to 4K 60 fps; Studio is $295 once." },
+    premiere: { title: "Premiere Pro", body: "US$22.99 a month on an annual plan. Common in agencies and studios." },
+    imovie: { title: "iMovie", body: "Free on a Mac. Enough for cuts, titles and music.", href: "/blog/how-to-edit-videos-on-mac" },
+    kdenlive: { title: "Kdenlive", body: "Free and open source on Mac, Windows and Linux." },
+  }}
+/>
+
+### DaVinci Resolve
+
+[Resolve](https://www.blackmagicdesign.com/products/davinciresolve) gives you a cut page built for speed, a traditional edit page, colour tools and an audio workstation in one free download. Even the fast cut page is built on tracks. The free version is described as 8-bit up to Ultra HD 60 fps. If you shoot 10-bit, or want automatic silence removal and text-based editing, budget for Studio. The current Mac App Store build requires Apple silicon and macOS 15.
+
+### Premiere Pro
+
+Choose it for the people around you, not for the price. When a client, a school or an employer runs Adobe, sharing native projects saves real trouble. Alone and on a budget, it is the most expensive option here: see [Premiere Pro alternatives](/blog/premiere-pro-alternative) for why others go the opposite way.
+
+### iMovie and Kdenlive
+
+iMovie is Apple's free editor. It stays widescreen and simple, which is fine until you need layers or vertical exports; [what to use after iMovie](/blog/imovie-alternative) covers that line. [Kdenlive](https://kdenlive.org/) has multiple tracks, multicam and speech-to-text subtitles, free on any desktop system.
+
+## What feels different after Final Cut
+
+Final Cut's habit is the hardest thing to leave. Delete a clip and everything after it closes the gap, taking attached titles and sound along. In a track-based editor, a plain delete leaves a hole and nothing moves unless you ask.
+
+<Timeline
+  length={12}
+  caption="Deleting the middle clip in a track editor, without ripple."
+  tracks={[
+    { name: "Before", clips: [{ from: 0, to: 4, label: "A" }, { from: 4, to: 8, label: "B" }, { from: 8, to: 12, label: "C" }] },
+    { name: "Plain delete", clips: [{ from: 0, to: 4, label: "A" }, { from: 4, to: 8, label: "gap", tone: "cut" }, { from: 8, to: 12, label: "C" }] },
+    { name: "Ripple delete", clips: [{ from: 0, to: 4, label: "A" }, { from: 4, to: 8, label: "C" }] },
+  ]}
+/>
+
+Learn the ripple delete and ripple trim commands of your new editor before anything else. Then learn how to lock tracks, so music and titles stay where you put them. After that, most of the rest is finding where familiar things moved.
+
+## If your Mac is the problem
+
+An older Mac limits your choices in both directions. The current Final Cut needs macOS 26.6, 8 GB of memory and, for some features, Apple silicon. Resolve's Mac App Store version asks for Apple silicon and macOS 15 or later. Before buying anything, open About This Mac, write down the chip, memory and macOS version, and compare them with the requirements of the download you are considering.
+
+If the machine is only slow on 4K footage, proxies (small copies used while editing) often fix that without changing editors. Final Cut has them built in.
+
+## Getting your work out of Final Cut
+
+Your library will not open in another editor. What you can take with you is an XML description of each timeline, plus the media.
+
+<Layers
+  caption="Keep all three for any project you may reopen."
+  items={[
+    { title: "Original media", text: "Camera files and audio, in ordinary folders" },
+    { title: "Timeline XML", text: "File, then Export XML" },
+    { title: "Finished master", text: "A video file of the final cut" },
+  ]}
+/>
+
+[Apple's XML guide](https://support.apple.com/guide/final-cut-pro/use-xml-to-transfer-projects-verdbd66ae/mac) says to select the project, choose File, then Export XML, and pick an XML version. If the other editor rejects the file, export again with one of the earlier versions offered in that menu. Resolve can import Final Cut XML. Premiere reads an older XML dialect, so it needs a converter.
+
+Treat the import as a rough copy. Cuts are the part most likely to survive. Titles from Motion templates, built-in effects and colour adjustments belong to Final Cut, and you should plan to redo them. Compare against the master before you delete anything.
+
+## If you only used a corner of Final Cut
+
+Plenty of people pay for a professional editor to cut one person talking, add captions and export. For that job, Sam is worth a look. It is ours, it's free, and it works by request inside Claude Code, Codex, Cursor, Antigravity or OpenCode: tighten the pauses, punch in, crop to 9:16 around the face, export for a platform. It has no connection to Final Cut and cannot read its libraries. It is not for multicam concerts, colour-heavy films or anything you want to shape frame by frame. There is also a Mac app with a timeline and chat, for Apple silicon; it is young and not notarized.
+
+The editing idea behind it, cutting a video by its words, is explained in [text-based video editing](/blog/text-based-video-editing).
+
+## A sensible first week
+
+Rebuild one finished project in the new editor, using the exported media and your master as the reference. Keep Final Cut installed until you have delivered two real jobs without going back. It costs nothing to leave it there, and a one-time licence stays on your Apple account. Our [video editing workflow](/blog/video-editing-workflow) guide gives an order of steps that carries over to any editor.
+
+## Common questions
+
+### Is there a Final Cut Pro for Windows?
+
+No. Apple sells it for Mac and iPad. DaVinci Resolve, Premiere Pro and Kdenlive are the usual Windows choices.
+
+### Will my old one-time purchase stop working?
+
+Apple's page says owners of Final Cut Pro will keep receiving updates. Newer releases can require a newer macOS.
+
+### Is Resolve really free?
+
+Yes, there is a free version with no time limit or watermark, and a paid Studio version with more features.

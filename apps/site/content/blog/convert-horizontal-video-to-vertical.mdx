@@ -1,0 +1,148 @@
+export const meta = {
+  title: "Convert horizontal video to vertical: 3 ways",
+  description: "Crop, blur-fill or stack: turn 16:9 into 9:16 without black bars or cut-off heads, with tested FFmpeg commands and auto reframe options.",
+  topic: "specs",
+  keyword: "convert horizontal video to vertical",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Crop a 9:16 window out of the wide frame and place it on the person or action.** That keeps under a third of the width, so if the whole picture matters, shrink it over a blurred background instead, or stack two crops. Do not rotate the video: that turns everyone sideways. Export at 1080×1920.
+</Answer>
+
+Drag the window on a real wide frame and compare the three methods:
+
+<Reframe mode="crop" />
+
+## Choose the method from the picture
+
+<Picker
+  questions={[
+    { q: "What must stay visible?", options: [{ label: "One person or object", points: { crop: 2 } }, { label: "The whole frame", points: { blur: 2 } }, { label: "Two people or two areas", points: { stack: 2 } }] }, 
+    { q: "Is there text or a screen in the shot?", options: [{ label: "No", points: { crop: 1 } }, { label: "Yes, edge to edge", points: { blur: 2 } }, { label: "Yes, in one corner", points: { stack: 1 } }] },
+  ]}
+  results={{
+    crop: { title: "Crop", body: "Fills the screen. Aim the window at your subject." },
+    blur: { title: "Blurred fill", body: "Keeps everything, but small. Add a title above it." },
+    stack: { title: "Stack two crops", body: "One area on top, one below. Good for interviews and gameplay with a face camera." },
+  }}
+/>
+
+## What a crop costs you
+
+A 1920×1080 frame cropped to 9:16 is about 608×1080. You throw away 68% of the width, then enlarge what is left by 1.78 times to reach 1080×1920. Soft focus and noise grow with it. A 4K source gives a crop of about 1215×2160, which scales down and stays sharp.
+
+<Frames
+  caption="The crop window is much narrower than people expect."
+  items={[
+    { label: "Source 16:9", w: 1920, h: 1080 },
+    { label: "Window kept", w: 608, h: 1080 },
+    { label: "Export 9:16", w: 1080, h: 1920 },
+  ]}
+/>
+
+If you know you will post vertically, film wide in 4K with the subject near the middle. The numbers behind the shape are in our [9:16 aspect ratio guide](/blog/9-16-aspect-ratio).
+
+## Free commands for all three
+
+[FFmpeg](https://ffmpeg.org/ffmpeg-filters.html#crop) does each method in one line. We ran them on a 32.5 second 1080p clip.
+
+**Crop the centre:**
+
+```bash
+ffmpeg -i wide.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920,setsar=1" -c:v libx264 -crf 18 -c:a copy crop.mp4
+```
+
+Add `:0:0` after `ih*9/16:ih` to keep the left edge, or `:iw-ow:0` for the right.
+
+**Blurred fill:**
+
+```bash
+ffmpeg -i wide.mp4 -vf "split[a][b];[a]scale=270:480:force_original_aspect_ratio=increase,crop=270:480,gblur=sigma=8,scale=1080:1920[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=0:(H-h)/2,setsar=1" -c:v libx264 -crf 18 -c:a copy blur.mp4
+```
+
+This blurs a small copy and enlarges it. Blurring at full size looks much the same and is slower.
+
+**Stack two areas.** This takes a left and a right window from a 1920×1080 frame:
+
+```bash
+ffmpeg -i wide.mp4 -filter_complex "[0:v]split[a][b];[a]crop=1215:1080:0:0,scale=1080:960[top];[b]crop=1215:1080:705:0,scale=1080:960[bot];[top][bot]vstack,setsar=1" -c:v libx264 -crf 18 -c:a copy stack.mp4
+```
+
+The third and fourth numbers in `crop` are where each window starts, from the left and the top. Change them to aim. To build the basic crop with your own file names:
+
+<FfmpegBuilder op="vertical" />
+
+One lesson from our test clip, which was a motion graphic with panels right across the screen: the centre and side crops sliced words in half. Screen recordings and slides need the blurred fill, or a re-layout.
+
+## Move the window partway through
+
+One crop position rarely suits a whole video. FFmpeg's `x` value can depend on the time `t`, so this sits on the left for four seconds and then jumps to the right:
+
+```bash
+ffmpeg -i wide.mp4 -vf "crop=ih*9/16:ih:x='if(lt(t,4),0,iw-ow)':y=0,scale=1080:1920,setsar=1" -c:v libx264 -crf 18 -c:a copy moved.mp4
+```
+
+`iw-ow` is the input width minus the window width, which is the far right. A jump like this reads as a cut between two cameras, which is useful for a two-person conversation: change it when the speaker changes. To find the times, play the clip and note them down, or use a [transcript with timestamps](/blog/how-to-transcribe-a-video).
+
+For more than a few changes, editing in a timeline is less painful than nesting conditions. Set up a vertical sequence, place the clip, and keyframe or cut its horizontal position.
+
+## Check the frames before posting
+
+Pull one still every few seconds and scan them for chopped faces and text:
+
+```bash
+ffmpeg -i crop.mp4 -vf "fps=1/4,scale=270:-1,tile=4x2" -frames:v 1 check.jpg
+```
+
+That is eight moments, four seconds apart, on one sheet. It is faster than scrubbing and catches the frame where your speaker leaned out of the window.
+
+## Making the stacked layout look right
+
+Each half of a stack is 1080×960, a shape slightly wider than tall (9:8). The window you cut from the source should have that shape, or people look stretched. From a 1080-pixel-tall frame that is 1215×1080. For a tighter shot use a smaller window with the same ratio, such as 810×720, and remember that enlarging it softens the picture.
+
+Put the face you want watched in the top half. The bottom half is partly covered by the post caption and account name, so it suits the thing that can lose an edge: a game screen, a product on a table, the wider room. Captions sit well across the join, where they don't cover either face.
+
+If the two windows overlap, as they do in the command above, the same object shows up twice. That is fine for a wall and odd for a person, so aim the windows apart.
+
+## Auto reframe: tools that follow the subject
+
+A fixed window fails when the speaker moves. Auto reframe moves it for you.
+
+| Tool | Reframing feature | Cost, December 2026 |
+| --- | --- | --- |
+| Premiere Pro | [Auto Reframe](https://helpx.adobe.com/premiere/desktop/add-video-effects/commonly-used-effects/add-auto-reframe-effect-to-a-sequence.html) | Adobe subscription |
+| DaVinci Resolve | [Smart Reframe](https://www.blackmagicdesign.com/products/davinciresolve/studio) | Paid Studio version only |
+| CapCut | [Auto Reframe](https://www.capcut.com/help/why-do-i-have-to-pay-for-auto-reframe) | Pro subscription, per CapCut's help page |
+| Sam (ours) | Crops to vertical around the face | Free; you pay for the AI agent you connect |
+
+We did not test the first three for this guide. With any of them, watch the whole result. Trackers drift to the wrong face, and a window that chases every head movement is tiring to watch. A still crop that changes only when you cut often looks better.
+
+Sam works best with one person talking to a camera. It will not decide for you which of two speakers matters in a crowded scene.
+
+## Before you export
+
+- Keep faces in the upper middle, and keep captions away from the app's buttons. See the [Reels size and safe zone](/blog/instagram-reel-size) guide.
+- Crop from the original file, not from a download that was already compressed.
+- Add captions after reframing, never before, or the crop cuts them.
+- If you're turning a long recording into several clips, start with [turning YouTube videos into Shorts](/blog/turn-youtube-videos-into-shorts).
+
+Only reframe footage you made or have permission to use.
+
+## Common questions
+
+### How do I convert horizontal video to vertical without cropping?
+
+Use the blurred fill or a solid colour above and below. The picture is complete but occupies a strip about 608 pixels tall of the 1920.
+
+### Can I just rotate the video?
+
+Only if the camera saved an upright recording on its side. Rotating real landscape footage lays the people down.
+
+### Will it lose quality?
+
+A crop from 1080p is visibly softer because it is enlarged. From 4K the difference is hard to see.
+
+### Can my phone do it?
+
+Yes. Most phone editors let you set the canvas to 9:16 and drag the video to position it. Follow-the-face features are often the paid part.

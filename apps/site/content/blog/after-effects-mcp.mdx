@@ -1,0 +1,124 @@
+export const meta = {
+  title: "After Effects MCP: connect Claude to your comps",
+  description: "Set up an After Effects MCP server with Claude: which community project to pick, the one preference to switch on, and what still needs your eye.",
+  topic: "agents",
+  keyword: "after effects mcp",
+  date: "2026-12-24",
+};
+
+<Answer>
+An After Effects MCP server lets Claude read your project and change comps, layers, keyframes and effects by sending scripts to the running app. **Adobe's own is only previewed, with a private beta due in early 2027**, so today you use a community project. `kumoproductions/mcp-aftereffects` is the one we would try first; setup is below.
+</Answer>
+
+## Set up in four steps
+
+This uses the kumoproductions server. Its README asks for Windows or macOS, After Effects 2024 to 2027 and Node.js 24 or newer. We read its documentation on December 24, 2026 but did not install it.
+
+1. Open After Effects and load a **copy** of a project.
+2. In Preferences, under Scripting and Expressions, turn on **Allow Scripts to Write Files and Access Network**. Without it, commands fail.
+3. Add the server to your AI app.
+4. On macOS, allow your terminal or app to control After Effects when asked (System Settings, Privacy and Security, Automation).
+
+<McpConfig name="aftereffects" command="npx" args={["-y", "@kumoproductions/mcp-aftereffects"]} />
+
+For a first session, set the environment value `AE_MCP_READONLY` to `1`. The agent can then inspect the project and render preview frames without changing anything. No panel is needed inside After Effects for a single running copy.
+
+## How Claude After Effects control works
+
+After Effects has had its own scripting language, ExtendScript, for years. The MCP server translates a request into a script, hands it to the running app and reads the answer back.
+
+<Flow
+  caption="One request, one script."
+  steps={[
+    { title: "You", text: "Ease in every title layer" },
+    { title: "Claude", text: "Picks tools and values" },
+    { title: "Server", text: "Sends a script to the app" },
+    { title: "After Effects", text: "Applies it and reports back" },
+    { title: "Check", text: "A frame is rendered to look at" },
+  ]}
+/>
+
+That has a consequence. The agent works from layer names, property values and still frames. It doesn't watch your animation play, so it can set easing correctly and still miss that the movement feels heavy.
+
+## The two servers worth knowing
+
+| | [kumoproductions](https://github.com/kumoproductions/mcp-aftereffects) | [Dakkshin](https://github.com/DaxPerera/after-effects-mcp) |
+| --- | --- | --- |
+| GitHub stars | About 260 | About 1,100 |
+| Licence | MIT | MIT |
+| Last commit | December 2026 | April 2026 |
+| After Effects | 2024 to 2027 | 2022 or later |
+| Install | One `npx` line | Clone, build, install a panel |
+| Running your own scripts | Off unless you enable it | A `run-script` tool is listed |
+
+The Dakkshin project, whose repository now sits under the name DaxPerera, has more stars. It needs Node 14 or later, and you keep its bridge panel open with auto-run ticked. It has an open security report: the `apply-effect` tool accepts any file path as a preset and reveals whether that file exists ([issue 43](https://github.com/DaxPerera/after-effects-mcp/issues/43), still open on December 24, 2026).
+
+Choose it if you are on After Effects 2022 or 2023. Otherwise kumoproductions has fewer setup steps and safer defaults.
+
+Version matters for the choice too. A studio pinned to an older After Effects should check the supported range before anything else, and a freelancer on the newest release should search the issue list for that version number, because scripting behaviour can shift between releases. Neither project can promise compatibility with an app that Adobe updates on its own schedule.
+
+## What goes wrong
+
+The kumoproductions open issues are a fair picture of the rough edges. A pop-up dialog in After Effects can stop its background helper until restart. On Windows, one report says a render works once and then fails until the app restarts. Another says the connection keeps dropping. Close dialogs, save often, and keep versions.
+
+## Prompts that suit a motion project
+
+Ask for changes you can check in the timeline:
+
+```text
+In comp "Lower third", list every layer with its in and out points. Change nothing.
+```
+
+```text
+Offset the five card layers by 3 frames each, in order from top to bottom. Then render frame 24.
+```
+
+Repetitive work pays off most: renaming, staggering, swapping text across versions, finding missing footage, building variants of a template. Designing a look from scratch is slower this way than doing it yourself, because every correction goes through words.
+
+<Note title="Two things to check first">
+A local MCP server is code running on your computer with your access, so read it before you run it ([MCP security guidance](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices)). And composition names, layer text, expressions and file paths are sent to the AI service you use. For work under a non-disclosure agreement, check that is allowed.
+
+Enabling arbitrary ExtendScript widens this further: the maintainers warn it can affect files and processes outside After Effects.
+</Note>
+
+## A first hour that teaches you something
+
+Start read-only on a project you know well, because you will spot wrong answers immediately.
+
+1. Ask for a list of comps with size, frame rate and duration.
+2. Ask which footage items are missing.
+3. Ask it to explain what one expression does, in words.
+4. Turn read-only off. Ask it to save a backup, then rename layers in one comp to a scheme you describe.
+5. Ask for a two-keyframe fade on one layer and check the easing in the graph editor.
+
+Step 5 tells you the most. Ask for the values it set, then look at the curve yourself. If you find yourself correcting the same thing each time, write it into the request: the easing you like, the frame offsets, the safe margins. The agent has no memory of your taste unless you give it one.
+
+## Without any server
+
+You can get some of the way with no MCP at all. Ask Claude to write an ExtendScript file for a single chore, read it, then run it from **File, Scripts, Run Script File**. Nothing stays connected, you see every line before it runs, and the script is yours to reuse next week.
+
+The cost is the loop. The assistant can't see your project, so you have to describe layer names exactly, paste back error messages and check the result yourself. For a one-off batch rename that is fine. For a long back and forth on a complex comp, a server that can inspect the project saves a lot of typing.
+
+Undo matters either way. Ask for scripts that wrap their work in one undo group, so a single press reverses the whole change, and save a numbered copy of the project before the run.
+
+## Adobe's official version
+
+Adobe [previewed local MCP integrations](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools) for After Effects, Premiere, Photoshop and Illustrator in November 2026, with a private beta due in early 2027. An AI Assistant inside the apps is a separate beta.
+
+## If you don't have After Effects
+
+For motion graphics you don't need to keep editable in Adobe's format, code-based tools are a natural fit for an agent. [HyperFrames](/blog/hyperframes) renders web pages to video, and [Remotion with Claude Code](/blog/remotion-claude-code) does it with React. Sam, our own tool, can make motion graphics films through HyperFrames. It cannot open or edit an After Effects project. For cutting footage, the [Premiere Pro MCP options](/blog/premiere-pro-mcp) are closer to what you want.
+
+## Common questions
+
+### Is there a free After Effects MCP?
+
+Both servers above are free and MIT licensed. After Effects itself needs a paid Adobe plan, and your AI app may too.
+
+### Does it work with Claude Desktop?
+
+Yes. Both READMEs give a Claude Desktop configuration, and both work with Claude Code.
+
+### Can it render the final video?
+
+The kumoproductions server lists frame previews and rendering among its tasks. Check a final render yourself, start to finish, before you send it anywhere.

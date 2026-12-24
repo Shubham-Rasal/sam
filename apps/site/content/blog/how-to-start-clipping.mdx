@@ -1,0 +1,134 @@
+export const meta = {
+  title: "How to start clipping: your first week, step by step",
+  description: "A free seven day plan to start clipping: pick a campaign, cut a vertical clip, disclose it, submit it on time and know when payment can arrive.",
+  topic: "clipping",
+  keyword: "how to start clipping",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To start clipping: check you're old enough, make one account for the niche, join a campaign that gives you permission to use its footage, practise on one recording, then post a captioned vertical clip with a paid disclosure and submit the link straight away.** You can do all of it for free. Expect your first clips to earn little or nothing.
+</Answer>
+
+The plan below spreads that over a week, a few evenings' work. The examples use [Content Rewards](https://contentrewards.com/faqs), a large marketplace that publishes its rules. Other sites differ, so read theirs.
+
+<Flow
+  caption="Your first week."
+  steps={[
+    { title: "Days 1-2", text: "Rules, accounts, niche" },
+    { title: "Day 3", text: "Read three campaign briefs" },
+    { title: "Day 4", text: "Practise the edit" },
+    { title: "Day 5", text: "Post and submit" },
+    { title: "Days 6-7", text: "Read results, adjust" },
+  ]}
+/>
+
+## Day 1: check you can be paid at all
+
+- **Age.** Content Rewards is [18 and over only](https://contentrewards.com/terms), with no parental consent exception. Vyro, another marketplace, also [requires 18](https://vyro.com/creator-terms).
+- **Country.** Some campaigns count views only from certain countries. If your viewers live elsewhere, those views pay nothing.
+- **Payouts.** You will need identity checks and a withdrawal method with the payment processor.
+
+If you're under 18, don't borrow an adult's account. Practise on your own footage instead.
+
+## Day 2: pick a niche and set up the account
+
+Choose something you already watch: one game, one kind of podcast, one sport. You will spot good moments faster than a stranger, which is most of the job.
+
+Make or choose one account per platform, post consistently about that subject, and link it to the marketplace. You don't need followers to join most campaigns.
+
+## Day 3: read three briefs before cutting anything
+
+Open three campaigns and write down, for each: rate per 1,000 views, minimum to get paid, cap per clip, allowed platforms, countries counted, required tags, and whether it wants a draft first. Then pick the one whose footage you'd watch anyway and whose minimum is low. [Reading a campaign page](/blog/clipping-campaigns) goes through each field with real examples.
+
+The brief is your permission. It covers the footage it names, for that campaign, and nothing else.
+
+### A worked example of a brief
+
+On December 17, 2026, a campaign for MrBeast's Beast Games listed [$1.00 per 1,000 views, a $250 cap per clip and up to 10 clips](https://contentrewards.com/articles/mrbeast-clipping-campaign). The detail that matters is further down: TikTok and YouTube Shorts views paid only from eight European countries, while Instagram views paid from anywhere. A beginner in the US posting on TikTok would have earned nothing from a clip that did well.
+
+It was paused two days later. So the order to read in is: is it open, where do my viewers count, what is the minimum, then what is the rate.
+
+## Before day 4: choose your moment
+
+Watch with a notes file open and write the timestamp of anything that made you react: a surprising claim, a mistake, a win, a disagreement, a story with an ending. Ten notes from an hour is plenty. Then ask of each one, would I understand this if it were the first thing I saw today?
+
+Keep the three that pass. Start each cut on the line that creates the question and stop as soon as it is answered. For talking footage, searching a transcript is much faster than scrubbing, and there are [free ways to get one](/blog/how-to-transcribe-a-video).
+
+## Day 4: practise the edit for free
+
+Cut one section, make it vertical, look at it on your phone. With [ffmpeg](https://ffmpeg.org/), which is free:
+
+```bash
+# 20 seconds starting at 0:05, re-encoded so the cut lands where you asked
+ffmpeg -ss 5 -i source.mp4 -t 20 -c:v libx264 -crf 20 -c:a aac clip.mp4
+
+# centre crop to 9:16
+ffmpeg -i clip.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920" -c:a copy vertical.mp4
+```
+
+We ran both on a 32 second 1920x1080 demo film. The re-encoded cut came out at exactly 20.00 s. The faster `-c copy` version of the same cut gave 20.07 s, because it can only split on certain frames. The crop keeps only the middle of the picture, so check nothing important was at the sides.
+
+<FfmpegBuilder op="vertical" />
+
+Then add captions, since many people watch muted. A phone editor does this too. So does Sam, our editor: it is free, but it works inside an AI agent such as Claude Code, which may cost money, so it is not the zero-cost route unless you already have one. Other options are in [editing videos for free](/blog/how-to-edit-videos-for-free).
+
+## Day 5: post, disclose, submit
+
+If you are paid per view, say so in the video and the caption. The [FTC](https://www.ftc.gov/business-guidance/resources/disclosures-101-social-media-influencers) wants video disclosures in the video itself, and Content Rewards asks for them [at the start](https://contentrewards.com/terms). Put "Ad" on screen in the first seconds, "#ad" first in the caption, and switch on the app's paid partnership label.
+
+Then submit the link. Content Rewards only accepts a post published [within the last 30 minutes](https://contentrewards.com/articles/why-clips-get-rejected), and one post can enter one campaign once.
+
+<Checklist
+  title="Before you submit your first clip"
+  items={[
+    "The footage is named in the campaign brief",
+    "Required hook, tags and handles are in",
+    "Ad disclosure is on screen at the start and in the caption",
+    "Platform paid partnership label is on",
+    "Music and other people's material are cleared or removed",
+    "I can submit the link right now",
+  ]}
+/>
+
+## Days 6 and 7: read the results
+
+A rejection comes with a reason. Fix that exact thing on the next clip. If the reason is wrong, you can usually appeal once.
+
+Don't repost the same edit. Don't use view bots or join like-for-like groups, because bought or traded engagement gets accounts banned.
+
+For a clip with few views, change one thing next time: the first two seconds, the length, or the moment itself. [Opening lines that hold attention](/blog/hook-examples) is a good place to look.
+
+## When the first money could arrive
+
+On a per-view campaign, Content Rewards pays after [7 days of earning plus a 3 day hold](https://contentrewards.com/articles/clipping-payouts-explained), starting once the clip is approved and past the minimum. Approval on day 2 puts the first payout around day 12. A slow review pushes it back, and a clip under the minimum never pays.
+
+So judge week one by whether your clips got approved, not by the balance.
+
+## Mistakes that waste the first week
+
+- **Editing before reading.** A polished clip with the wrong tag or the wrong source footage is still a rejected clip.
+- **Posting in the evening and submitting tomorrow.** The 30 minute window will have closed.
+- **One edit on four accounts.** A campaign takes a post once, and copies look like spam to the video apps.
+- **Picking the highest rate.** A high floor can leave a new account unpaid where a lower rate would have paid something.
+- **Spending money first.** No subscription or course is needed to learn whether you like the work.
+
+At the end of the week, ask two things. Did you enjoy finding the moments? Did any clip hold people past the opening? Two yeses justify a second week. Two noes are a useful answer that cost you nothing but time.
+
+## Common questions
+
+### How do I start clipping on TikTok?
+
+Same steps. Also turn on TikTok's commercial content disclosure when posting a paid clip, which its [branded content policy](https://www.tiktok.com/legal/page/global/bc-policy/en) requires.
+
+### Can I start clipping with only a phone?
+
+Yes. Phone editors can cut, reframe and caption. Long streams are tedious on a small screen, so start with shorter sources.
+
+### Do I have to pay to join a clipping course or group?
+
+No. Joining Content Rewards is free. Be wary of anyone charging for access to "secret campaigns" or promising earnings.
+
+### How many clips should I post?
+
+Enough to learn, few enough to keep quality. Several distinct clips beat one edit uploaded repeatedly. Once you have a handful, [work out what they earned per hour](/blog/how-to-make-money-clipping).

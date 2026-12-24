@@ -1,0 +1,124 @@
+export const meta = {
+  title: "How to transcribe a video: 5 ways, most of them free",
+  description: "Transcribe a video to text with YouTube, Word, Google Docs or a free offline model, and know which words to check before you use it.",
+  topic: "specs",
+  keyword: "how to transcribe a video",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To transcribe a video, give its sound to speech recognition and then proofread the text.** If it is already on YouTube, open the description and click Show transcript. For a private file, whisper.cpp does it free on your own computer. With Microsoft 365 through work, Word can transcribe an uploaded recording. No method gets names right every time.
+</Answer>
+
+Pick by where the video is and whether it may leave your computer.
+
+<DataTable
+  columns={["Method", "Free", "Sound stays on your computer", "Times included", "Best for"]}
+  rows={[
+    ["YouTube transcript", true, false, true, "Videos already on YouTube"],
+    ["whisper.cpp", true, true, true, "Private files, long recordings"],
+    ["Word Transcribe", false, false, true, "Work accounts with Microsoft 365"],
+    ["Google Docs voice typing", true, false, false, "A short clip and no other option"],
+    ["Typing it yourself", true, true, false, "A few minutes where every word counts"],
+  ]}
+  filterBy="Free"
+  note="Checked December 2026. Word needs a Microsoft 365 subscription."
+/>
+
+<Flow
+  caption="The same four steps whichever tool you use."
+  steps={[
+    { title: "Get the audio", text: "Upload, link or extract it" },
+    { title: "Recognise", text: "Software writes a first draft" },
+    { title: "Proofread", text: "Listen and fix" },
+    { title: "Export", text: "Plain text to read, SRT to caption" },
+  ]}
+/>
+
+## 1. Use YouTube's transcript
+
+On a computer, open the video, expand the description and choose **Show transcript**. [YouTube's help page](https://support.google.com/youtube/answer/15930243) says it works for videos that have captions, and clicking a line jumps to that moment. Select the text and copy it into a document.
+
+Automatic captions can take a while to appear after an upload, and may not appear at all for unsupported languages, poor sound or overlapping speakers. If you own the video, fix mistakes in YouTube Studio under Subtitles. Don't republish someone else's transcript as your own.
+
+## 2. Transcribe it on your own computer
+
+This costs nothing per minute and works offline. You need ffmpeg, whisper.cpp and one downloaded model:
+
+```bash
+ffmpeg -i video.mp4 -vn -ar 16000 -ac 1 -c:a pcm_s16le audio.wav
+whisper-cli -m model.bin -f audio.wav -l auto -otxt -osrt -of transcript
+```
+
+You get `transcript.txt` for reading and `transcript.srt` with times. Setup, model sizes and speed measurements are in our [whisper.cpp guide](/blog/whisper-cpp).
+
+## 3. Use Word, if you already have it
+
+In Word, choose Home, then the arrow by Dictate, then Transcribe, and upload the file. It accepts WAV, MP4, M4A and MP3 and labels speakers, which the free command line route does not do well. [Microsoft's page](https://support.microsoft.com/en-us/word/transcribe-your-recordings) lists a limit of 300 minutes of uploaded audio a month, or 30,000 with a Copilot licence, as of December 2026.
+
+Check availability before you count on it. When we read that page, it said the feature is currently only in Word for Windows for business accounts, and only in Word for the web for government accounts. The recording is also saved to your OneDrive.
+
+## 4. Google Docs voice typing
+
+Open a blank document, choose Tools, then Voice typing, and play the video where your microphone can hear it. [Google's help](https://support.google.com/docs/answer/4492226) lists it for current Chrome, Edge and Safari and describes it as microphone input. That makes it a workaround: it runs only as fast as the video plays, room noise gets in, and there are no times. Use it for a short clip when nothing else is open to you.
+
+## What gets written wrong
+
+We made a short recording full of awkward words with a macOS computer voice and ran it through three Whisper models on 24 December 2026. Most of it came out right. The misses that matter were names and jargon:
+
+| Said | What a smaller model wrote | What the largest we tried wrote |
+| --- | --- | --- |
+| Kubernetes | "Cuba needs" | Kubernetes |
+| lisinopril | "Lysinepril" | lisinopril |
+| Nguyen account | "Win account" | "win account" |
+
+A computer voice is easier than a person mumbling, so expect more trouble than this, not less. The Nguyen row is the lesson: every model turned a surname into an ordinary English word, which a spell checker will never flag.
+
+## Proofread in the right order
+
+- **Names, places, brands.** Search for each one and check the spelling against an email or a website.
+- **Numbers and negatives.** "Fifteen" and "fifty", or a lost "not", change the meaning.
+- **Speaker changes,** if more than one person talks.
+- **One full listen** at a slightly faster speed, reading along.
+
+To see how good a draft is, correct one minute carefully and count your fixes. A handful per hundred words is quick to clean. If every line needs work, improve the audio or try a bigger model instead of editing.
+
+## Decide how clean the text should be
+
+A verbatim transcript keeps every "um" and restart, which matters for research and legal use. For a blog post or show notes, cut them. Paste your transcript here to see what would go:
+
+<FillerWords />
+
+The same idea applies to the video itself: [remove filler words](/blog/remove-filler-words) covers cutting them from the footage, and [text-based video editing](/blog/text-based-video-editing) lets you delete a sentence in the transcript and lose it from the clip.
+
+## Get a better draft from the start
+
+The cheapest fix happens before recognition. Use the original recording, not a copy that went through a chat app. If you can still record, put the microphone near the speaker's mouth, turn off music and fans, and ask people not to talk over each other. Cut long stretches of music or silence from the file first, since speech models can invent words or mistime lines there.
+
+Then choose the output for the job:
+
+- **Plain text (.txt)** for notes, quotes and articles. Break it into paragraphs by topic.
+- **SRT** for captions, with a time on every line.
+- **A document with speaker names and timestamps** for interviews, so a quote can be checked against the recording later.
+
+## Turn the transcript into captions
+
+A text file has no times. For captions you want the SRT version; here is [how an SRT file works](/blog/srt-file) and how to fix one. Sam, our editor, transcribes with word timings as the first step of an edit, on your machine. It is built for cutting a talking video, so if all you need is a document, the methods above are simpler.
+
+## Common questions
+
+### How can I transcribe video to text free?
+
+YouTube's transcript for videos already there, and whisper.cpp for files on your computer. Both are free; the second takes a one-off setup.
+
+### How long does it take to transcribe a video?
+
+With software, often a fraction of the video's length on a recent computer. Proofreading takes longer than the recognition. Typing by hand takes several times the length of the recording.
+
+### Can I transcribe a video with two people?
+
+Yes, but check who said what. Word labels speakers. Basic Whisper output does not.
+
+### Is it safe to upload a private recording?
+
+Read the service's data terms first, and ask the people in the recording if it is sensitive. If you can't upload it, use the offline route.

@@ -1,0 +1,182 @@
+export const meta = {
+  title: "Codex MCP: add a server, set timeouts, fix errors",
+  description: "Add an MCP server to Codex with one command or config.toml, raise the 60 second tool limit, control approvals and check it works.",
+  topic: "agents",
+  keyword: "codex mcp",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To add an MCP server to Codex, run `codex mcp add NAME -- COMMAND` for a local server, or `codex mcp add NAME --url ADDRESS` for a hosted one.** Codex saves it in `~/.codex/config.toml`. Check it with `codex mcp list`, then type `/mcp` inside Codex to see whether it started.
+</Answer>
+
+An MCP server is a small program or web service that hands Codex new actions, such as reading your design file or cutting a video. The commands below were run with codex-cli 0.179.0 in a throwaway config folder.
+
+## Add MCP server to Codex: pick your setup
+
+Choose Codex in this tool to copy the command. The example adds Sam, our video editor.
+
+<McpConfig agent="codex" name="sam" command="npx" args={["-y", "https://sam.shubhamrasal.com/sam-mcp.tgz"]} />
+
+For your own server, everything after `--` is the command that starts it. Pass secrets as environment variables:
+
+```bash
+codex mcp add context7 --env DEMO_KEY=abc -- npx -y @upstash/context7-mcp
+```
+
+For a hosted server, give the address:
+
+```bash
+codex mcp add openaiDeveloperDocs --url https://developers.openai.com/mcp
+```
+
+If the server supports sign-in, `codex mcp add` may start it right away and open a sign-in page in your browser. You can also run `codex mcp login <name>` later.
+
+## What gets written to config.toml
+
+Our three test additions produced exactly this:
+
+```toml
+[mcp_servers.sam]
+command = "npx"
+args = ["-y", "https://sam.shubhamrasal.com/sam-mcp.tgz"]
+
+[mcp_servers.context7]
+command = "npx"
+args = ["-y", "@upstash/context7-mcp"]
+
+[mcp_servers.context7.env]
+DEMO_KEY = "abc"
+
+[mcp_servers.openaiDeveloperDocs]
+url = "https://developers.openai.com/mcp"
+```
+
+Note that the key sits in the file as plain text. `codex mcp list` masks it as `*****`, the file does not. Keep it out of git. To pass a variable from your shell without writing its value down, list its name in `env_vars` instead.
+
+According to [OpenAI's MCP page](https://learn.chatgpt.com/docs/extend/mcp), the ChatGPT desktop app, the CLI and the IDE extension share this configuration on the same machine. For one project only, put the same tables in `.codex/config.toml` inside it; Codex reads that only in projects you trust. `codex mcp add` wrote to the user file in our test.
+
+<Layers
+  caption="Where a Codex tool call goes."
+  items={[
+    { title: "config.toml", text: "Which servers exist and how to start them" },
+    { title: "Codex", text: "Reads each tool's description and picks one" },
+    { title: "MCP server", text: "Runs the action" },
+    { title: "Your files or a web service", text: "Where the work happens" },
+  ]}
+/>
+
+## Try it in a spare config folder first
+
+To experiment without touching your real settings, point Codex at an empty folder for one terminal session. This is how we ran the commands above:
+
+```bash
+export CODEX_HOME=$(mktemp -d)
+codex mcp add sam -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+codex mcp list
+cat "$CODEX_HOME/config.toml"
+```
+
+A fresh folder has no sign-in, so this is for checking configuration, not for running tasks. Open a new terminal and you're back to your normal setup. It's also a quick way to see what a confusing install guide would write before you let it.
+
+## Raise the two timeouts before you use slow tools
+
+Check this first when a media, database or browser tool starts a job and then gets cut off. The documented defaults are short:
+
+<Bars
+  caption="Codex's default limits for an MCP server."
+  source="OpenAI's MCP documentation, December 2026"
+  unit=" s"
+  rows={[
+    { label: "Server start (startup_timeout_sec)", value: 10 },
+    { label: "One tool call (tool_timeout_sec)", value: 60, strong: true },
+  ]}
+/>
+
+A server launched with `npx` downloads its packages the first time, which can take longer than 10 seconds. Video work can pass 60: cutting a 16 second test clip with Sam took us about 3 seconds in one run, and it takes longer when the computer is busy. Expect a long recording to need more than a minute.
+
+```toml
+[mcp_servers.sam]
+command = "npx"
+args = ["-y", "https://sam.shubhamrasal.com/sam-mcp.tgz"]
+startup_timeout_sec = 120
+tool_timeout_sec = 1800
+```
+
+Once a server's packages are cached, starting is much quicker, so the long start limit is mainly for that first run.
+
+## Control which tools run, and when Codex asks
+
+More tools isn't better. You can narrow a server down in the same table:
+
+| Key | What it does |
+| --- | --- |
+| `enabled_tools` | Only these tools are offered |
+| `disabled_tools` | These are removed |
+| `default_tools_approval_mode` | `auto`, `prompt`, `writes` or `approve`; `writes` asks for tools not marked read-only |
+| `enabled = false` | Keeps the entry but switches the server off |
+| `required = true` | Codex fails at startup if this server isn't ready |
+
+`writes` is a sensible choice for anything that can delete or send. Read a server's source or publisher before you add it: it runs with your user's permissions.
+
+## Check that it works
+
+1. `codex mcp list` shows each server, its command and whether it's enabled. It doesn't prove the server starts.
+2. `codex mcp get sam` prints one entry and the command to remove it.
+3. Open `codex` and type `/mcp`. This shows the servers that are running.
+4. Ask for something small and read-only first: "Call Sam's status tool."
+
+## When a Codex MCP server fails
+
+| Symptom | Likely cause | Try |
+| --- | --- | --- |
+| Times out on start | First `npx` or `uvx` download | Raise `startup_timeout_sec` |
+| Tool call cancelled at a minute | Default tool limit | Raise `tool_timeout_sec` |
+| "command not found" | Codex can't see your PATH | Use the full path from `which npx` |
+| Listed but no tools used | Request too vague | Name the server in your prompt |
+| Sign-in errors | OAuth not finished | `codex mcp login <name>` |
+
+To remove a server, run `codex mcp remove <name>`.
+
+## A first session with a media server
+
+Using Sam as the example, install its local parts first: Node 22.12 or newer (22.19 for HyperFrames), ffmpeg, whisper.cpp with a speech model, and HyperFrames for graphics. Then start Codex in the folder with your clip.
+
+```text
+Call Sam's status tool and list anything missing.
+```
+
+```text
+Use Sam on demo.mp4. Cut the ums and long pauses, keep it vertical,
+and show me the file before adding captions.
+```
+
+Naming the server in the first request makes it far more likely that Codex reaches for those tools and not a hand-written command. If you always want that, put one line in the project's `AGENTS.md`, such as "Use the sam MCP server for video work".
+
+Sam's video file stays on your computer. The transcript and still frames the model looks at are sent to OpenAI as part of the session. It suits one person talking to a camera, and it doesn't publish to social accounts.
+
+## How many servers is too many?
+
+Every server gives the model more descriptions to read and more ways to pick the wrong tool. Sam's 20 tools alone come to about 16 KB of JSON definitions, which we measured by asking the server for its tool list. That is one server. Turn off the ones you aren't using with `enabled = false`, and trim large ones with `enabled_tools`.
+
+A good habit is one server per job you do weekly. Add the next when you hit something Codex can't do, not because a list recommended it.
+
+## Skills or MCP?
+
+A skill is a folder of instructions Codex reads when needed. An MCP server adds actions that run code. Many jobs want both: the server cuts the video, a skill says how you like it cut. Since Codex 0.176.0, the model's starting list shows skill names and paths but not descriptions, so give skills names that say the job. See OpenAI's [skills page](https://learn.chatgpt.com/docs/build-skills).
+
+If you're choosing servers for video, start with [video editing MCP servers](/blog/video-editing-mcp). If you're wondering what the chat app alone can do, read [can ChatGPT edit videos](/blog/can-chatgpt-edit-videos). Using another editor too? Here is the same setup for [Cursor](/blog/cursor-mcp).
+
+## Common questions
+
+### Where is the Codex MCP config file?
+
+`~/.codex/config.toml`, or `.codex/config.toml` in a trusted project. Setting the `CODEX_HOME` variable moves the user folder, which is handy for testing.
+
+### Does Codex support remote MCP servers?
+
+Yes, over Streamable HTTP, with bearer tokens or OAuth. Older advice that Codex only runs local servers is out of date.
+
+### Can Codex and Claude Code use the same server?
+
+Yes. Each keeps its own config, so add it once in each with its own command. The server itself doesn't change. Our [Claude video editing guide](/blog/claude-video-editing) shows the Claude side.

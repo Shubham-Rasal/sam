@@ -1,0 +1,143 @@
+export const meta = {
+  title: "Best MCP servers for content creators (2026)",
+  description: "The best MCP servers for video, audio, design and publishing work, with what each costs you, what runs locally and which popular picks to skip.",
+  topic: "agents",
+  keyword: "best mcp servers",
+  date: "2026-12-24",
+};
+
+<Answer>
+**The best MCP servers for creators are the ones that remove a weekly chore.** For editing talking videos, Sam (ours, free, local). For a DaVinci Resolve timeline, the community Resolve server. For cloud editing, Descript. For voice and generated media, ElevenLabs or Higgsfield. For design, Figma. Start with one or two.
+</Answer>
+
+Most "best MCP" lists are written for programmers: GitHub, databases, error trackers. This one is for people who make videos, posts and graphics. An MCP server is what lets an assistant such as Claude, Codex or Cursor use another program for you.
+
+## The shortlist
+
+<DataTable
+  columns={["Server", "For", "Runs on your computer", "Cost of the service behind it"]}
+  rows={[
+    ["Sam", "Editing talking videos", true, "Free"],
+    ["DaVinci Resolve MCP", "Controlling Resolve", true, "Your Resolve licence"],
+    ["MCP for Blender", "3D scenes", true, "Blender is free"],
+    ["Playwright MCP", "Screen captures of web pages", true, "Free"],
+    ["Descript", "Cloud editing and transcripts", false, "Descript plan and credits"],
+    ["ElevenLabs", "Voice, music, images, video", false, "ElevenLabs account"],
+    ["Higgsfield", "Generated images and video", false, "Higgsfield account"],
+    ["Figma", "Thumbnails and design files", false, "Figma seat, with call limits"],
+  ]}
+  filterBy="Runs on your computer"
+  note="Checked December 2026. Your assistant's own plan is extra."
+/>
+
+"Runs on your computer" describes where the server does its work. The assistant still sends what it reads to its model provider.
+
+We make Sam and have run it. The other entries come from their makers' documentation and repositories; we haven't tested their output, so this is a map and not a ranking by quality.
+
+## Editing and footage
+
+**Sam.** Transcribes, cuts on whole words, tightens pauses, crops to vertical, adds captions, graphics and sound, and exports per platform. It needs Node, ffmpeg, whisper.cpp and HyperFrames. It's weak where the picture leads, such as music videos, and it can't publish.
+
+**[DaVinci Resolve MCP](https://github.com/samuelgursky/davinci-resolve-mcp).** A community server that drives an open Resolve through its scripting interface. It is built around Resolve Studio. The project describes a workaround for the free edition that depends on the version, so read that part first. Details in our [DaVinci Resolve MCP guide](/blog/davinci-resolve-mcp).
+
+**[Descript](https://help.descript.com/developers/mcp/overview.md).** A hosted server that imports media, transcribes, asks Descript's editing agent for changes and can publish. You sign in with your Descript account.
+
+## Voice, images and generated video
+
+**[ElevenLabs](https://elevenlabs.io/mcp).** A hosted server with sign-in, covering voice, music, images, video and its voice agents. Watch for old lists here: the [local ElevenLabs server](https://github.com/elevenlabs/elevenlabs-mcp) they recommend is archived and marked deprecated in favour of the hosted one.
+
+**[Higgsfield](https://higgsfield.ai/mcp).** Image and video generation from inside a chat, billed to your Higgsfield account. Check what one generation costs before asking for a batch.
+
+## Design and capture
+
+**[Figma](https://developers.figma.com/docs/figma-mcp-server/).** Lets an agent read frames and write to the canvas. Check the [rate limits](https://developers.figma.com/docs/figma-mcp-server/rate-limits-access/) before you plan around it: View and Collab seats, and the Starter plan, get up to 20 calls a month on tools that read your files.
+
+**[Playwright MCP](https://github.com/microsoft/playwright-mcp).** A browser the agent can drive. With its developer tools option it can record the page to video, which gives you product b-roll without a screen recorder.
+
+**[MCP for Blender](https://github.com/ahujasid/mcp-for-blender).** Renamed from blender-mcp; the old command still runs. Use it for 3D titles or product shots if you already know a little Blender.
+
+## Popular picks that may not do what you think
+
+- **Remotion MCP** is on many video lists. Remotion's own [page about it](https://www.remotion.dev/docs/ai/mcp) says it manages company licenses, and that you don't need it to make videos. Use Remotion's skills instead.
+- **Small ffmpeg wrappers** overlap with what a coding agent can already do by writing ffmpeg commands. See [ffmpeg MCP](/blog/ffmpeg-mcp) before adding one.
+- **Reference and coding servers** are fine tools that won't help you finish a video.
+
+## Three setups that make sense
+
+**The talking-head creator.** One editing server and nothing else at first. Record, ask for a cut, review, add captions. Bring in Figma later only if thumbnails are the slow part.
+
+**The faceless channel.** A generation server for voice and pictures, then an editing step to assemble and level the sound. Watch two bills here: generation credits and your assistant's plan. Ask the agent to state the cost before it generates a batch.
+
+**The software maker.** Playwright to capture your product in a browser, Sam or a code-based video tool to turn the captures into a short demo, and Figma for the cover image. Screen captures of your own product carry no licensing questions.
+
+In each case one server does the daily job and the others are visitors. You can disconnect a visitor after the job and add it back with one command.
+
+## How they fit a content week
+
+<Flow
+  caption="Add a server only at the stage that slows you down."
+  steps={[
+    { title: "Plan", text: "No server needed: a chat is enough" },
+    { title: "Make assets", text: "Figma, ElevenLabs, Blender" },
+    { title: "Capture", text: "Your camera; Playwright for web pages" },
+    { title: "Edit", text: "Sam, Resolve or Descript" },
+    { title: "Publish", text: "Often fastest by hand" },
+  ]}
+/>
+
+## MCP servers for Claude: adding them
+
+The same servers work in other assistants. In Claude Code, local servers take a command and hosted ones take an address. We ran these in a throwaway config; adding a server doesn't prove you can sign in or that it starts.
+
+```bash
+claude mcp add sam -s user -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+claude mcp add playwright -s user -- npx @playwright/mcp@latest
+claude mcp add blender -s user -- uvx mcp-for-blender
+claude mcp add --transport http descript https://api.descript.com/v2/mcp -s user
+claude mcp add --transport http elevenlabs https://api.elevenlabs.io/v1/mcp -s user
+claude mcp add --transport http figma https://mcp.figma.com/mcp -s user
+```
+
+Blender also needs its add-on installed inside Blender; follow the project's page. Setup differs a little for [Codex](/blog/codex-mcp) and [Cursor](/blog/cursor-mcp). This builder covers your own server:
+
+<McpConfig name="playwright" command="npx" args={["@playwright/mcp@latest"]} />
+
+## Pick two
+
+<Picker
+  questions={[
+    { q: "What do you publish most?", options: [{ label: "Talking videos", points: { sam: 4 } }, { label: "Designed posts and thumbnails", points: { figma: 4 } }, { label: "Faceless or generated video", points: { gen: 4 } }, { label: "Long-form on a timeline", points: { resolve: 4 } }] },
+    { q: "Where should footage stay?", options: [{ label: "On my computer", points: { sam: 2, resolve: 2 } }, { label: "Cloud is fine", points: { gen: 1, descript: 3 } }] },
+  ]}
+  results={{
+    sam: { title: "Sam", body: "Cuts, captions and exports from your own recording.", href: "/" },
+    resolve: { title: "DaVinci Resolve MCP", body: "Keep your timeline and let the agent do chores.", href: "/blog/davinci-resolve-mcp" },
+    figma: { title: "Figma", body: "Build and edit design files by asking." },
+    gen: { title: "ElevenLabs or Higgsfield", body: "Generate voice and picture, and watch the spend." },
+    descript: { title: "Descript", body: "Transcript editing in the cloud." },
+  }}
+/>
+
+### A first request that tests the connection
+
+Ask for something small that can't cost money or change anything. "List my Descript projects" tests a sign-in. "Open my landing page and take one screenshot" tests Playwright. "Run Sam's status check" tests the local programs. If the assistant answers without calling a tool, name the server in your request.
+
+## Check a server before you trust it
+
+A server runs code or holds access to your account. Look for four things: who publishes it, when it was last updated, whether it can delete or post, and what leaves your machine. Don't connect one that asks for a platform password; proper services send you to their own sign-in page. Keep approval on for anything that publishes or spends.
+
+More servers also means more for the model to read. Sam alone offers 20 tools, about 16 KB of definitions by our count. Claude Code holds tool definitions back until needed, but choosing between similar tools is still harder than using one.
+
+## Common questions
+
+### Are MCP servers free?
+
+Many are free software. The service behind a hosted one often isn't, and your assistant's plan is separate.
+
+### Can an MCP server post to social media for me?
+
+Some can, including Descript's publishing. Read what a publish tool does before allowing it, and keep approval on.
+
+### Which MCP server should a beginner start with?
+
+The one for the chore you dread. For cutting your own videos, compare the options in [video editing MCP servers](/blog/video-editing-mcp).

@@ -1,0 +1,131 @@
+export const meta = {
+  title: "Video editing workflow: folders, passes and timing",
+  description: "A repeatable video editing workflow: the folder layout, six passes in order, what to measure for time, and when proxy files are worth making.",
+  topic: "editing",
+  keyword: "video editing workflow",
+  date: "2026-12-24",
+};
+
+<Answer>
+**A good video editing workflow has fixed folders and fixed passes:** organize, select, rough cut, fine cut, finish (graphics, color, sound), then export and check. Each pass has one job and a clear end. Lock the cut before finishing, keep versions instead of overwriting, and time each stage so you can plan the next job.
+</Answer>
+
+A workflow is mostly a set of decisions you stop having to make. Where does the music go? Which export is the current one? Is the cut final?
+
+## The folder, set up before import
+
+Copy this for every project:
+
+```text
+2026-12-24_coffee-guide/
+  01_footage/        camera files, never edited or renamed after import
+  02_audio/          separate recordings, music, effects
+  03_graphics/       logos, screenshots, titles
+  04_project/        editor project files
+  05_exports/        v01, v02, ... and one folder for final
+  notes.md           what the video is for, length, deadline, licences
+```
+
+Two habits go with it. Back up `01_footage` to a second drive before you format a card. Never save over an export: `v03` costs some disk space and saves the argument about what changed.
+
+Note in `notes.md` where each song and stock clip came from and what its licence allows. You will need it when a claim arrives months later.
+
+## Name things so you can find them
+
+Keep camera file names as they are and describe clips inside the editor, with bins or keywords: `intro`, `step-grind`, `broll-cup`. For exports, use project, version and shape, such as `coffee_v03_9x16.mp4`. A file called `final-final2.mp4` tells nobody anything.
+
+A backup that survives a bad day has three copies: the working drive, a second drive and one kept somewhere else, such as cloud storage.
+
+## Six passes
+
+<Flow
+  caption="Finish one before starting the next."
+  steps={[
+    { title: "Organize", text: "Import, sync, name" },
+    { title: "Select", text: "Mark the good takes" },
+    { title: "Rough", text: "Full story, loose" },
+    { title: "Fine", text: "Timing, then lock" },
+    { title: "Finish", text: "Graphics, color, sound" },
+    { title: "Deliver", text: "Export, check, archive" },
+  ]}
+/>
+
+| Pass | Do | Don't yet | Done when |
+| --- | --- | --- | --- |
+| Organize | Sync sound, label clips by scene or topic | Cut anything | You can find any shot in seconds |
+| Select | Watch everything, mark keepers | Arrange | Each section has at least one good take |
+| Rough | Put keepers in story order | Fuss over frames | Someone could follow it start to end |
+| Fine | Trim pauses, place b-roll | Add titles | You would not move another cut |
+| Finish | Titles, captions, color, mix | Reorder sections | It looks and sounds like one video |
+| Deliver | Export, watch, fix, archive | Tweak for fun | The file passes your checklist |
+
+The important line is between Fine and Finish, often called picture lock. Captions, color keys and music edits are all tied to timing. Move a cut afterwards and you redo them. Show the client or a friend the fine cut, collect changes, and only then finish. TechSmith's [workflow walkthrough](https://www.techsmith.com/blog/video-editing-workflow/) describes the same lock point.
+
+## What depends on what
+
+Passes are easier to respect when you see what each layer rests on. Change a lower one and everything above it has to be checked again.
+
+<Layers
+  caption="Each layer is built on the ones below it."
+  items={[
+    { title: "Color and mix", text: "Applied to the shots and sounds that survived" },
+    { title: "Titles and captions", text: "Timed to the locked cut" },
+    { title: "B-roll", text: "Placed over sentences you are keeping" },
+    { title: "Talking cut", text: "Decides the length and order of everything" },
+  ]}
+/>
+
+## Taking notes on a cut
+
+Feedback such as "the middle drags" costs a round of guessing. Ask reviewers for a timestamp and what they felt: "1:40, I already knew this". Collect all notes on one version, apply them in one sitting, then export the next number. Answer conflicting notes by going back to the line in `notes.md` that says what the video is for.
+
+## Time per stage
+
+Published "hours per finished minute" figures hide the thing that drives them: how much you shot and how heavy the style is. Use your own numbers. The calculator below starts from assumptions you can change, so enter your raw and finished minutes and then correct the guesses after a real job.
+
+<EditCost />
+
+A simple log is enough: date, pass, minutes spent. After three videos you will see which pass eats your week. If it is Select, film fewer takes or say "good one" aloud after a keeper so you can find it on the waveform. If it is Finish, build templates. For what the work is worth to clients, see [video editing rates](/blog/video-editing-rates).
+
+## Proxies: smaller frame, not always a smaller file
+
+A proxy is a lighter copy you edit with, while the export uses the originals. It helps when playback stutters, typically with 4K or heavily compressed phone footage.
+
+We made two from a 32.5 second 1080p H.264 demo video of ours, on an Apple M4 Pro with FFmpeg 9.0.2.
+
+<Bars
+  caption="File size: the original and two 540p proxies of it."
+  source="our test, December 2026"
+  unit=" MB"
+  rows={[
+    { label: "Original 1080p H.264", value: 5.4 },
+    { label: "540p H.264, every frame a keyframe", value: 17.4 },
+    { label: "540p ProRes Proxy", value: 51.7, strong: true },
+  ]}
+/>
+
+Both proxies were far bigger than the source, because they trade compression for easy decoding. The H.264 one took 3.5 seconds to make and the ProRes one 19.7. Our source was unusually lightly encoded, so your camera files will compare differently. The point stands: budget disk space for proxies.
+
+For scale, a full quality H.264 export of the same clip took 13.7 seconds on that machine. Your editor and footage will give other times.
+
+## Delivery and archive
+
+Export a master first, then make platform versions from it, for example a 1080p upload and a vertical cut. For YouTube, its [recommended upload settings](https://support.google.com/youtube/answer/1722171) are a sound default, and our guide to [editing YouTube videos](/blog/how-to-edit-youtube-videos) walks through that handover. Watch the actual exported file. Then archive the folder with the footage, the project and the final master. Delete proxies and caches, since you can rebuild them.
+
+## When the work is the same every week
+
+If each episode needs the same trim, level and captions, script it. [Automating video editing](/blog/automate-video-editing) covers the options. Sam, our tool, can run the rough-cut chores on request: transcribe, cut on whole words, level the voice to -14 LUFS and export per platform. It leaves story decisions to you and does not manage your archive.
+
+## Common questions
+
+### What are the stages of video editing?
+
+Organizing, choosing takes, rough cut, fine cut, finishing and delivery. Some teams split finishing into graphics, color and audio, each with a different person.
+
+### What is the difference between a rough cut and a fine cut?
+
+A rough cut proves the order works. A fine cut settles exactly where each piece starts and ends.
+
+### Should I color grade before or after editing?
+
+After the cut is locked, so you only grade shots that survived. A quick exposure fix earlier is fine if a shot is hard to judge.

@@ -1,0 +1,126 @@
+export const meta = {
+  title: "How to edit Reels: Instagram, Edits and export settings",
+  description: "Edit reels in Instagram, Meta's Edits app or your own editor, with the export settings Instagram states and the things that limit a reel's reach.",
+  topic: "editing",
+  keyword: "how to edit reels",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To edit reels,** use Instagram's composer for a quick trim, Meta's free Edits app for a real timeline, or your own editor and upload the result. Export a vertical MP4 at 1080x1920 and at least 30 fps. Keep text away from the bottom third, turn captions on, and upload a file with no watermark.
+</Answer>
+
+## Pick where to edit
+
+The three places are not equal, and the computer one surprises people.
+
+| Where | What you can do | Good for |
+| --- | --- | --- |
+| Instagram on your phone | Record or add clips, trim, reorder, add music, text and stickers | A reel made from a few short takes |
+| Instagram on a computer | Add files, choose a cover, trim the start and end, write the post | Uploading something already finished |
+| Edits (phone and Mac) | Timeline with layers, captions, effects, transitions, cutouts | Anything with more than a couple of cuts |
+
+The computer flow is thin: Instagram's [own steps](https://help.instagram.com/225190788256708) let you add more files, set a cover and trim the start or end, then share.
+
+## Edit in the Instagram app
+
+For a reel built from two or three takes, the composer is enough.
+
+1. Tap Create, choose Reel, and record clips or pick them from your camera roll.
+2. Trim each clip and put them in order.
+3. Add music from Instagram's library, then balance it against your own audio.
+4. Add text or stickers. Keep them in the upper middle of the frame.
+5. Tap Next, pick the cover, write the post and share, or save it as a draft.
+
+Instagram moves these buttons often and not every account gets every feature, so treat the names as a guide.
+
+## Edit a reel in the Edits app
+
+[Edits](https://help.instagram.com/583491847610362) is Meta's separate video editor. Projects on the Mac app are kept apart from projects on your phone, so start where you plan to finish.
+
+On a phone, the order that works:
+
+1. Start a project and add your clips. Hold a clip to move it. Hold either end to change its length.
+2. Split at the playhead and delete the parts you don't want.
+3. Tap the line between two clips to add a transition, or leave a plain cut, which is usually the right call.
+4. Add Captions, then read every line and fix the errors.
+5. Add Audio and lower it under your voice. Record a Voice track if the footage has none.
+6. Export, then share to Instagram.
+
+Meta [describes Edits](https://creators.instagram.com/blog/edits-video-creation-app) as free with watermark-free export. In December 2026 it added [Edits Plus](https://techcrunch.com/2026/12/10/meta-adds-paid-plan-to-edits-with-more-storage-and-higher-ai-limits/), $4.99 a month for more cloud storage and higher AI limits.
+
+## A shape that suits a short reel
+
+Editing is easier when you know what each second is for. For a 15 second tip:
+
+- **0 to 2 seconds:** the result, or the problem in one line.
+- **2 to 11 seconds:** the steps, one shot each, cut as soon as the action is clear.
+- **11 to 15 seconds:** the payoff, held long enough to read.
+
+Cut on movement where you can. A hand reaching into one shot and finishing the move in the next hides the join better than any transition. If two shots look almost the same, make the second much closer or drop one.
+
+## Best export settings for Instagram Reels
+
+Instagram [states the limits](https://help.instagram.com/1038071743007909) plainly: an aspect ratio between 1.91:1 and 9:16, at least 30 frames per second and at least 720 pixels.
+
+<Frames
+  caption="Make the file 9:16. The other two shapes are accepted but leave more of the screen unused."
+  items={[{ label: "Reel 9:16", w: 1080, h: 1920 }, { label: "4:5", w: 1080, h: 1350 }, { label: "1:1", w: 1080, h: 1080 }]}
+/>
+
+A safe export is 1080x1920, H.264, MP4, 30 fps. Phone and camera footage at 24 fps falls under the stated minimum, so convert it. This command does both jobs:
+
+```bash
+ffmpeg -i input.mp4 -vf "scale=1080:1920:flags=lanczos,fps=30" \
+  -c:v libx264 -crf 18 -pix_fmt yuv420p -movflags +faststart reel.mp4
+```
+
+We ran it on an 8.4 second clip of ours that was 540x960 at about 24 fps. It came out 1080x1920 at 30 fps, and grew from 0.65 MB to 4.5 MB. The bigger frame did not add detail. Film at 1080 or higher if you want it sharp. The command assumes your source is already 9:16.
+
+In the Instagram app, also turn on "Upload at highest quality" under Media quality in the settings. Sizes for covers and feeds are in [Instagram Reel size](/blog/instagram-reel-size).
+
+## Where to put text
+
+Instagram draws the caption, account name and buttons over your video. Move the box and watch when it gets covered.
+
+<SafeZones platform="reels" />
+
+The margins come from Meta's ad guidance for Reels, the closest thing to an official map. Also check your cover: the profile grid crops it.
+
+## Reframing horizontal footage
+
+A wide interview shrunk into a tall frame leaves big empty bands. Crop it around the speaker instead, and move the crop when they move. See [converting horizontal video to vertical](/blog/convert-horizontal-video-to-vertical) for the options.
+
+## What can cost you reach
+
+Instagram's help centre says you may see less of reels that are muted, blurry or low resolution, carry borders, logos or watermarks, are mostly covered by text, or are not original. It also says [reels over 3 minutes won't be recommended to new audiences](https://help.instagram.com/225190788256708), even though you can make longer ones.
+
+Two practical results. Don't repost a file downloaded from another app with its logo on it. And keep your big headline short, so the picture still shows.
+
+## Closed captions versus burned-in text
+
+Instagram can write captions from your speech. On a new reel, open More options on the last screen and use the closed captions toggle, as its [captions help](https://help.instagram.com/7487270478066359) shows. Viewers control whether those appear.
+
+Text you add in the editor is part of the picture, so everyone sees it. Use it if the words carry the reel, and read our guide to [TikTok and Reels captions](/blog/tiktok-captions) for placement.
+
+If you would rather ask than tap, Sam (ours) can cut a talking clip, crop it around the face, caption it and export a 9:16 file from your computer. It does not publish to Instagram or use Instagram's music, so you finish the post in the app.
+
+## Before you share
+
+Watch the reel once with sound off. Can you follow it? Watch once more on the smallest phone you have, with your thumb where the buttons are. Check that the cover still makes sense when cropped in your profile grid, and that any music you added is one your account is allowed to use. Business accounts should be careful here, because popular songs are not automatically cleared for promotion.
+
+If the same video is going to TikTok, export one clean file and upload it to both. Our [TikTok editing guide](/blog/how-to-edit-tiktok-videos) covers what changes there: sounds, captions and where the buttons sit.
+
+## Common questions
+
+### Can I edit a reel after posting it?
+
+You can change the written caption and settings such as closed captions. Plan on uploading again if the video itself needs a new cut.
+
+### Why does my reel look soft after uploading?
+
+Usually the source was small, was compressed twice, or the upload quality setting was off. Start from a 1080x1920 original.
+
+### Do I need the Edits app?
+
+No. Any editor that exports a vertical MP4 works. Edits is worth it if you want Instagram-minded tools on your phone for free.

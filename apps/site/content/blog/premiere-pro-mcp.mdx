@@ -1,0 +1,138 @@
+export const meta = {
+  title: "Premiere Pro MCP: which server to trust in 2026",
+  description: "Adobe has not shipped a Premiere Pro MCP server yet. The two main community options compared, with setup, security notes and open bugs.",
+  topic: "agents",
+  keyword: "premiere pro mcp",
+  date: "2026-12-24",
+};
+
+<Answer>
+As of December 2026, **Adobe has not released a Premiere Pro MCP server.** It has previewed one, with a private beta due in early 2027. Until then, Claude Premiere Pro setups run on community projects: a local server that talks to a panel inside Premiere. The two biggest are `hetpatel-11/Adobe_Premiere_Pro_MCP` and `leancoderkavy/premiere-pro-mcp`.
+</Answer>
+
+## Official, or not: three things with Adobe's name near them
+
+It is easy to read a headline and think this already exists. It helps to separate three things.
+
+- **The previewed local MCP.** At Adobe MAX on November 10, 2026, Adobe [previewed MCP integrations](https://news.adobe.com/news/2026/11/adobe-transforms-creative-cloud-tools) that will let outside agents work in Premiere project files. The announcement says they will be in private beta in early 2027. You can't install it today.
+- **The Adobe connector in Claude.** [Launched in April 2026](https://blog.adobe.com/en/publish/2026/04/28/adobe-for-creativity-connector), it works on files you upload, such as resizing a clip for different platforms. It does not edit the project open on your desk.
+- **AI Assistant inside Premiere.** Adobe's own helper, in beta. It is not MCP and you don't drive it from Claude.
+
+## How a community Premiere Pro MCP works
+
+Premiere doesn't speak MCP, so these projects add two pieces: a small server that your AI app starts, and a panel installed in Premiere that carries out the requests.
+
+<Layers
+  caption="Each request passes through both pieces."
+  items={[
+    { title: "Claude, Codex or another agent", text: "Decides which action to call" },
+    { title: "MCP server", text: "A Node program on your computer" },
+    { title: "Premiere panel", text: "CEP, or Adobe's newer UXP" },
+    { title: "Your open project", text: "Sequences, bins, markers change here" },
+  ]}
+/>
+
+## The two main servers, side by side
+
+Figures from GitHub and each README on December 24, 2026. We read them. We did not install either one, and neither is made or endorsed by Adobe.
+
+<DataTable
+  columns={["Feature", "hetpatel-11", "leancoderkavy"]}
+  rows={[
+    ["GitHub stars", "About 1,100", "About 700"],
+    ["Licence", "MIT", "MIT"],
+    ["npm package", "adobe-premiere-pro-mcp", "premiere-pro-mcp"],
+    ["Tools", "284 behind a search tool", "453 core, more with UXP"],
+    ["Premiere", "2020 or later", "2020 to 2026; UXP from 25.6"],
+    ["Node.js", "20 or later", "20.19 or later"],
+    ["Panel", "CEP (UXP part is a preview)", "UXP and CEP"],
+  ]}
+  note="Tool counts are the maintainers' own. More tools is not the same as better results."
+/>
+
+**hetpatel-11** keeps the list your model sees short: it searches the catalog, then calls what it needs. **leancoderkavy** aims wider, with read-only checks, previews before some edits, an optional guard that refuses to run if a different project is open, and script-running tools that stay off unless you grant them.
+
+Watch one trap: both install a command called `premiere-pro-mcp`, but the package names differ. Installing both, or following the wrong README, gets confusing fast.
+
+## Setting up Claude Premiere Pro control
+
+Pick one. For hetpatel-11:
+
+```bash
+npm install -g adobe-premiere-pro-mcp
+premiere-pro-mcp --install-cep
+```
+
+For leancoderkavy:
+
+```bash
+npm install -g premiere-pro-mcp
+premiere-pro-mcp --install-cep
+```
+
+The second project recommends its UXP panel on Premiere 25.6 and later, installed from its releases with a token, and keeps CEP for older versions. Read the current README before you start, since these change weekly.
+
+Then restart Premiere, open a copy of a project, open the panel from the Window menu and ask the agent to verify the connection before anything else. Both projects offer a read-only check for this.
+
+## Choosing between them
+
+Take **hetpatel-11** if you want the simpler install on a Mac with Claude Desktop, which its installer configures, or you work with a client that struggles with hundreds of tool definitions. Take **leancoderkavy** if you want guardrails for real projects, such as confirmation before some edits and a check that the expected project is the one open, or you are on a recent Premiere and want the UXP route.
+
+Either way, stay on one version for the length of a project. An update in the middle of a job is a bad time to learn that a tool changed its name.
+
+## Read this before you install
+
+The hetpatel-11 CEP installer turns on Adobe's **CEP debug setting**, which lets Premiere load panels that are not signed through Adobe's usual route. The hetpatel-11 README also says its one-click Claude Desktop bundle is unsigned. That setting stays on your machine after you finish testing.
+
+Add to that the usual rule: a local MCP server is a program running with your permissions. The [MCP security page](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices) spells out what a bad one can do. On client work, check your agreement too, because clip names, transcripts and frames go to the AI service.
+
+## Known problems right now
+
+New Premiere versions tend to break bridges. Open reports on the hetpatel-11 project for Premiere Pro 27.0.1 include:
+
+- The CEP panel refusing to open with a signature error on Windows ([issue 145](https://github.com/hetpatel-11/Adobe_Premiere_Pro_MCP/issues/145)).
+- Frame export failing on every sequence ([issue 144](https://github.com/hetpatel-11/Adobe_Premiere_Pro_MCP/issues/144)).
+
+If frame export fails, the agent can't see what it made, so you have to check every change yourself. The other project's [repository](https://github.com/leancoderkavy/premiere-pro-mcp) has its own open list; search it for your version first. Its README listed Premiere 2020 to 2026 when we checked, not yet 2027.
+
+## CEP or UXP, in plain words
+
+CEP is Adobe's older way of building panels. It has years of scripting behind it, which is why it reaches the most functions. It is also where the debug switch for unsigned panels comes in. UXP is the newer system that arrived in Premiere 25.6. It talks to the app through newer APIs that don't cover everything yet.
+
+For you this means two things. On an older Premiere, CEP is the only choice. On a current one, you may want UXP where the server supports it, and CEP for the gaps. If a tool fails on one, the maintainers' documentation is the place to check which of the two it needs.
+
+## A first session on a safe copy
+
+1. Duplicate the project file and open the duplicate.
+2. Open the panel and ask the agent to verify the connection.
+3. Ask it to describe the active sequence: duration, frame rate, track count. Compare.
+4. Ask for three markers at times you name. Undo them by hand to see how Premiere records the change.
+5. Only now ask for something that moves clips, on a new sequence.
+
+State your limits in the request. "Build a new sequence from the clips in Selects, in name order. Don't touch Sequence 01" is safer than "make me a rough cut".
+
+## The no-bridge alternative
+
+If installing a panel is more than you want, let the agent produce a file and import it. Premiere can [import the older Final Cut Pro 7 XML format](https://helpx.adobe.com/hk_en/premiere-pro/using/importing-xml-project-files-final.html), so an agent that knows your clip names and times can write a cut list that way. Ask for that format by name: today's `.fcpxml` files need converting first. It also works for rendered pieces: captions as an SRT file, an animated title as a video clip.
+
+You lose the live conversation with your project. You gain that nothing runs inside Premiere, and a bad result is one sequence you can delete. It is also the route least likely to break when Premiere updates.
+
+## What to ask it for
+
+Good first jobs are dull and easy to verify: list sequences, add markers where a phrase occurs, rename bins, report offline media. Then a rough assembly from selects on a new sequence. Leave picture judgement, music timing and anything client-facing to yourself.
+
+Not editing in Premiere? A [DaVinci Resolve MCP](/blog/davinci-resolve-mcp) has an official option on the paid edition, and [After Effects](/blog/after-effects-mcp) has its own community servers. If your job is a talking clip that needs cutting and captions, Sam (our tool) does that outside any editing app. It can't read or change a Premiere project. See all the [video editing MCP servers](/blog/video-editing-mcp) together.
+
+## Common questions
+
+### Does Adobe have an official Premiere Pro MCP?
+
+Not yet. Adobe previewed it in November 2026 and says private beta in early 2027.
+
+### Is Premiere Pro MCP free?
+
+The two community servers are MIT licensed and free. You still need a Premiere subscription and an AI app, some of which charge.
+
+### Should I wait for Adobe's version?
+
+If you work on paid projects and can't afford a broken panel, waiting is reasonable. If you have time to test on copies, the community servers can save you sorting and marking work now.

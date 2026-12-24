@@ -1,0 +1,170 @@
+export const meta = {
+  title: "Can ChatGPT edit videos? What works and what doesn't",
+  description: "What ChatGPT can do with a video file on its own, what plugins and Codex add, and a free route that needs only a transcript and ffmpeg.",
+  topic: "agents",
+  keyword: "can chatgpt edit videos",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Not by chatting alone.** ChatGPT can plan an edit, and on some paid setups it can watch an uploaded clip and describe it. To get a changed file back, it needs a video plugin such as CapCut or Descript, or Codex running editing tools on your computer, or you running the commands it writes.
+</Answer>
+
+## Watching a video is not editing it
+
+OpenAI added [video understanding](https://help.openai.com/en/articles/20001708-analyze-uploaded-videos-with-video-understanding), which is why you'll see people say ChatGPT "handles video now". As of December 2026 the help page says:
+
+- It works in Work and Codex with GPT-6.3 Astra, on Plus, Pro, Business and Enterprise plans.
+- It takes MP4 or WebM files up to 512 MB.
+- It inspects selected frames, and can miss fast motion, brief moments and small text.
+- Whether it hears the sound depends on the model and the app.
+
+That is useful for "where do I say the price?" or "which take has the dropped cup?". The page describes finding and summarising, not exporting a new cut.
+
+## What people usually mean by "edit"
+
+| You want to | Chat alone | With tools |
+| --- | --- | --- |
+| Decide what to cut | Yes, from a transcript | Yes |
+| Trim and join | No | Yes |
+| Burn in captions | No, but it can tidy caption text | Yes |
+| Crop to vertical around a face | No | Depends on the tool |
+| Judge whether a take feels right | No | No |
+
+## The three ways to get an edited file
+
+<Sides
+  caption="Pick by where you want your footage to live."
+  items={[
+    { title: "A plugin", points: ["Stays in ChatGPT", "Edits on the plugin company's service", "Needs that account"] },
+    { title: "Codex with local tools", points: ["Edits files on your computer", "Needs a short setup", "Transcript and stills still go to OpenAI"], pick: true },
+    { title: "Commands you run", points: ["Works with any ChatGPT plan", "Free software", "You paste and run"] },
+  ]}
+/>
+
+### Plugins: CapCut, Descript and others
+
+CapCut has its own page on [using CapCut from ChatGPT and Codex](https://www.capcut.com/tools/capcut-x-codex), covering drafts, captions, effects and a timeline you can open in CapCut.
+
+Descript connects from ChatGPT's app marketplace and can find projects, transcribe and ask its editing agent to make changes. Its [setup page](https://help.descript.com/api-and-mcp/mcp-chatgpt) warns that imports and agent edits use your media minutes and AI credits. It also needs a ChatGPT plan that supports apps.
+
+We haven't tested either inside ChatGPT, so we can't say how good the results are. Check each company's current limits before you upload client footage.
+
+### Codex: ChatGPT's agent, on your files
+
+Codex can run programs on your computer, which means it can run ffmpeg or an MCP server with editing actions. Our free tool, Sam, connects this way:
+
+```bash
+codex mcp add sam -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+```
+
+Then ask: "Use Sam on clip.mp4. Cut the ums and long pauses, add captions, export vertical." One setting matters for video, because Codex gives a tool 60 seconds by default. Our [Codex MCP setup guide](/blog/codex-mcp) shows how to raise it.
+
+Sam doesn't run inside the ChatGPT chat itself.
+
+## A sensible first test
+
+Whatever route you pick, try it on a clip under a minute before your real project. Ask for one change you can verify, such as "remove the first four seconds". Then check three things: the length is what you expected, the sound still matches the lips, and the original file is unchanged. Add captions or music only after that passes. A tool that gets a trim wrong will not get a full edit right.
+
+## The free route: ask for a cut list, then run it
+
+This works with plain chat and costs nothing beyond what you already have.
+
+**1. Get a transcript with times.** Your phone app or editor may export one, or see [how to transcribe a video](/blog/how-to-transcribe-a-video).
+
+**2. Paste it into ChatGPT** with a request like this:
+
+```text
+Here is a timed transcript. List the time ranges to KEEP so the video
+has no filler words, no repeated sentences and no sign-off. Give each
+range as start and end in seconds. Do not invent times.
+```
+
+**3. Check two or three of the ranges** against the video. Chatbots can round or make up numbers.
+
+**4. Cut them with [ffmpeg](https://ffmpeg.org/).** Replace the numbers with yours:
+
+```bash
+ffmpeg -i talk.mp4 \
+  -vf "select='between(t,0.62,2.91)+between(t,4.70,5.87)+between(t,6.82,7.57)+between(t,8.26,9.64)+between(t,11.22,12.39)',setpts=N/FRAME_RATE/TB" \
+  -af "aselect='between(t,0.62,2.91)+between(t,4.70,5.87)+between(t,6.82,7.57)+between(t,8.26,9.64)+between(t,11.22,12.39)',asetpts=N/SR/TB" \
+  cut.mp4
+```
+
+We ran that exact command on a 15.7 second test clip (stock footage, computer voice) with ffmpeg 9.0.2. It produced a 6.8 second file with picture and sound in step. We picked the ranges ourselves from a transcript; this tests the command, not ChatGPT's choices.
+
+Both filter strings must list the same ranges. Change one and the sound drifts from the lips.
+
+<Timeline
+  length={15.7}
+  caption="The same five ranges as a picture: solid is kept, striped is dropped."
+  tracks={[
+    { name: "Picture", clips: [{ from: 0.62, to: 2.91, label: "1" }, { from: 2.91, to: 4.7, tone: "cut" }, { from: 4.7, to: 5.87, label: "2" }, { from: 6.82, to: 7.57, label: "3" }, { from: 8.26, to: 9.64, label: "4" }, { from: 11.22, to: 12.39, label: "5" }] },
+    { name: "Sound", clips: [{ from: 0.62, to: 2.91, tone: "soft" }, { from: 4.7, to: 5.87, tone: "soft" }, { from: 6.82, to: 7.57, tone: "soft" }, { from: 8.26, to: 9.64, tone: "soft" }, { from: 11.22, to: 12.39, tone: "soft" }] },
+  ]}
+/>
+
+For other jobs, such as cropping, compressing or burning in subtitles, build the command here instead of trusting memory:
+
+<FfmpegBuilder op="trim" />
+
+### Other one-line jobs you can run
+
+These ran without errors on the same test clip. The first pulls the audio out, which is handy for transcribing:
+
+```bash
+ffmpeg -i talk.mp4 -vn -ac 1 -ar 16000 audio.wav
+```
+
+The second sets the volume to about -14 LUFS, a common target for posting, without re-encoding the picture:
+
+```bash
+ffmpeg -i talk.mp4 -af loudnorm=I=-14:TP=-1.5:LRA=11 -c:v copy -c:a aac -b:a 192k -ar 48000 loud.mp4
+```
+
+Our test file came out at -14.6 LUFS, from -16.8.
+
+### When the commands go wrong
+
+Paste the whole error back into ChatGPT, not a summary of it. The usual causes are a file name with spaces (put it in quotes), a terminal opened in the wrong folder, and a filter your ffmpeg build doesn't include. Ask ChatGPT to write to a new file name every time, so a bad command can't destroy your only copy.
+
+## Which route fits you
+
+<Picker
+  questions={[
+    { q: "Can your footage be uploaded to another company?", options: [{ label: "Yes", points: { plugin: 2 } }, { label: "I'd rather not", points: { codex: 2, commands: 2 } }] },
+    { q: "Are you comfortable with a terminal?", options: [{ label: "Yes", points: { codex: 2, commands: 1 } }, { label: "No", points: { plugin: 2 } }] },
+    { q: "How often will you do this?", options: [{ label: "Now and then", points: { commands: 2 } }, { label: "Every week", points: { codex: 2, plugin: 1 } }] },
+  ]}
+  results={{
+    plugin: { title: "A ChatGPT plugin", body: "No setup on your computer. Read what it charges and what it does with uploads." },
+    codex: { title: "Codex with an editing tool", body: "Ask in words and keep the video file at home.", href: "/blog/codex-mcp" },
+    commands: { title: "A cut list and ffmpeg", body: "Free and predictable, with a bit of copying.", href: "/blog/ffmpeg-cheat-sheet" },
+  }}
+/>
+
+## Before you upload footage
+
+A plugin needs your video on the company's servers. Codex keeps the file on your machine, but sends the model your transcript and any frames it looks at. The free cut-list route sends only text.
+
+That matters if other people are in the shot, if you're working under a client agreement, or if the recording shows a screen with private data. Ask before you upload someone else's face or voice, and only edit clips you have the right to use.
+
+## What ChatGPT is good at, with no tools at all
+
+Use it for the work around the cut. Paste a transcript and ask for the three strongest opening lines, a shorter version of a rambling answer, chapter titles, or places where b-roll would help. Ask it to quote the transcript exactly when it suggests a hook, so you can find the line.
+
+It can't judge whether a moment looks right from a transcript. Watch before you publish.
+
+## Common questions
+
+### Is there a ChatGPT video editor?
+
+No built-in timeline editor that we could find in OpenAI's help pages. What people call a ChatGPT video editor is usually a plugin from a video company. Older advice may point to custom GPTs, which OpenAI [began retiring on December 11, 2026](https://help.openai.com/en/articles/20001519-custom-gpt-retirement-and-migration-faq).
+
+### Can I upload a video and ask ChatGPT to trim it?
+
+You can upload it on a supported paid setup and ask. Treat any returned file as unchecked: play it and compare its length with what you asked for.
+
+### Should I use Claude instead?
+
+Both need tools to change a file, so choose the assistant you already pay for. Here is the matching answer to [whether Claude can edit videos](/blog/can-claude-edit-videos).

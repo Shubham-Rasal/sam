@@ -1,0 +1,126 @@
+export const meta = {
+  title: "Submagic alternative: free and paid caption options",
+  description: "Why people drop Submagic, what each plan really allows per video, and free or cheaper ways to get animated captions. Checked December 2026.",
+  topic: "tools",
+  keyword: "submagic alternative",
+  date: "2026-12-24",
+};
+
+<Answer>
+**A good Submagic alternative is the one whose limits fit your videos.** CapCut is the usual first stop for captions on a phone, Descript suits longer talking recordings, and whisper.cpp makes a subtitle file free on your own computer. Before switching, check which Submagic limit you hit: videos per month or minutes per video.
+</Answer>
+
+Submagic is built for one job: taking a short talking clip and giving it animated captions, zooms, b-roll and sound. It does that with templates, which is why it is quick. The reasons to leave are mostly about the meter. We worked from its pricing page and the other vendors' documentation, not from a side-by-side trial.
+
+## What each Submagic plan allows
+
+Prices in US dollars from [Submagic's pricing page](https://www.submagic.co/pricing), December 2026. It may show your local currency.
+
+| | Starter | Pro | Business |
+| --- | --- | --- | --- |
+| Monthly billing | $19 | $39 | $69 |
+| Yearly billing | $144 | $276 | $492 |
+| Captioned videos a month | 15 | 40 | 100 |
+| Longest video | 2 minutes | 5 minutes | 30 minutes |
+| Export | 1080p, 30 fps | 2K, 30 fps | 4K, 60 fps |
+| Long videos turned into clips | 5 | 15 | 37 |
+| Bad take and silence removal | No | Yes | Yes |
+
+Divide the monthly price by the videos and you get the cost of a captioned video, if you use the whole allowance:
+
+<Bars
+  caption="Price per captioned video on monthly billing, at full use."
+  source="calculated from Submagic's listed prices, December 2026"
+  prefix="$"
+  rows={[
+    { label: "Starter", value: 1.27 },
+    { label: "Pro", value: 0.98 },
+    { label: "Business", value: 0.69, strong: true },
+  ]}
+/>
+
+Post six videos on Starter and each one costs over three dollars. That is the first reason people look elsewhere. The second is the 2 minute cap on Starter. The third is sameness: a popular template looks like everyone else's.
+
+## Do you need a template tool at all?
+
+The "Submagic look" is a few choices: a heavy font, two or three words at a time, one highlighted word, placed above the app's buttons. Try them here before you pay anyone for them.
+
+<CaptionLab preset="bold" />
+
+Our guide to [animated captions](/blog/animated-captions) goes through fonts and timing, and [TikTok captions](/blog/tiktok-captions) covers where they can sit without being hidden.
+
+## Alternatives by reason
+
+<Flow
+  caption="Start from the reason you are leaving."
+  steps={[
+    { title: "Too costly", text: "CapCut or a subtitle file" },
+    { title: "Too short", text: "A full editor" },
+    { title: "Too samey", text: "Style captions yourself" },
+    { title: "Private footage", text: "Run it locally" },
+  ]}
+/>
+
+### Cheaper, on your phone: CapCut
+
+[CapCut](https://www.capcut.com/) has auto captions and animated styles in an ordinary editor, so there is no per-video allowance in the way you edit. Which styles and AI features need Pro changes often and can differ by device. Read [is CapCut free](/blog/is-capcut-free) before you build a routine on one of them.
+
+### Longer videos: Descript
+
+[Descript](https://www.descript.com/pricing) counts hours of media instead of videos. As of December 2026 Hobbyist costs $24 monthly, or $16 a month billed yearly, for 10 hours with 1080p exports and filler word removal. It is stronger at cutting a 20 minute recording than at flashy caption templates. The free plan exports 720p with a watermark.
+
+### Free and local: a subtitle file from whisper.cpp
+
+[whisper.cpp](https://github.com/ggml-org/whisper.cpp) runs OpenAI's speech model on your own machine. We gave it a 17 second test clip read by a computer voice, with the `base.en` model on an Apple M4 Pro:
+
+```bash
+ffmpeg -i talk.mp4 -ac 1 -ar 16000 talk.wav
+whisper-cli -m ggml-base.en.bin -f talk.wav -ml 30 -sow -osrt -of talk
+```
+
+The second command took 2.2 seconds and wrote `talk.srt` with 8 short lines. It kept the "Um" at the start of one line and heard an "uh" as "ah", so read the file before using it. `-ml 30` caps each line at about 30 characters; lower it for punchier captions. A computer voice is easier than a real room, so expect more fixing with your own audio.
+
+You get plain timed text, not animation. Most editors import `.srt`, and you style it there. [How to make an SRT file](/blog/srt-file) explains the format, and you can write one by hand here:
+
+<SrtMaker />
+
+### Ask an agent: Sam
+
+Sam, which we make, adds captions, punch-ins, b-roll and sound effects when you ask for them in Claude Code, Codex, Cursor, Antigravity or OpenCode. It transcribes with word timings on your computer and is free; the cost is the agent you connect. There is no monthly video count and no template gallery to scroll. It suits one person talking to a camera, needs a few programs installed, and does not publish to social accounts.
+
+## If you use Magic Clips
+
+Magic Clips is the other half of Submagic: you give it a long video and it proposes short ones. The plans allow 5, 15 or 37 long videos a month, with sources up to 3 hours. If that is the number you run out of, you need a clipping tool more than a caption tool. Compare [Opus Clip and its rivals](/blog/opus-clip-alternative), and check how each one counts, since some charge per minute of source and some per video.
+
+Whatever finds the moments, watch each proposed clip from the start. A good one makes sense to someone who never saw the long version. Trim the first seconds until the point arrives, and only then spend a caption on it.
+
+## Monthly or yearly
+
+Yearly billing works out to $12, $23 and $41 a month for the three plans, which Submagic describes as up to 41% cheaper. Take it only after a month of real use. If you are still unsure whether you will post weekly, the monthly price is the cheaper mistake.
+
+## What you give up by leaving
+
+Submagic bundles things that are fiddly to assemble yourself: licensed b-roll and audio from Storyblocks on Pro, publishing and analytics, and a mobile app. If you post daily and use most of your allowance, under a dollar a video may be cheaper than your time.
+
+A fair way to decide is to caption the same clip both ways and time yourself, counting the fixes. A tool that needs ten corrected words is slower than it looks.
+
+Check these on any caption tool before you commit:
+
+- Names, brands and numbers come out right, or can be fixed once in a word list.
+- Captions sit clear of the buttons and the description on your target app.
+- You can change the style for one word without restyling the whole video.
+- The free export has no watermark, or you know what removing it costs.
+
+## Common questions
+
+### Is there a free Submagic alternative?
+
+Yes for plain captions: whisper.cpp costs nothing, and several editors caption inside their free versions, with limits. For Submagic's full package of templates, b-roll and effects in one click, free options are thinner.
+
+### Can I try Submagic without a card?
+
+Its pricing page says no credit card is required to try it. It does not show a permanent free plan alongside the three paid ones.
+
+### Which alternative is best for turning a podcast into shorts?
+
+That is clipping more than captioning. See [podcast clips](/blog/podcast-clips) for finding the moments, then caption the ones worth posting.

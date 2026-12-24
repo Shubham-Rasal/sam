@@ -11,7 +11,7 @@ export type Op = (typeof OPS)[number][0];
 
 export const DEFAULTS = {
   input: "input.mp4", second: "second.mp4", output: "", start: "0:02", end: "0:08", exact: "exact", position: "0.5", crf: "23", height: "keep",
-  subs: "subtitles.srt", font: "24", audio: "mp3", join: "same", factor: "1.5", sound: "yes", fps: "12", width: "480", lufs: "-14",
+  subs: "subtitles.srt", font: "14", audio: "mp3", join: "same", factor: "1.5", sound: "yes", fps: "12", width: "480", lufs: "-14",
 };
 export type Values = typeof DEFAULTS;
 

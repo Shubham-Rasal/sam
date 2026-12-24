@@ -1,0 +1,179 @@
+export const meta = {
+  title: "Remotion with Claude Code: plugin, skills and prompts",
+  description: "Set up Remotion in Claude Code the official way, know which of plugin, skills or MCP you need, and write prompts that give usable video.",
+  topic: "agents",
+  keyword: "remotion claude code",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Use Remotion's official plugin or Agent Skills; no MCP server is needed to make videos.** In a terminal, run `claude plugin marketplace add remotion-dev/claude-code-plugin`, then `claude plugin install remotion@remotion`. Restart Claude Code, open an empty folder and ask `/remotion:remotion-create` for the video you want.
+</Answer>
+
+## Plugin, skills or MCP: which one
+
+Three things share the Remotion name inside a coding agent, and only the first two help you make a video.
+
+<Sides
+  caption="What each piece is for, according to Remotion's docs."
+  items={[
+    { title: "Claude Code plugin", points: ["Bundles the Agent Skills", "Installed once for Claude Code", "The simplest route"], pick: true },
+    { title: "Agent Skills", points: ["Added to one project folder", "Work with Codex, OpenCode and others too", "Install with npx remotion skills add"] },
+    { title: "Remotion MCP server", points: ["Buys and manages company licences", "Needs a remotion.dev account", "Not needed to create videos"] },
+  ]}
+/>
+
+The last one surprises people who search for "Remotion MCP". Remotion's own [MCP page](https://www.remotion.dev/docs/ai/mcp) says you don't need it to make videos, because the agent edits code in your folder. The same address can also serve the skills over MCP, which Remotion labels experimental and supports in only some clients ([skills docs](https://www.remotion.dev/docs/ai/skills)).
+
+A skill is a set of written instructions the agent reads before it works. Without it, a model tends to write ordinary web code, such as CSS transitions, which does not render correctly frame by frame.
+
+## Set it up
+
+You need Node.js and Claude Code. The plugin route, from the [plugin docs](https://www.remotion.dev/docs/agents/claude-code-plugin):
+
+```bash
+claude plugin marketplace add remotion-dev/claude-code-plugin
+claude plugin install remotion@remotion
+```
+
+The desktop app has the same plugin in its directory: open Customize, then Plugins, and search for Remotion.
+
+The per-project route, from the [coding agent walkthrough](https://www.remotion.dev/docs/ai/claude-code):
+
+```bash
+npx create-video@latest --yes --blank my-video
+cd my-video
+npx remotion skills add
+npm run dev
+```
+
+Leave that running, since it serves the preview. Open a second terminal in the same folder and start `claude`.
+
+We are reporting these steps from Remotion's documentation. We did not install the plugin or run an agent session with it for this guide; we did write and render a small [Remotion composition](/blog/remotion) by hand.
+
+## Which Remotion skills to call
+
+As of December 2026 the main ones are:
+
+| Skill | Use it for |
+| --- | --- |
+| `remotion-best-practices` | The catch-all when unsure |
+| `remotion-create` | A new project or composition |
+| `remotion-markup` | Layout, type, timing and animation |
+| `remotion-captions` | Subtitles |
+| `remotion-maps` | Animated maps and routes |
+| `remotion-render` | Exporting a video or still |
+| `remotion-upgrade` | Moving to a newer version |
+
+With skills added to a project you call them as `/remotion-create`. Through the plugin the name carries a prefix, `/remotion:remotion-create`.
+
+## Write a prompt that survives the first render
+
+The agent cannot see your taste. Give it the things a motion designer would ask for.
+
+```text
+/remotion:remotion-create Make a 10 second title animation, 1920x1080 at 30fps,
+for a coffee shop called Morning Press. Cream background, dark green text.
+0 to 2 s the name slides up and settles. 2 to 7 s the line "Open from 7" fades in below.
+7 to 10 s everything holds still. No music.
+```
+
+Times matter most. "Make it snappy" gives the agent nothing to check; "the name lands by 0.5 s" does.
+
+<Timeline
+  length={10}
+  caption="The prompt above, as a plan the agent can follow and you can check."
+  tracks={[
+    { name: "Name", clips: [{ from: 0, to: 2, label: "slide up", tone: "soft" }, { from: 2, to: 10, label: "on screen" }] },
+    { name: "Line", clips: [{ from: 2, to: 7, label: "fade in, read" }, { from: 7, to: 10, label: "hold", tone: "dark" }] },
+  ]}
+/>
+
+## Read what Claude wrote
+
+You don't have to write Remotion to check it. Most scenes come down to a few lines like these:
+
+```jsx
+const frame = useCurrentFrame();
+const y = interpolate(frame, [0, 15], [40, 0], { extrapolateRight: "clamp" });
+```
+
+That says: over the first 15 frames, move from 40 pixels low to the final position, then stay. At 30 frames per second, 15 frames is half a second. If the title lands too slowly, ask for the 15 to become 9, or change it yourself and watch the preview update.
+
+Three other names show up often. `Composition` holds the size, frame rate and length. `Sequence` delays a part of the scene until a given frame. `AbsoluteFill` is a layer covering the whole picture. If a change you asked for did not happen, look for the number that controls it before asking again.
+
+It helps to ask Claude to keep all timings and colours in one object at the top of the file. Then most of your notes become one-line changes you can see in a diff.
+
+## Point Claude at the current docs
+
+Models learn from older code, and Remotion moves quickly: the npm release on the day we checked was 4.0.551. Two habits keep the agent current. Call the `remotion-docs` skill when you ask for a feature you have not used before, or paste the address of a docs page with `.md` added to the end. Remotion serves those pages as plain Markdown, which an agent reads cleanly ([walkthrough](https://www.remotion.dev/docs/ai/claude-code)).
+
+If a suggested component or prop does not exist, check which version your project installed before assuming Claude made it up. `remotion-upgrade` moves the packages together, which matters because mismatched Remotion package versions cause confusing errors. Upgrading does not refresh skills you installed earlier, so add them again now and then.
+
+When something breaks, paste the whole error message, say which frame or time it happened at, and say what you changed last. That is three lines of typing and it usually saves a round of guessing.
+
+## Problems that are common with code video
+
+- **Flicker or frozen motion.** Usually a CSS transition, a timer or a random number. Ask for every movement to be driven by the current frame ([why this happens](https://www.remotion.dev/docs/flickering)).
+- **An image or sound is missing.** Local files belong in the project's `public` folder and are referenced with `staticFile()`. Tell Claude where your files are instead of letting it guess names.
+- **Text spills off the frame.** A long product name breaks a layout built for a short one. Test your longest real string first.
+- **A different font after export.** Ask for the font to be loaded by the project, not assumed to be installed.
+- **The video feels like slides.** Say what should move between scenes. "The card leaves left as the next enters from the right" beats "add transitions".
+
+Ask for one still frame at the busiest moment before a full render. It is the fastest way to catch overlapping text.
+
+## Review like an editor
+
+Watch the preview, then give notes tied to a time or a thing. "At 2 s the second line arrives before the name has stopped" is a note an agent can act on.
+
+<Flow
+  caption="The loop that gets you to a finished file."
+  steps={[
+    { title: "Ask", text: "Length, size, words, timing" },
+    { title: "Preview", text: "Watch it in Remotion Studio" },
+    { title: "Note", text: "Name the time and the problem" },
+    { title: "Render", text: "Export when it reads well" },
+  ]}
+/>
+
+<Checklist
+  title="Before you accept a Remotion render from an agent"
+  items={[
+    "Every line of text stays up long enough to read twice",
+    "Nothing flickers or freezes during movement",
+    "Text is inside the edges on the screen you will post to",
+    "Fonts in the export match the preview",
+    "Numbers and names match your source, not the agent's guess",
+    "You have the right to use every image, logo and track",
+  ]}
+/>
+
+## The same idea in other agents
+
+You are not tied to Claude Code. The skills install into Codex, OpenCode, Kimi Code and other agents, and Remotion publishes plugins for several of them ([plugins list](https://www.remotion.dev/docs/agents/plugins)). The project files are ordinary TypeScript, so you can switch agents halfway through. Keep the folder in git and commit each version you like; "go back to how it was before the colour change" is then exact.
+
+For batches, ask Claude to turn the changing words into props and render one video per row of a data file. That is the point where code beats a timeline, and it is covered in [programmatic video](/blog/programmatic-video).
+
+## Licence and cost
+
+Claude Code needs a paid Claude plan or API credit ([Claude pricing](https://claude.com/pricing)). Remotion is free for individuals and companies of up to 3 people. Bigger companies need a licence, and Remotion says a seat is needed for each person who prompts an agent on the project, not for the agent itself ([licence FAQ](https://www.remotion.dev/docs/license/faq)).
+
+If that is a problem, see the [Remotion alternatives](/blog/remotion-alternative). If your raw material is footage of a person talking, a code framework is the long way round; our guide to [Claude video editing](/blog/claude-video-editing) covers that job, and [skills for video work](/blog/claude-code-skills-for-video) lists others worth adding.
+
+## Common questions
+
+### Is there an official Remotion skill for Claude Code?
+
+Yes. Remotion maintains both the Agent Skills and the Claude Code plugin that bundles them. Other skills on GitHub with similar names come from third parties, so read one before installing it.
+
+### Do I need to know React?
+
+Not to start. It helps once you want a small change and would rather type it than describe it.
+
+### Can Claude Code render the video itself?
+
+It can run the render command in your project, and the `remotion-render` skill covers that. The work happens on your computer.
+
+### Can it add my own footage?
+
+Yes, a composition can include video files with graphics on top. Trimming a long recording by prompt is better done with a tool that reads the transcript.

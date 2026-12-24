@@ -1,0 +1,132 @@
+export const meta = {
+  title: "What is B roll? A roll vs B roll, with examples",
+  description: "B roll is the footage you cut to while the main sound carries on. Where the name comes from, the types, and where to put it.",
+  topic: "editing",
+  keyword: "what is b roll",
+  date: "2026-12-24",
+};
+
+<Answer>
+**B roll is supporting footage that you cut to while the main sound carries on.** The main footage, usually a person speaking, is the A roll. When a chef talks and you see their hands chopping, the hands are B roll. It shows what is being said, covers edits, and gives the eye something new.
+</Answer>
+
+Click a sentence to cover it with a cutaway, and watch how much of the video ends up covered.
+
+<BrollTimeline />
+
+## A roll vs B roll
+
+<Sides
+  caption="One carries the story. The other illustrates it."
+  items={[
+    { title: "A roll", points: ["The interview, host or main action", "Its sound drives the edit", "Would make sense on its own"] },
+    { title: "B roll", points: ["Hands, places, objects, screens", "Usually muted or very quiet", "Makes sense because of the A roll"] },
+  ]}
+/>
+
+On a timeline, B roll sits on a track above the A roll. The picture switches and the voice does not.
+
+<Timeline
+  length={12}
+  caption="Two cutaways over one continuous voice."
+  tracks={[
+    { name: "B roll", clips: [{ from: 2.5, to: 5, label: "hands", tone: "dark" }, { from: 7, to: 10, label: "finished dish", tone: "dark" }] },
+    { name: "A roll", clips: [{ from: 0, to: 12, label: "speaker on camera" }] },
+    { name: "Voice", clips: [{ from: 0, to: 12, label: "continuous", tone: "soft" }] },
+  ]}
+/>
+
+## Why it is called B roll
+
+The name comes from 16 mm film. Splices were visible on such narrow stock, so editors put alternate shots on two rolls, A and B, with black leader filling the gaps, and printed both onto one strip. [Wikipedia's B-roll article](https://en.wikipedia.org/wiki/B-roll) traces how video editors later kept the term for the second tape deck, which held the cutaways. Nothing is rolling now, but the word stayed.
+
+## Types of B roll
+
+| Type | What it shows | Example in a video about a bakery |
+| --- | --- | --- |
+| Establishing shot | Where we are | The shopfront at dawn |
+| Insert | A detail of the action | Flour hitting the bench |
+| Cutaway | Something nearby | The queue outside |
+| Screen or document | Proof | The order book |
+| Archive | The past | A photo of opening day |
+| Stock | What you could not film | A wheat field |
+
+"Cutaway" and "insert" are often used loosely. The useful question is whether the shot shows something the viewer wants to see right now.
+
+## What it does in an edit
+
+**It hides cuts.** Remove a rambling minute from an answer and the speaker's head snaps. A cutaway over the join hides it. See [jump cuts and how to hide them](/blog/jump-cut).
+
+**It proves a claim.** "The queue starts before six" lands harder over a shot of the queue with a clock in it.
+
+**It explains.** A hand movement or a menu setting is quicker to see than to hear described.
+
+**It gives a rest.** A few seconds on the object lets a viewer absorb the last point.
+
+## How much is enough
+
+No fixed ratio exists. Cover what benefits from being seen and leave the face for opinions, feelings and punchlines. In short videos, cutaways of about 1.5 to 4 seconds are a reasonable start. Start each one on the word it illustrates, not after.
+
+Switch sound and picture at different times where you can. The voice moving on while the picture stays, or the reverse, is a [J or L cut](/blog/j-cut-vs-l-cut).
+
+## One sentence, covered three ways
+
+Take the line "We test every batch before it leaves." Each choice of B roll says something a little different.
+
+- A spoon dipping into a pot shows the action. It is the plain, safe option.
+- A notebook of dated tasting notes shows it is a habit, not a claim.
+- A colleague pulling a face and pouring a batch away shows that the test can fail, which is the most convincing of the three.
+
+Choose by asking what a doubtful viewer would want to see.
+
+## Mistakes that make B roll distracting
+
+**Picture and words disagree.** A shot of a city skyline under a sentence about your invoices makes the viewer look for a connection that isn't there.
+
+**The face disappears when it counts.** If someone's voice breaks or they are about to deliver the point, stay on them.
+
+**Flicking.** Cutaways shorter than about a second register as flashes unless the music calls for it.
+
+**The same shot twice.** Viewers spot a repeat. If you only have one, reframe it closer the second time, or show the face.
+
+**Mismatched colour.** Footage from another camera or a stock site often looks cooler or brighter than yours. A small correction toward your main shot helps it sit in.
+
+**Loud natural sound.** If the cutaway's own audio competes with the voice, turn it well down or off.
+
+## B roll in different kinds of video
+
+In news and documentary it supplies evidence and cover for trimmed interviews. In a tutorial it is often the most important picture on screen, and the presenter's face is the thing to cut away to. In a short social video it keeps a single camera setup from going stale. In a film crew's sense, related material may be shot by a second unit while the principal actors work elsewhere.
+
+## Where to get it
+
+1. **Shoot it yourself.** Ten minutes after the main take is usually enough. Film each action wide, medium and close. Our [b-roll ideas](/blog/b-roll-ideas) list has shots by subject.
+2. **Ask the person you filmed** for photos, documents and old clips. Confirm they own them.
+3. **Use stock** for places and things you can't reach. Read the licence: free to download does not always mean free for ads or free of recognisable people and brands. Don't lift clips from other people's videos without permission.
+
+Adobe's [B-roll guide](https://www.adobe.com/creativecloud/video/discover/b-roll.html) suggests making a shot list before filming, which saves the trip back.
+
+## Add B roll with ffmpeg
+
+To lay a clip over seconds 4 to 6.4 of a vertical 1080×1920 video while keeping the main sound:
+
+```bash
+ffmpeg -i main.mp4 -i broll.mp4 -filter_complex \
+"[1:v]setpts=PTS-STARTPTS+4/TB,scale=1080:1920[b];[0:v][b]overlay=enable='between(t,4,6.4)':eof_action=pass" \
+-c:a copy covered.mp4
+```
+
+The `+4/TB` delays the cutaway so it begins from its own first frame. Match `scale` to your video. We ran this with ffmpeg 9.0: only the main file's sound is in the output. Sam, our editor, can also place cutaways on the words you name and search for stock, though you should check that each shot really shows what is said.
+
+## Common questions
+
+### Is B roll just stock footage?
+
+No. Stock footage is one source. B roll you shoot yourself is usually better, because it shows the real place and person.
+
+### Does B roll have sound?
+
+It often carries faint natural sound, such as a sizzle or street noise, kept well under the voice. Music and speech on the B roll are normally muted.
+
+### What is C roll?
+
+People use it loosely for extra material such as behind the scenes or graphics. It has no settled meaning, so say what you want to see instead.

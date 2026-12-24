@@ -1,0 +1,140 @@
+export const meta = {
+  title: "How to edit a podcast: audio, video and loudness",
+  description: "An editing order that saves rework, what to cut and keep, two-camera video rules, and ffmpeg loudness commands we measured.",
+  topic: "editing",
+  keyword: "how to edit a podcast",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To edit a podcast, back up the raw files, line up the tracks, cut the big problems first, then tidy pauses, clean the sound and set the loudness.** Apple asks for about -16 LUFS with peaks no higher than -1 dB. Edit content before polishing sound, or you will polish minutes that you later delete.
+</Answer>
+
+Loudness is where home-made shows most often differ from each other. Compare the targets here.
+
+<Loudness target="apple" />
+
+## The editing order
+
+<Flow
+  caption="Each step depends on the one before."
+  steps={[
+    { title: "Back up", text: "Copy raw files before touching them" },
+    { title: "Sync", text: "One clap or spike lines up all tracks" },
+    { title: "Cut content", text: "Sections, then sentences" },
+    { title: "Tidy", text: "Long pauses, coughs, crosstalk" },
+    { title: "Sound", text: "Noise, tone, loudness" },
+    { title: "Check", text: "One full listen" },
+  ]}
+/>
+
+Record each person to a separate track if you possibly can. It lets you mute a cough on one side while the other keeps talking.
+
+## Step 1: cut for content
+
+Listen once, or read a transcript, and mark chapters. Then cut in this order:
+
+1. Setup chatter and the false start at the top.
+2. Whole detours that go nowhere.
+3. Questions asked twice, keeping the better answer.
+4. Anything a guest asked you to remove.
+
+Reading is much faster than scrubbing audio for this stage. That is the idea behind [text based editing](/blog/text-based-video-editing), and [whisper.cpp](/blog/whisper-cpp) makes a free transcript on your own computer. Do not splice words into a sentence the guest never said.
+
+## Step 2: tidy, lightly
+
+Shorten pauses over about 1.5 seconds and take out the ums that stall a sentence. Leave laughs, thinking pauses and most small noises. A conversation with every gap removed is tiring. Our guides cover [removing silence](/blog/remove-silence-from-video) and [removing filler words](/blog/remove-filler-words), including where the automatic methods miss.
+
+Cut all speakers' tracks at the same points. Deleting time from one alone pushes the conversation out of sync.
+
+## Step 3: fix the sound and set the loudness
+
+[Apple's audio requirements](https://podcasters.apple.com/support/893-audio-requirements) recommend overall loudness around -16 LKFS (the same scale as LUFS), give or take 1, with true peak at or below -1 dB. See [what LUFS means](/blog/lufs).
+
+The usual trap is one loud voice and one quiet one. Level each track on its own before combining them. We tried this with two computer voices, one at -26.2 LUFS and one at -19.7, placed one after the other:
+
+```bash
+ffmpeg -i host.wav -i guest.wav -filter_complex \
+"[0:a]highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[h];
+ [1:a]highpass=f=80,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[g];
+ [h][g]acrossfade=d=0.05[a]" -map "[a]" episode.wav
+```
+
+<Bars
+  caption="Loudness in LUFS shown as distance below zero, so shorter is louder."
+  source="our test with ffmpeg 9.0, December 2026"
+  rows={[
+    { label: "Host before (-26.2)", value: 26.2 },
+    { label: "Guest before (-19.7)", value: 19.7 },
+    { label: "Joined episode (-16.5)", value: 16.5, strong: true },
+  ]}
+/>
+
+The joined file measured -16.5 LUFS with a true peak of -1.5 dB, inside Apple's window. The `highpass` filter removes rumble below 80 Hz.
+
+If your tracks were recorded at the same time, they need mixing, not joining. Replace `acrossfade` with `amix=inputs=2:duration=longest:normalize=0` and run `loudnorm` after the mix. In one test of that shape our result was -17.3 LUFS, just outside the window, because a single loudnorm pass is approximate. Measure the finished file and adjust:
+
+```bash
+ffmpeg -i episode.wav -af ebur128=peak=true -f null -
+```
+
+## Step 4: export
+
+For an RSS feed, Apple accepts MP3 or AAC and recommends AAC. For mono speech at 44.1 or 48 kHz it lists 64 to 128 kbps. We exported the test episode as 96 kbps mono MP3 and it measured -16.6 LUFS, so encoding barely moved it.
+
+```bash
+ffmpeg -i episode.wav -ar 44100 -ac 1 -c:a libmp3lame -b:a 96k episode.mp3
+```
+
+## Video podcast editing
+
+The audio is still the edit. Cut the sound first, then choose pictures.
+
+- **Show whoever is speaking**, but not on every syllable. Ignore a short "mm-hm".
+- **Use the wide shot** when people talk over each other.
+- **Cut to the listener** during a long answer. Keep the voice running: an [L cut](/blog/j-cut-vs-l-cut).
+- **Hide removals** by switching camera at the cut. With one camera, alternate wide and close crops.
+
+[Spotify's video specs](https://support.spotify.com/us/creators/article/video-specs/) recommend MP4 with H.264 or HEVC, 1080p or higher, 16:9, and AAC-LC audio at 128 kbps or more, as of December 2026.
+
+<Sides
+  caption="Two ways to get the same episode edited."
+  items={[
+    { title: "Audio only", points: ["One timeline", "Cuts are invisible", "MP3 or AAC"] },
+    { title: "Video", points: ["Every cut can be seen", "Camera switching takes the most time", "MP4"] },
+  ]}
+/>
+
+## Fix the common sound problems
+
+- **Hiss or fan noise.** Use noise reduction gently, with a sample of the room by itself. Record ten seconds of silence at the start of every session for that purpose. Heavy reduction makes voices watery.
+- **Popping p sounds.** A foam cover or moving the mic a little to the side prevents them. In the edit, a high-pass filter helps.
+- **Echo.** Very hard to remove afterwards. Move to a room with soft furnishings and get closer to the mic.
+- **Clipping.** If a loud laugh was recorded too hot, the tops of the waveform are flat and the detail is gone. Set input levels lower next time.
+- **Bleed.** When one mic picks up the other person, mute each track while its owner is silent, keeping a little room tone underneath.
+
+Listen on headphones and then on something ordinary, such as a phone speaker or a car. Many faults only show on one of them.
+
+## A repeatable episode template
+
+Save an empty project with your tracks, processing, intro, outro and export settings already in place. For each episode you then drop in the raw files and start at the cutting stage. Write a short note as you record, with the time of anything you want cut: "12:40, restarted the question". That note saves more time than any tool.
+
+Name files with the episode number and date, and keep the raw tracks after publishing. You will want them when a guest asks for a change or you cut a clip six months later.
+
+## Tools
+
+Audacity is a free audio editor. Descript and Riverside edit through transcripts. DaVinci Resolve handles multicamera video. Sam, our tool, can transcribe, tighten pauses, level voice and cut clips when you ask, but it is built around one person talking to camera, so it is not the right choice for switching a multicamera episode. For short promotional pieces afterwards, see [podcast clips](/blog/podcast-clips).
+
+## Common questions
+
+### How long does editing a podcast take?
+
+It depends on how much you cut. A trim and level pass can take little more than the episode's length. A tightly produced conversation can take several times that. Time your first three episodes and you will know.
+
+### Should I edit out every mistake?
+
+No. Fix what distracts or confuses. Listeners came for people talking.
+
+### Do I need to add music?
+
+Only if it helps identify the show. Keep the intro short, use music you have a licence for, and keep it well below the voice if they overlap.

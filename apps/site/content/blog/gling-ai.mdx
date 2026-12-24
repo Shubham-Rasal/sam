@@ -1,0 +1,115 @@
+export const meta = {
+  title: "Gling AI: pricing, limits and alternatives",
+  description: "What Gling AI cuts for you, what each plan allows, the file and multicam catches in its own FAQ, and alternatives if one of those stops you.",
+  topic: "tools",
+  keyword: "gling ai",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Gling AI is a desktop app for Mac and Windows that makes a rough cut of talking videos.** It transcribes your recording, then removes silences, filler words and bad takes for you to review. The free plan covers 1 hour a month with a watermark. Paid plans start at $20 monthly, or $10 a month billed yearly.
+</Answer>
+
+Gling is aimed at YouTubers who record long, restart sentences and dread the first pass. You still finish the video: it hands you a cleaned cut, with captions and zoom options, that you can export as a file or as a timeline for another editor. We have not used it ourselves. What follows comes from [Gling's pricing page and FAQ](https://www.gling.ai/pricing), read in December 2026.
+
+<Flow
+  caption="Where Gling sits in the work."
+  steps={[
+    { title: "Record", text: "Leave the mistakes in" },
+    { title: "Gling", text: "Transcribe and suggest cuts" },
+    { title: "Review", text: "Keep or restore lines" },
+    { title: "Finish", text: "Export, or open in your editor" },
+  ]}
+/>
+
+## Gling AI pricing
+
+| Plan | Monthly | Yearly, per month | Footage per month | Watermark |
+| --- | --- | --- | --- | --- |
+| Free | $0 | $0 | 1 hour | Yes |
+| Plus | $20 | $10 | 10 hours | No |
+| Pro | $40 | $20 | 30 hours | No |
+| Elite | $100 | $50 | 100 hours | No |
+
+The hours are footage you feed in, not finished video. A creator who records 90 minutes to publish 15, once a week, uses about 6 hours a month and fits Plus. Unused hours don't roll over.
+
+<Bars
+  caption="The same creator's month against the plan sizes."
+  source="Gling's plan limits; the usage figure is an example"
+  unit=" h"
+  rows={[
+    { label: "Example: 4 recordings of 90 min", value: 6, strong: true },
+    { label: "Free", value: 1 },
+    { label: "Plus", value: 10 },
+    { label: "Pro", value: 30 },
+  ]}
+/>
+
+## The catches worth checking first
+
+These are in the FAQ, and most reviews skip them.
+
+**Free export to editors.** The FAQ says free videos carry a watermark and cannot be exported to Premiere, Final Cut or Resolve. The plan list on the same page shows XML export under Free. The two disagree, so don't count on it until you have seen it work.
+
+**Video codecs.** The supported list has H.264, VP8, VP9 and AV1 for video. HEVC and ProRes are not on it, and many iPhones record HEVC unless you change the camera setting to "Most Compatible". If an upload is refused, convert it first:
+
+```bash
+ffmpeg -i phone.mov -c:v libx264 -crf 18 -c:a aac -b:a 192k phone-h264.mp4
+```
+
+We made an 8 second 1080p HEVC file and converted it this way in about 8 seconds on an Apple M4 Pro. The new file was about two and a half times larger. See [H.264 vs H.265](/blog/h264-vs-h265) for why.
+
+**Cameras and mics.** Multiple cameras or a separate microphone are supported only if you export to DaVinci Resolve or Final Cut Pro. For Premiere or a finished MP4, you sync them yourself before uploading.
+
+**Speech only.** The app interface is in English, while speech can be in a long list of languages. For footage without talking, Gling says it may not be the right tool.
+
+## How the editing idea works
+
+Tools like this edit the transcript, and the video follows. Delete a few words to see it:
+
+<TranscriptCut />
+
+The weak spot of the method is judgment. A repeated sentence is usually a retake, but sometimes it is emphasis. A pause can be dead air or comic timing. Read the cuts before exporting.
+
+## Record so the cuts come out right
+
+Any transcript editor works from what it hears, so a few habits pay off whichever one you pick:
+
+- Restart a fluffed sentence from its beginning, not from the middle. The tool can then drop one whole attempt.
+- Pause for a second before a retake. A clear gap makes a clean cut point.
+- Don't talk over your own music or a loud fan. Background sound blurs both the words and the silences.
+- Say the good version last. Whatever picks between takes, you will find it faster when the keeper is at the end.
+
+Afterwards, review in this order: first the lines it removed as bad takes, since a wrong choice there changes what you said; then very short cuts, which are where clipped words hide; then the pacing as a whole with your eyes closed.
+
+## Gling alternatives
+
+**[Descript](https://www.descript.com/pricing)** is a broader editor built around the transcript, with recording and screen capture. It is $24 monthly or $16 a month yearly for 10 media hours. Choose it if you want to finish inside one app.
+
+**[TimeBolt](https://www.timebolt.io/pricing)** starts from the waveform and finds silence by loudness, with transcript tools on top. It can be bought once. Our [TimeBolt guide](/blog/timebolt) has the settings that matter.
+
+**[Recut](https://getrecut.com/)** costs $149 once or $19 a month, runs on Linux too, and exports to the major editors.
+
+**Premiere Pro's own transcript panel** can [find and delete pauses](https://helpx.adobe.com/premiere/desktop/edit-projects/edit-video-using-text-based-editing/detect-and-delete-pauses-in-transcripts.html) and filler words. If you already pay for Premiere, try that before buying anything.
+
+**Sam**, our tool, takes the request in words inside Claude Code, Codex, Cursor, Antigravity or OpenCode: cut the retakes and ums, then caption and export. Transcription and rendering happen on your computer and there are no monthly hours. You pay for the agent. It needs a few programs installed, has no Gling-style review screen in the agent, and exports video files, so pick something else if your aim is a timeline in Premiere or Resolve.
+
+## Is Gling worth it?
+
+It makes sense if you record at least a couple of hours of solo talking a month and lose time on the first pass. Skip it if your videos are short enough to trim by hand, if the story comes from pictures, or if your editor already does transcript cuts.
+
+The honest test costs nothing: run one real recording through the free hour and count the cuts you had to undo.
+
+## Common questions
+
+### Is Gling AI free?
+
+There is a free plan: 1 hour of footage a month, with watermarked exports. No card is needed to try it.
+
+### Does Gling work on a phone?
+
+It is made for desktop computers. The site emails you a download link if you visit on a phone.
+
+### Can Gling make subtitles?
+
+Yes. The FAQ says you can export an `.srt` file. [What an SRT file is](/blog/srt-file) explains where to use it.

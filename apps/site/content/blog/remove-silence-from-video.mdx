@@ -1,0 +1,166 @@
+export const meta = {
+  title: "Remove silence from video: tested settings that work",
+  description: "Cut dead air automatically: ffmpeg commands we ran, the threshold that failed on a noisy track, and the sync trap to avoid.",
+  topic: "editing",
+  keyword: "remove silence from video",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To remove silence from a video, use a tool that finds quiet stretches and cuts picture and sound together.** Start by cutting pauses longer than 0.5 seconds below -30 dB, and keep 0.1 seconds on each side. Free options include ffmpeg with a short script and the open source Auto-Editor. Listen to the result, because a setting that suits one room can miss everything in another.
+</Answer>
+
+Move the three sliders and watch which parts of the example recording get cut.
+
+<CutSilence />
+
+## The three settings that matter
+
+Every silence remover, whatever it calls them, has these:
+
+- **Threshold.** Anything quieter than this counts as silence. It has to sit above your room noise and below your voice.
+- **Minimum pause.** Shorter gaps are left alone. Set it too low and you cut the tiny breaks inside sentences.
+- **Padding.** A little quiet kept before and after speech, so the first and last sounds of a word survive.
+
+<Timeline
+  length={8}
+  caption="Padding keeps the edges of the words. Only the middle of the pause goes."
+  tracks={[
+    { name: "Sound", clips: [{ from: 0, to: 2.6, label: "speech" }, { from: 2.6, to: 2.8, label: "", tone: "soft" }, { from: 2.8, to: 5.2, label: "cut", tone: "cut" }, { from: 5.2, to: 5.4, label: "", tone: "soft" }, { from: 5.4, to: 8, label: "speech" }] },
+  ]}
+/>
+
+## The threshold depends on your noise
+
+We made a 20.45 second recording with the macOS `say` voice, with long pauses written into the script. Then we made a second copy with steady pink noise mixed in, which measured about -49 dB in the pauses. We ran ffmpeg's [silencedetect filter](https://ffmpeg.org/ffmpeg-filters.html#silencedetect) on both, with a 0.5 second minimum.
+
+| Threshold | Clean copy: pauses found | Noisy copy: pauses found |
+| --- | --- | --- |
+| -50 dB | 5 (8.71 s) | 0 |
+| -40 dB | 5 (8.79 s) | 0 |
+| -30 dB | 5 (8.90 s) | 5 (8.90 s) |
+| -20 dB | 5 (9.12 s) | 5 (9.12 s) |
+
+At -40 dB the noisy copy had no silence at all, although anyone listening would hear the same five pauses. The noise peaked at about -36 dB, above the threshold. **If a silence remover finds nothing, raise the threshold.** If it eats word endings, lower it or add padding.
+
+Measure before you guess. This prints the level of one second where you are not talking, starting at the 3 second mark:
+
+```bash
+ffmpeg -ss 3 -t 1 -i talk.mp4 -af volumedetect -f null -
+```
+
+Set the threshold several dB above the `max_volume` it reports.
+
+A computer voice is tidier than a person. Treat the numbers as a way to think about the settings, not as values for your microphone.
+
+## Do not use silenceremove on a video
+
+ffmpeg has a filter called `silenceremove`, and many answers online suggest it. It only touches audio. We ran it with the video stream copied:
+
+```bash
+ffmpeg -i talk.mp4 -af "silenceremove=stop_periods=-1:stop_duration=0.5:stop_threshold=-30dB:stop_silence=0.2" -c:v copy bad.mp4
+```
+
+The sound came out 14.92 seconds long. The picture stayed 20.47 seconds. The voice drifts further ahead of the mouth with every pause. It is fine for a podcast audio file and wrong for video.
+
+## A script that cuts both
+
+This finds the silences, then trims the video and audio at the same points and joins the pieces. Save it as `cut.py`. It needs Python and ffmpeg.
+
+```python
+import re, subprocess, sys
+src, out = sys.argv[1], sys.argv[2]
+NOISE, MIN, PAD = "-30dB", 0.5, 0.1
+log = subprocess.run(["ffmpeg", "-i", src, "-af", f"silencedetect=n={NOISE}:d={MIN}", "-f", "null", "-"],
+                     capture_output=True, text=True).stderr
+length = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", src]))
+starts = [float(x) for x in re.findall(r"silence_start: (-?[\d.]+)", log)]
+ends = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", log)]
+ends += [length] * (len(starts) - len(ends))
+keep, at = [], 0.0
+for a, b in zip(starts, ends):
+    a, b = (a + PAD if a > 0 else 0), (b - PAD if b < length else length)
+    if a > at:
+        keep.append((at, a))
+    at = max(at, b)
+if length > at:
+    keep.append((at, length))
+parts = "".join(f"[0:v]trim={a:.3f}:{b:.3f},setpts=PTS-STARTPTS[v{i}];[0:a]atrim={a:.3f}:{b:.3f},asetpts=PTS-STARTPTS[a{i}];" for i, (a, b) in enumerate(keep))
+pads = "".join(f"[v{i}][a{i}]" for i in range(len(keep)))
+subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", src, "-filter_complex", f"{parts}{pads}concat=n={len(keep)}:v=1:a=1[v][a]",
+                "-map", "[v]", "-map", "[a]", out], check=True)
+print(f"{len(keep)} parts kept, {length:.2f} s -> {sum(b - a for a, b in keep):.2f} s")
+```
+
+```bash
+python3 cut.py talk.mp4 tight.mp4
+```
+
+On our test video it kept 6 parts and produced a 12.6 second file, with picture and sound within 0.03 seconds of each other.
+
+<Bars
+  caption="Length of the same 20 second test recording."
+  source="our test with ffmpeg 9.0, December 2026"
+  unit=" s"
+  rows={[
+    { label: "Original picture and sound", value: 20.47 },
+    { label: "silenceremove: sound", value: 14.92 },
+    { label: "silenceremove: picture (unchanged)", value: 20.47 },
+    { label: "cut.py: picture and sound", value: 12.63, strong: true },
+  ]}
+/>
+
+For more one-line jobs, see our [ffmpeg cheat sheet](/blog/ffmpeg-cheat-sheet).
+
+## Ready-made tools
+
+You do not need the script if you prefer an app. We did not test these:
+
+- [Auto-Editor](https://github.com/WyattBlue/auto-editor) is a free command line program. `auto-editor video.mp4` cuts by loudness, and `--margin` sets the padding (0.2 seconds by default).
+- Descript has [Shorten word gaps](https://help.descript.com/script-editing/shorten-word-gaps), which shortens pauses to a length you choose instead of deleting them. It spends the plan's AI credits.
+- DaVinci Resolve added a Ripple Delete Silence command in version 20.2, listed in [Blackmagic's new features guide](https://documents.blackmagicdesign.com/SupportNotes/DaVinci_Resolve_20.2_New_Features_Guide.pdf).
+- Premiere Pro can [find and delete pauses from its transcript](https://community.adobe.com/announcements-732/now-in-beta-filler-words-and-other-text-based-editing-updates-in-premiere-pro-313483).
+- Sam, our own editor, tightens pauses when you ask in words, and cuts on whole words from a transcript. It cannot judge which pause was for effect.
+
+## Which pauses to keep
+
+A silent stretch is not always dead. Keep the beat before a punchline, the moment you show something on screen without talking, and the pause after a question. An automatic pass removes all of these, so watch it once with your finger on undo. Screen recordings are the worst case: cutting by sound alone can delete the whole demonstration.
+
+The cuts also leave [jump cuts](/blog/jump-cut) on a talking head, which you may want to hide. Ums are not silence, so they survive this pass; [removing filler words](/blog/remove-filler-words) needs a transcript. If you would rather edit by reading, try [text based video editing](/blog/text-based-video-editing).
+
+## Tune it in three passes
+
+Don't export a whole hour to find out a setting was wrong. Cut a two minute sample that includes your quietest sentence and your loudest background moment, then work in this order.
+
+1. **Threshold first, padding at zero.** Raise or lower it until the pauses are found and no quiet word disappears. Listen especially to sentence endings, where voices trail off.
+2. **Then minimum pause.** If the result sounds breathless, raise it. If it still drags, lower it in steps of 0.1 seconds.
+3. **Padding last.** Add it until words stop sounding clipped. Sounds such as s, f and t at the edges of words are quiet and are the first to be shaved.
+
+Here are places to start. Change them for your voice and room.
+
+| Recording | Minimum pause | Padding | Note |
+| --- | --- | --- | --- |
+| Short social video to camera | 0.3 to 0.5 s | 0.1 s | Fast pace is expected |
+| Lesson or tutorial | 0.8 to 1 s | 0.2 s | Viewers need time to follow |
+| Interview or podcast | 1 to 1.5 s | 0.2 s | Thinking pauses carry meaning |
+| Screen recording | Review by hand | | Silence is often the demonstration |
+
+## What to check before you publish
+
+Play the export once without looking, and listen for three things: a word that starts late, a click at a join, and a breath cut in half. Then watch once with the sound off and look for hands and head snapping between positions. If the joins click, add a very short audio fade of 10 to 30 milliseconds on each side. If they look jumpy, raise the minimum pause so there are fewer of them; ten good cuts beat sixty twitchy ones.
+
+Keep the original file. Silence removal is quick to run again with new numbers and hard to repair after you have deleted the source.
+
+## Common questions
+
+### Can I remove silence without re-encoding?
+
+Only roughly. A copy without re-encoding can start a piece only on a keyframe, so cuts land up to a few seconds off on many files. For tight pause cuts, re-encode.
+
+### Will it cut my background music?
+
+If music plays under the pauses, the track is never quiet and nothing gets cut. Remove silence from the voice recording first and add music afterwards.
+
+### How short should pauses be?
+
+For short social videos, try keeping about 0.2 seconds between sentences. For lessons, leave more. These are starting points, not rules.

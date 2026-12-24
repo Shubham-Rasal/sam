@@ -1,0 +1,98 @@
+export const meta = {
+  title: "Instagram reel size: 1080 × 1920, plus the safe zone",
+  description: "The reel size to export, what Instagram's help page requires, the safe zone for text, the cover size and the current length limit.",
+  topic: "specs",
+  keyword: "instagram reel size",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Make your reel 1080 × 1920 pixels (9:16), at 30 frames per second or more.** Keep words and faces away from the top 269 and bottom 672 pixels, and about 65 pixels in from each side. That safe zone comes from Meta's guidance for Reels ads, so treat it as a close estimate for ordinary posts.
+</Answer>
+
+<SafeZones platform="reels" />
+
+## Instagram reel dimensions in one table
+
+Three Meta pages give numbers for Reels, and they differ because they are written for different people. Most size guides blend them into one list. Here they are apart, checked in December 2026.
+
+| | Posting from the app or website | Posting through a scheduling tool (API) | Running it as an ad |
+| --- | --- | --- | --- |
+| Aspect ratio | 1.91:1 to 9:16 | 9:16 recommended | 9:16 |
+| Resolution | at least 720 pixels | at most 1920 pixels wide | 1440 × 2560 recommended |
+| Frame rate | at least 30 fps | 23 to 60 fps | fixed frame rate |
+| Length | up to 20 minutes | 3 seconds to 15 minutes | up to 15 minutes |
+| File size | not stated | up to 300 MB | up to 4 GB |
+| Source | [Help Centre: size](https://help.instagram.com/1038071743007909) and [length](https://help.instagram.com/2720958398006062) | [Instagram API reference](https://developers.facebook.com/documentation/instagram-platform/instagram-graph-api/reference/ig-user/media) | [Meta Ads Guide](https://www.facebook.com/business/ads-guide/update/video/instagram-reels) |
+
+If your scheduler rejects a file that the Instagram app accepts, the middle column is usually why. The API also asks for H.264 or HEVC video and AAC audio in an MP4 or MOV, with video at 25 Mbps at most.
+
+One limit matters more than the maximum length. Instagram says reels longer than 3 minutes won't be recommended to new audiences. You can post 20 minutes, but mostly the people who already follow you will be offered it.
+
+## Instagram Reels safe zone
+
+Instagram draws its buttons, your name and your caption on top of the video. The Meta guidance is to leave the top 14%, the bottom 35% and 6% on each side free of text and logos. On a 1080 × 1920 frame that leaves a box 950 pixels wide and 979 tall, starting 269 pixels from the top.
+
+The bottom is the part people get wrong. A caption placed "near the bottom", where a film subtitle would go, lands under the account name and description. Put it just below the middle instead. Our guide to [TikTok and Reels captions](/blog/tiktok-captions) covers size and timing.
+
+<Frames
+  caption="The shapes Instagram's help page accepts, from tallest to widest. 9:16 comes closest to filling a phone held upright."
+  items={[
+    { label: "9:16, fills the screen", w: 1080, h: 1920 },
+    { label: "4:5", w: 1080, h: 1350 },
+    { label: "1:1", w: 1080, h: 1080 },
+    { label: "1.91:1, widest", w: 1080, h: 566 },
+  ]}
+/>
+
+## Cover size
+
+The help page recommends a cover photo of 420 × 654 pixels, a ratio of 1:1.55, and says you can't change it after uploading. That is shorter than the video itself. Design the cover so the title sits in the middle, where a crop of any shape keeps it.
+
+## Export settings that avoid trouble
+
+- MP4, H.264 video, AAC audio.
+- 1080 × 1920, at the frame rate you filmed, as long as that is 30 or more. If you filmed at 24, check how it looks after upload, since the help page asks for at least 30.
+- Square pixels. A crop from a wide video can leave slightly stretched pixels behind; the [9:16 guide](/blog/9-16-aspect-ratio) shows the one-line fix.
+- Turn on **Upload at highest quality** in the app, under Media quality. The help page notes uploads may then take longer.
+
+This ffmpeg command turns a 9:16 clip of any resolution into that shape:
+
+```bash
+ffmpeg -i in.mp4 -vf "scale=1080:1920,setsar=1" -r 30 -c:v libx264 -crf 20 -pix_fmt yuv420p -c:a aac -movflags +faststart reel.mp4
+```
+
+Scaling up a small clip makes it fit but adds no detail. For wide footage, [crop it to vertical](/blog/convert-horizontal-video-to-vertical) first, because this command would squash it.
+
+If you would rather ask in words, Sam, our video editor, can crop to vertical around the face, add captions and export for a platform from inside an agent such as Claude Code. It doesn't post to Instagram for you, and you should still look at the result under the app's own buttons. The full path from raw clip to post is in [how to edit reels](/blog/how-to-edit-reels).
+
+## If your reel looks wrong after upload
+
+Work from the symptom.
+
+- **Black bars above and below.** The file is wider than 9:16. A 16:9 clip inside a 9:16 canvas has the bars baked in, and uploading it again won't remove them. Go back to the source and crop.
+- **Edges cut off.** The file is taller or narrower than the screen it is shown on, or it was cropped for the feed. Keep faces and text near the middle and it survives either way.
+- **Text hidden under your name.** It sits in the bottom 672 pixels. Move it up; shrinking the font rarely helps.
+- **Soft picture.** Check the size of the file you actually uploaded. Apps and chat tools often hand you a compressed copy, so send originals from your camera by cable, AirDrop or a file link.
+
+To read a file's real numbers before you post:
+
+```bash
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,codec_name -of default=noprint_wrappers=1 reel.mp4
+```
+
+You want width 1080, height 1920, a rate of 30/1 or close to it, and `h264` or `hevc`. A rate shown as 30000/1001 is the usual 29.97. That is a hair under the help page's 30, and it is the normal broadcast form of it; if you have the choice, export a flat 30.
+
+## Common questions
+
+### Is 1080 × 1350 a reel?
+
+It's an accepted shape, since 4:5 sits inside the 1.91:1 to 9:16 range. It won't fill the screen in the Reels tab, so use it only when the material is already 4:5.
+
+### Should I upload 4K?
+
+The help page only sets a floor of 720 pixels. The API caps width at 1920, and 1080 × 1920 is what the screen shape calls for. A 4K file is a longer upload that Instagram will re-encode anyway.
+
+### Are reels and stories the same size?
+
+Both are normally made at 1080 × 1920. The buttons sit in different places, so check text placement separately for each.

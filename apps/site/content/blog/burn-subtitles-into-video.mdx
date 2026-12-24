@@ -1,0 +1,149 @@
+export const meta = {
+  title: "Burn subtitles into video: free ways that work",
+  description: "Hardcode an SRT into an MP4 with FFmpeg or HandBrake. Fix the missing libass error, size the text properly and avoid the trim trap.",
+  topic: "specs",
+  keyword: "burn subtitles into video",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To burn subtitles into a video, re-encode it with the text drawn onto every frame.** With FFmpeg that is `ffmpeg -i video.mp4 -vf subtitles=captions.srt -c:a copy out.mp4`. It only works if your FFmpeg was built with libass. HandBrake does the same job with menus. Burned text can't be switched off later, so keep the original file.
+</Answer>
+
+Fill in your file names and copy the command:
+
+<FfmpegBuilder op="subtitles" />
+
+The builder starts at font size 14, which wrapped our short test line into two readable rows on vertical video. The sizing section below explains what the number means.
+
+## Burned in or a subtitle track?
+
+<Sides
+  caption="Two different things that both get called adding subtitles."
+  items={[
+    { title: "Burned in (hardsub)", points: ["Part of the picture", "Shows on every player and app", "Re-encodes the video", "Can't be edited or turned off"], pick: true },
+    { title: "Subtitle track (softsub)", points: ["A text stream inside the file", "Viewer can turn it off", "Takes a moment, no quality loss", "Not every app shows it"] },
+  ]}
+/>
+
+Burn them in for Reels, TikTok and Shorts, where you want the words seen with the sound off and styled your way. For a film, a course or a YouTube upload, a separate track or an uploaded [SRT file](/blog/srt-file) is usually better, because viewers and search can use the text.
+
+This adds a track without touching the picture:
+
+```bash
+ffmpeg -i video.mp4 -i captions.srt -c copy -c:s mov_text out.mp4
+```
+
+## Check that your FFmpeg can do it
+
+Text drawing comes from a library called libass, and not every build includes it. The Homebrew `ffmpeg` formula on our Mac (9.0.2, checked December 2026) does not. Look before you debug your command:
+
+```bash
+ffmpeg -hide_banner -filters | grep -w subtitles
+```
+
+A line that starts with `..` and mentions libass means you're fine. No output means the filter is missing. The errors don't say so clearly. Depending on how you wrote the filter, we got either `No such filter: 'subtitles'` or the more confusing `No option name near 'captions.srt'`.
+
+On a Mac, the `ffmpeg-full` formula includes libass. It installs beside the normal one without replacing it, so call it by its full path:
+
+```bash
+brew install ffmpeg-full
+"$(brew --prefix ffmpeg-full)/bin/ffmpeg" -i video.mp4 -vf subtitles=captions.srt -c:a copy out.mp4
+```
+
+On Windows or Linux, pick a build that lists `--enable-libass`.
+
+<Flow
+  caption="The order that saves time."
+  steps={[
+    { title: "Check", text: "Does the filter exist?" },
+    { title: "Preview", text: "Render one frame or a few seconds" },
+    { title: "Render", text: "Encode the whole file" },
+    { title: "Watch", text: "Read every line once" },
+  ]}
+/>
+
+To preview, add `-ss 12 -frames:v 1 frame.png` after the input, using a time when a line is on screen.
+
+## Size, style and position
+
+FFmpeg converts an SRT to a canvas 288 units tall, then stretches it over your video. So `FontSize` is not pixels. We measured the same file on 720p, 1080p and vertical 1080×1920 frames: the text always came out about the same share of the height. The default size is 16, and doubling it to 32 doubled the text on screen. On a vertical video, size 24 wrapped a seven-word line into three huge rows.
+
+This style worked well on a vertical clip:
+
+```bash
+ffmpeg -i video.mp4 -vf "subtitles=captions.srt:force_style='FontName=Arial,FontSize=12,Bold=1,Outline=1,Alignment=2,MarginV=70'" -c:v libx264 -crf 18 -pix_fmt yuv420p -c:a copy out.mp4
+```
+
+`Alignment=2` is bottom centre. `MarginV` lifts the text from the bottom edge, in the same 288-unit scale, so 70 is about a quarter of the way up and clear of most app buttons. A font name it can't find is swapped without stopping the render. Ours became Helvetica, and only the log said so.
+
+For word-by-word colour changes you need an ASS file, covered in [animated captions](/blog/animated-captions).
+
+## How big the file gets
+
+We burned two lines into a 32.5 second 1080p clip with sound at three quality settings. Adding a subtitle track instead is nearly instant, because nothing is re-encoded.
+
+<Bars
+  caption="Output size by quality setting. Lower CRF means higher quality."
+  source="our test, December 2026, libx264, one clip of flat motion graphics"
+  unit=" MB"
+  rows={[
+    { label: "Original", value: 5.4 },
+    { label: "Burned, CRF 18", value: 9.3 },
+    { label: "Burned, CRF 23", value: 6.5, strong: true },
+    { label: "Burned, CRF 28", value: 4.5 },
+  ]}
+/>
+
+A burn always re-encodes, so choose CRF on purpose. Camera footage will give different sizes from our graphics clip.
+
+## The trimming and file name traps
+
+**Trimming while burning shifts the text.** If you put `-ss` before `-i`, FFmpeg restarts the clock at zero and reads your subtitle file from its beginning. In a clip cut from second 4, a line meant for 1 second into the clip waits until 5. Put `-ss` after `-i` instead: slower, but the captions stay matched.
+
+**Punctuation in names breaks the filter.** `my subs: v2.srt` failed until the colon was escaped, and `it's.srt` failed because the apostrophe was eaten. Renaming the file to `captions.srt` is quicker than escaping it.
+
+## Burning a whole folder
+
+If each video has a subtitle file with the same name, a short loop does them all. In bash or zsh:
+
+```bash
+for f in *.mp4; do
+  ffmpeg -nostdin -i "$f" -vf "subtitles=${f%.mp4}.srt" -c:a copy "captioned-$f"
+done
+```
+
+Keep `-nostdin`. Without it FFmpeg can read the keyboard input meant for the shell, which in some loops swallows the list of files. Keep the names plain, too: one apostrophe stops that file.
+
+## If no text appears
+
+Work through these before changing the style:
+
+1. **Is the file being read?** Run `ffmpeg -i captions.srt check.srt` and open the result. Missing lines point to a format or encoding problem.
+2. **Is there a cue at the moment you are looking at?** A preview frame from a silent stretch will be clean.
+3. **Do the times match this cut of the video?** Subtitles made from the raw recording will be late on a trimmed export. Make them again from the file you are burning onto.
+4. **Is the text off the bottom?** A large `MarginV` or font size can push lines out of the frame.
+
+If you only have the subtitles inside another file, pull them out first with `ffmpeg -i movie.mkv -map 0:s:0 captions.srt`. That works for text tracks. Picture-based subtitles from discs cannot be turned into text this way.
+
+## Without the command line
+
+[HandBrake](https://handbrake.fr/docs/en/latest/advanced/subtitles.html) is free and open source. Open your video, go to the Subtitles tab, add your SRT from the Tracks button, set it to burn in, and start the encode. Check the character code setting if accented letters look wrong. We did not run HandBrake for this guide; those steps follow its documentation.
+
+Online burners work too, but you upload the video to someone else's server, and free tiers often add a watermark or a length limit. The [FFmpeg cheat sheet](/blog/ffmpeg-cheat-sheet) has the other commands you're likely to need around this one.
+
+Sam, which we make, can caption and render a clip when you ask an agent in plain words. It is meant for talking videos, not for subtitling a feature film.
+
+## Common questions
+
+### Can I remove burned-in subtitles later?
+
+No. They are pixels now. Cropping or covering them damages the picture, so keep the clean export.
+
+### Does burning subtitles lower quality?
+
+Any re-encode loses a little. At CRF 18 it is very hard to see. Encode once from the original, not from an already compressed copy.
+
+### Should I burn captions for YouTube?
+
+Usually upload the file instead. YouTube accepts [SRT and several other formats](https://support.google.com/youtube/answer/2734698), and viewers can turn them off or translate them. Vertical Shorts are the common exception.

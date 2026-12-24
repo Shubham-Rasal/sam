@@ -22,7 +22,7 @@ const FAQ = [
   ],
   [
     "What does Sam need to run in my agent?",
-    "Node 22.12 or newer, plus free tools for video, speech and graphics. Sam checks for the video, speech and graphics tools and tells your agent what is missing, so you can say yes to each install.",
+    "Node 22.19 or newer, plus free tools for video, speech and graphics. Sam checks for the video, speech and graphics tools and tells your agent what is missing, so you can say yes to each install.",
   ],
   [
     "What can Sam do to a video?",

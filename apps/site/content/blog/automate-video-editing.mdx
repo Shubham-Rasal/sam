@@ -1,0 +1,180 @@
+export const meta = {
+  title: "Automate video editing: what works, with a script",
+  description: "Which parts of editing you can automate, which you can't, and a tested script that cuts silences and levels sound across a folder of videos.",
+  topic: "agents",
+  keyword: "automate video editing",
+  date: "2026-12-24",
+};
+
+<Answer>
+**You can automate video editing for the rule-based parts: cutting silences, levelling sound, resizing, adding captions and exporting.** A script or an AI agent can run these across a whole folder. Choosing the best take, the story and the joke still need a person. Start by automating the step you repeat most.
+</Answer>
+
+## Sort your edit into rules and judgement
+
+Write down everything you did on your last video. Each line is either a rule ("cut any pause over half a second") or a judgement ("this take felt warmer"). Rules automate well. Judgement can get help, but it needs your eye at the end.
+
+| Task | Automates | How |
+| --- | --- | --- |
+| Remove long silences | Well | Sound level detection |
+| Level the volume | Well | A loudness target |
+| Crop to vertical | Mostly | Face tracking, then check |
+| Transcribe and caption | Mostly | A speech model, then proofread |
+| Remove filler words | Mostly | Transcript with word times |
+| Pick the best moments | Partly | An AI model suggests, you choose |
+| Choose b-roll | Partly | Search by keyword, then check |
+| Decide if it is any good | No | You |
+
+<Flow
+  caption="A sensible automated pipeline ends with a person."
+  steps={[
+    { title: "Drop in", text: "Raw files in a folder" },
+    { title: "Clean", text: "Silences out, sound levelled" },
+    { title: "Shape", text: "Crop and caption" },
+    { title: "Review", text: "You watch, then approve or fix" },
+  ]}
+/>
+
+## See silence cutting before you script it
+
+The most common automatic edit is removing dead air. The setting that matters is how long a pause must be before it goes. Too short and speech sounds rushed.
+
+<CutSilence />
+
+## A batch script for automated video editing
+
+This Python script uses only the standard library and FFmpeg. For every MP4 in `in/` it cuts quiet stretches of 0.6 seconds or more, sets the loudness toward -14 LUFS in two passes, and writes the result to `out/`. Every file needs a sound track.
+
+```python
+import json, pathlib, re, subprocess
+
+TARGET = "loudnorm=I=-14:TP=-1.5:LRA=11"
+
+def run(*args):
+    return subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-y", *args],
+                          capture_output=True, text=True, check=True).stderr
+
+def speech(path):
+    """The parts to keep: everything except quiet stretches of 0.6 s or more."""
+    log = run("-i", path, "-vn", "-af", "silencedetect=noise=-35dB:d=0.6", "-f", "null", "-")
+    end = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
+                "format=duration", "-of", "csv=p=0", path]))
+    starts = [float(x) for x in re.findall(r"silence_start: ([\d.]+)", log)]
+    stops = [float(x) for x in re.findall(r"silence_end: ([\d.]+)", log)]
+    keep, t = [], 0.0
+    for a, b in zip(starts, stops + [end]):
+        if a > t:
+            keep.append((t, a + 0.1))          # leave 0.1 s of air
+        t = max(b - 0.1, 0)
+    if end - t > 0.2:
+        keep.append((t, end))
+    return keep, end
+
+def measure(path):
+    log = run("-i", path, "-vn", "-af", f"{TARGET}:print_format=json", "-f", "null", "-")
+    return json.loads(log[log.rindex("{"):log.rindex("}") + 1])
+
+pathlib.Path("out").mkdir(exist_ok=True)
+
+for src in sorted(pathlib.Path("in").glob("*.mp4")):
+    keep, before = speech(str(src))
+    chains, pads = [], ""
+    for i, (a, b) in enumerate(keep):
+        chains += [f"[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}]",
+                   f"[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS[a{i}]"]
+        pads += f"[v{i}][a{i}]"
+    chains.append(f"{pads}concat=n={len(keep)}:v=1:a=1[v][a]")
+    out, cut = f"out/{src.name}", "out/.cut.mkv"
+    run("-i", str(src), "-filter_complex", ";".join(chains), "-map", "[v]", "-map", "[a]",
+        "-c:v", "libx264", "-c:a", "pcm_s16le", cut)
+    m = measure(cut)        # second pass: tell loudnorm what the first one found
+    fix = (f"{TARGET}:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
+           f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']}")
+    run("-i", cut, "-af", f"{fix},aresample=48000", "-c:v", "copy", "-c:a", "aac", out)
+    pathlib.Path(cut).unlink()
+    after = float(subprocess.check_output(["ffprobe", "-v", "error", "-show_entries",
+                  "format=duration", "-of", "csv=p=0", out]))
+    print(f"{src.name}: {before:.1f} s -> {after:.1f} s, {len(keep)} parts, "
+          f"{measure(str(src))['input_i']} -> {measure(out)['input_i']} LUFS")
+```
+
+Save it as `batch.py` next to an `in` folder and run `python3 batch.py`.
+
+How it works, in order:
+
+1. [`silencedetect`](https://ffmpeg.org/ffmpeg-filters.html#silencedetect) lists every stretch quieter than the threshold.
+2. The script turns that list inside out into the parts to keep, leaving 0.1 s of air on each side so words are not clipped.
+3. One FFmpeg filter cuts and joins those parts, keeping picture and sound together.
+4. [`loudnorm`](https://ffmpeg.org/ffmpeg-filters.html#loudnorm) measures the result, then a second run applies the correction.
+
+The temporary file keeps the audio uncompressed, so the sound is only compressed once, at the end.
+
+## What it did to three test clips
+
+The clips were a stock vertical shot with computer voices reading over it, with deliberate pauses. Running the script as printed above took under 15 seconds for all three on a busy M4 Pro.
+
+| Clip | Length before | Length after | Loudness before | Loudness after |
+| --- | --- | --- | --- | --- |
+| 1 | 15.7 s | 9.3 s | -16.7 LUFS | -14.3 LUFS |
+| 2 | 8.7 s | 5.1 s | -19.5 LUFS | -15.1 LUFS |
+| 3 | 6.7 s | 2.4 s | -17.8 LUFS | -16.7 LUFS |
+
+<Bars
+  caption="Length of clip 1 before and after."
+  source="our test, December 2026"
+  unit=" s"
+  rows={[
+    { label: "Raw", value: 15.7 },
+    { label: "Silences removed", value: 9.3, strong: true },
+  ]}
+/>
+
+Two things went less well, and both matter if you run this unattended. Clip 3 stayed well short of -14 LUFS: its peaks were already close to the ceiling, so there was no room to turn it up without limiting the sound first. And our first version used a single loudness pass, which left clip 2 at -15.4. The second pass helped, but it did not make every file hit the target. Print the numbers and read them. [What LUFS means](/blog/lufs) explains the target.
+
+The threshold of -35 dB suits clean computer speech. A room with a fan or traffic may never drop that low, so the script would cut nothing. Raise it toward -30 dB and listen.
+
+## Check the cuts before you trust them
+
+Numbers tell you the run finished, not that the edit is good. For the first few batches, watch every output once with headphones and listen for three faults:
+
+- **Clipped words.** The start of a soft consonant can fall under the threshold. Increase the air around each cut from 0.1 s to 0.2 s.
+- **Missing quiet speech.** Someone who trails off at the end of a sentence can lose the last words. Lower the threshold.
+- **Jumpy rhythm.** Every pause gone sounds breathless. Raise the minimum pause from 0.6 s toward 1 s, so only real gaps are cut.
+
+Change one setting at a time and rerun the same files, so you can tell what each one does. Keep the settings that work in the script with a comment saying which microphone and room they were tuned for. New room, new test.
+
+## Add a second step only when the first is boring
+
+Once silence removal runs without surprises, chain the next rule onto it. A good order is cut, then crop, then captions, then export, because each step depends on the timing of the one before. Captions made before cutting will drift.
+
+- **Captions:** a local speech model writes timed text, which you can proofread and burn in. See [how to transcribe a video](/blog/how-to-transcribe-a-video).
+- **Vertical crop:** a fixed centre crop is one filter. Following a moving face needs a tracking step.
+- **Export:** write one file per destination rather than one compromise.
+
+Decide where failures go. A script that stops at the first broken file leaves you nothing in the morning, so wrap the loop body in `try`, record the file name and carry on. Then look at three things in the log: files that got much shorter than usual, files that barely changed, and files that missed the loudness target. Each points to a recording problem worth fixing at the source.
+
+Count the time honestly. If a manual pass takes ten minutes and you make two videos a week, a script that takes a day to build pays for itself in about six months. At ten videos a week it pays in a few weeks.
+
+## Automate with an AI agent instead
+
+If you'd rather describe the job than maintain code, an agent can run the same kind of tools and also read the transcript, so it can remove "um" or find a repeated sentence. We make Sam for this: you add it to Claude Code, Codex, Cursor and others and ask in words. In a recorded test it turned a 15.7 s take into a 7.8 s reel in 2 min 25 s, with captions and b-roll, using stock clips and a computer voice. It does not publish to social accounts and it cannot judge taste for you. Read more about [agentic video editing](/blog/agentic-video-editing).
+
+Other routes: [Auto-Editor](https://github.com/WyattBlue/auto-editor) is a free command line tool built for cutting dead space, with far more options than this script. Transcript editors let you delete text to delete video, as described in [text-based video editing](/blog/text-based-video-editing). If your videos are generated from data, you want [programmatic video](/blog/programmatic-video).
+
+## Common questions
+
+### Can video editing be fully automated?
+
+For a fixed format with clean audio, close to it. For anything people will judge on story or humour, keep a review step.
+
+### What should I automate first?
+
+The step that takes the longest and needs the least thought. For talking videos that is usually silence removal.
+
+### Is automated editing free?
+
+The script above, FFmpeg and Auto-Editor cost nothing. AI agents and hosted services usually charge, so check their current pricing.
+
+### Will it damage my original files?
+
+This script only reads from `in/` and writes to `out/`. Keep that rule in anything you build, and keep a backup of raw footage.

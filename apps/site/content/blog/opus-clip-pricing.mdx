@@ -1,0 +1,138 @@
+export const meta = {
+  title: "Opus Clip pricing: Free, Starter and Pro explained",
+  description: "Opus Clip pricing as of December 2026: what Free, $15 Starter and $29 Pro include, how credits are counted, and which plan fits your upload volume.",
+  topic: "clipping",
+  keyword: "opus clip pricing",
+  date: "2026-12-24",
+};
+
+<Answer>
+**As of December 2026, Opus Clip has a free plan, Starter at $15 a month, Pro at $29 a month or $174 a year, and custom Business pricing.** Free includes 60 minutes of source video a month, Starter 150, Pro 300. Free clips carry a watermark and can only be exported for three days.
+</Answer>
+
+All of it is on the [official pricing page](https://www.opus.pro/pricing). We have not used a paid account, so this explains the published terms.
+
+<DataTable
+  columns={["Plan", "Price", "Source minutes", "Export window", "No watermark"]}
+  rows={[
+    ["Free", "$0", "60 a month", "3 days", false],
+    ["Starter", "$15 a month, monthly only", "150 a month", "30 days", true],
+    ["Pro, monthly", "$29 a month", "300 a month", "No limit", true],
+    ["Pro, yearly", "$174 a year", "3,600 a year", "No limit", true],
+    ["Business", "Custom", "Custom", "No limit", true],
+  ]}
+  note="From opus.pro/pricing and the OpusClip help center, December 2026."
+/>
+
+## How Opus Clip credits work
+
+One credit processes one minute of the video you upload. Length of the clips does not matter. The [help center](https://help.opus.pro/docs/article/how-are-credits-consumed) adds the fine print:
+
+- Partial minutes round down, and anything under a minute costs one credit.
+- You can trim the processing timeframe before submitting and pay only for that part.
+- Posting to X costs 3 credits per clip per account.
+- Pro users can [refund a project](https://help.opus.pro/docs/article/can-i-reprocess-a-project) within 14 days of upload, as long as no clip from it has been downloaded.
+- Monthly plan credits last 60 days.
+- Yearly credits arrive all at once and expire after 12 months.
+
+The pricing page also says unused credits roll over for two months, next to the yearly Pro price. That sits awkwardly with the 12 month rule, so ask support before counting on leftovers from a yearly plan.
+
+<Timeline unit=" days"
+  length={60}
+  caption="A monthly plan credit, by day: usable for one extra month, then gone."
+  tracks={[{ name: "Month 1 credit", clips: [{ from: 0, to: 30, label: "month bought" }, { from: 30, to: 60, label: "carried over" }] }]}
+/>
+
+## Opus Clip free: what you can and cannot do
+
+The free plan gives AI clipping, 9:16 reframing, captions and up to 1080p renders. It takes local uploads. The limits:
+
+- A watermark on exports.
+- No editor, so you cannot fix a bad start point or a misheard name.
+- Clips stop being exportable after three days.
+- No posting or scheduling.
+
+It is enough to judge the clip picking on your own footage. It is a weak base for a posting habit. The site also offers a free trial of the paid plans without a card.
+
+## Starter or Pro?
+
+Starter adds watermark removal, the editor, filler and silence removal, and posting. It gives one brand template and 9:16 only.
+
+Pro adds square and wide formats, more B-roll, a scheduler, export to Premiere Pro and DaVinci Resolve, two seats, more social connections, and API and MCP access. It is the first plan an agent or script can drive.
+
+Price per minute is nearly the same: 10 cents on Starter, under 10 cents on monthly Pro, and under 5 cents on yearly Pro. So monthly Pro is about features, and yearly Pro is about price.
+
+<Bars
+  caption="Cost of one hour of source video, if you use every credit."
+  source="our arithmetic from the published prices, December 2026"
+  prefix="$"
+  rows={[
+    { label: "Starter", value: 6 },
+    { label: "Pro monthly", value: 5.8 },
+    { label: "Pro yearly", value: 2.9, strong: true },
+  ]}
+/>
+
+## Which plan fits your volume
+
+| You upload | Minutes a month | Fits |
+| --- | --- | --- |
+| One 45 minute episode a month | 45 | Free, if the watermark is acceptable |
+| Two one-hour episodes a month | 120 | Starter |
+| A one-hour episode every week | About 260 | Pro |
+| Three two-hour streams a week | About 1,560 | More packs, or another pricing model |
+
+For that last row, a service that charges per clip may be cheaper. [Klap](https://klap.app/pricing) lists 100 clips a month for $29. More options are in [Opus Clip alternatives](/blog/opus-clip-alternative), and [Vizard's plans](/blog/vizard-ai) are the closest like-for-like.
+
+## Teams, rollover and cancelling
+
+Only the team owner can buy a plan for a team, and everyone shares its credits. Pro's pricing table lists two users per pack, up to four. If three people will upload, plan credits for all of them together.
+
+You can stack Pro packs for more credits each cycle, or buy the current plan again from the dashboard when you run out. If you cancel, the help center says remaining credits keep their original expiry date. Finished files are a separate matter: download what you need while your export window is open.
+
+## What a month actually costs
+
+A weekly interview show records about 65 minutes. Four episodes are 260 credits.
+
+- On **Starter**, 150 credits cover two episodes. The other two wait, or you trim the timeframe to the best 37 minutes of each.
+- On **monthly Pro**, 300 credits cover all four with 40 spare.
+- On **yearly Pro**, the same show uses 3,120 of 3,600 credits over a year of 48 episodes.
+
+If each episode yields three clips you would post, Starter at two episodes is 6 clips for $15, or $2.50 a clip. Monthly Pro at four episodes is 12 clips for $29, about $2.42. Your own keeper rate changes these numbers more than the plan does.
+
+## How it compares on minutes
+
+| Service | Entry paid price | Included |
+| --- | --- | --- |
+| OpusClip Starter | $15 a month | 150 minutes |
+| [Vizard Creator](https://vizard.ai/pricing) | $29 a month | 600 minutes |
+| [Descript Hobbyist](https://www.descript.com/pricing) | $24 a month | 10 media hours plus 400 AI credits |
+
+A minute is not the only thing you buy, so treat this as a first filter. An editor you like, or picks you trust, can be worth a higher rate. What clip pricing means for paid clippers is worked through in [how to make money clipping](/blog/how-to-make-money-clipping).
+
+## Before you subscribe
+
+1. Use the free plan on your hardest footage, such as two speakers or a noisy room.
+2. Count how many suggestions you would actually post.
+3. Divide the monthly price by that number. That is your real price per clip.
+4. Note that a weak result can still cost credits. Charging follows upload length, and the project refund is for Pro users only.
+
+If money is the constraint, there are [free clipping routes](/blog/free-ai-clipping-tool). One is Sam, our own tool: free, runs on your computer through an agent such as Claude Code, and has no minute credits. The agent has its own cost, setup is on you, and it does not rank moments or post for you.
+
+## Common questions
+
+### Is Opus Clip free?
+
+There is a permanent free plan with 60 credits a month. It is limited by the watermark, the three day export window and no editing.
+
+### How much is Opus Clip Pro per month?
+
+$29 billed monthly. Yearly billing is $174, which works out to $14.50 a month, with 3,600 credits for the year.
+
+### Is there a yearly Starter plan?
+
+No. The pricing page says Starter is available monthly only.
+
+### Do you get credits back for bad clips?
+
+On Pro, yes, if you have not downloaded any clip from the project and it is within 14 days of the upload. The [refund page](https://help.opus.pro/docs/article/can-i-reprocess-a-project) describes this for Pro users only.

@@ -1,0 +1,123 @@
+export const meta = {
+  title: "Video editing MCP servers: pick by the job",
+  description: "The video editing MCP options compared: official hosted services, editor bridges, FFmpeg wrappers and local editors, with licences and costs.",
+  topic: "agents",
+  keyword: "video editing mcp",
+  date: "2026-12-24",
+};
+
+<Answer>
+A video editing MCP server gives an AI agent actions that change video. The best one depends on where your edit has to end up: **a timeline in your editing app, a finished file made on your computer, or a project on a company's servers.** Choose that first. The number of tools a server advertises matters much less.
+</Answer>
+
+## Three kinds, three places your footage goes
+
+<Sides
+  caption="Where the editing happens decides privacy, price and what you can fix afterwards."
+  items={[
+    { title: "Drives your editor", points: ["Resolve, Premiere, After Effects", "You finish by hand in the same app", "Breaks when the app updates"] },
+    { title: "Makes files locally", points: ["FFmpeg wrappers, local editors", "No upload of the video file", "You install the parts"] },
+    { title: "Hosted service", points: ["Upload or link your video", "Nothing heavy to install", "Credits or a plan"] },
+  ]}
+/>
+
+## The list
+
+Filter by kind. "Maker" says whether the company behind the product runs it or an independent developer does. All of this was read from project pages on December 24, 2026. We did not test these servers, apart from Sam, which we build.
+
+<DataTable
+  columns={["Server", "Kind", "Maker", "Cost and licence"]}
+  filterBy="Kind"
+  rows={[
+    ["DaVinci Resolve Studio (built in)", "Drives your editor", "Official", "In Studio, $295 once"],
+    ["davinci-resolve-mcp", "Drives your editor", "Community", "Free, MIT"],
+    ["premiere-pro-mcp servers", "Drives your editor", "Community", "Free, MIT"],
+    ["mcp-aftereffects", "Drives your editor", "Community", "Free, MIT"],
+    ["ffmpeg-skill", "Makes files locally", "Community", "Free, MIT"],
+    ["Concat (built-in server)", "Makes files locally", "Official", "Free, AGPL 3.0"],
+    ["FableCut", "Makes files locally", "Community", "Free, MIT"],
+    ["Sam", "Makes files locally", "Ours", "Free download"],
+    ["OpusClip", "Hosted service", "Official", "Pro or Business plan"],
+    ["Descript", "Hosted service", "Official", "Uses your plan's AI credits"],
+    ["invideo", "Hosted service", "Official", "Sign in with an invideo account"],
+    ["reap", "Hosted service", "Official", "Free hour, then paid"],
+  ]}
+  note="Official means run by the product's own maker. Plans and limits change; check the linked pages."
+/>
+
+## Official hosted servers
+
+These are the newest group, and the easiest to connect: you add a web address and sign in.
+
+- **[OpusClip](https://www.opus.pro/mcp)** turns long videos into short clips, captions and reframes them, and can schedule posts. Its pricing page lists the MCP connector on Pro and Business only (Pro shown at $29 a month, December 2026), while the MCP page mentions a free trial.
+- **[Descript](https://www.descript.com/mcp)** imports a file and edits by transcript. Its page is clear about a limit: publishing gives you a share link and a download URL, but there is no direct MP4 export, and YouTube links can't be imported. Cost comes out of your plan's AI credits.
+- **[invideo](https://invideo.io/mcp)** lets an outside agent work on the same timeline as you in its browser editor.
+- **[reap](https://reap.video/mcp)** takes an upload or a link and returns clips. Its page offers an hour of free processing, with paid plans from $9.99 a month.
+
+The catch is the same for all four. Your video goes to their servers, and a long source file eats credits or minutes.
+
+## Servers that drive your editor
+
+Of Resolve, Premiere and After Effects, only Resolve ships one built in, and only in the paid edition: see [DaVinci Resolve MCP](/blog/davinci-resolve-mcp). Adobe has previewed one, with a private beta due in early 2027, so for now [Premiere Pro](/blog/premiere-pro-mcp) and [After Effects](/blog/after-effects-mcp) rely on community bridges. CapCut's official plugin is for ChatGPT and Codex, and the rest is covered in our [CapCut MCP](/blog/capcut-mcp) guide.
+
+Pick this group when a person will finish the edit and needs layers, not a flat file.
+
+## Servers that make files on your computer
+
+The simplest are [FFmpeg MCP servers](/blog/ffmpeg-mcp), which trim, join and convert. Above them sit tools that understand speech and layout. [ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill) adds captions, reframing and loudness. [Concat](https://github.com/jub0t/Concat) is a desktop editor with a server built into the app. [FableCut](https://github.com/ronak-create/FableCut) is a browser editor whose whole timeline is one file an agent can rewrite while you watch.
+
+Sam is ours. It transcribes with word timings, cuts on whole words, adds captions, b-roll and sound effects, and exports per platform. It does not control Premiere, Resolve or CapCut, it can't post to social accounts, and it works best with one person talking to a camera. We tested it on a Mac.
+
+## Best video MCP servers by job
+
+| Your job | Start with |
+| --- | --- |
+| Many shorts from a long webinar, no install | OpusClip or reap |
+| Edit an interview by its transcript in the cloud | Descript |
+| Chores inside a Resolve Studio project | The built-in server |
+| Trim and convert a folder of files | An FFmpeg server |
+| Talking clip to captioned vertical video, locally | Sam or ffmpeg-skill |
+
+## What a server's tool list tells you
+
+Open the list of actions before you install. Three things show up quickly.
+
+**Does it understand speech?** Look for transcription with word times. Without it, the agent can only cut at times you give it, which is fine for trimming and useless for "remove the part where I repeat myself".
+
+**Can the agent see its own work?** A tool that returns still frames lets the model notice a caption covering a face. One that only returns "done" does not.
+
+**Is there a general "run this command" tool?** It is powerful, and it means the server can do anything your account can. Prefer named actions unless you plan to read every call.
+
+Also check what happens to your source files. Good servers write new files and leave originals alone, and say so. If the documentation is silent, work on copies.
+
+## Combining two servers
+
+A common arrangement is a local tool for the cut and a hosted one for a single extra, such as dubbing or scheduling. Keep the handover as a plain file: render an MP4 and an SRT, then give those to the next step. It is easier to check than one long chain, and you can redo one stage without redoing all of it.
+
+The opposite case is also normal: no server. For a one-off trim or a conversion, an agent with a terminal and FFmpeg needs nothing extra, and a basic editor with a mouse is faster than describing the cut.
+
+## What it costs in practice
+
+The server is often the free part. Add up the other three: the AI app you drive it from, the hosted credits or minutes if the work runs remotely, and your own checking time. A long source file is the expensive case everywhere, as credits online or as minutes of processing at home.
+
+Run one typical job end to end before you pay for a plan. Count how many times you had to ask again. An agent that needs four corrections on every clip costs more than the price page suggests.
+
+## Before you connect any of them
+
+A local server runs code on your computer with your permissions. A hosted one gets your account and your footage. For local ones, read the repository, note the licence and the last commit, and avoid anything that builds shell commands from raw input. The [MCP security best practices](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices) are a short, useful read.
+
+Then judge it with one real clip and one plain request. Watch the export with sound on. A server that reports success has only said the command ran.
+
+## Common questions
+
+### What is an MCP video editor?
+
+An editor, or a set of editing commands, that an AI agent can operate through the Model Context Protocol. You ask in words and the agent calls the actions.
+
+### Are there free video editing MCP servers?
+
+Yes. The local ones in the table are free to download. Your AI agent may still cost money.
+
+### Can one agent use several?
+
+Yes. Clients like Claude Code connect many servers at once. Add only what you use, because every extra tool is one more thing the model can pick wrongly.

@@ -1,0 +1,134 @@
+export const meta = {
+  title: "Remove filler words from video: our test and the catch",
+  description: "Which fillers to cut, how to do it in common editors, and a test showing why word timestamps can leave your ums behind.",
+  topic: "editing",
+  keyword: "remove filler words",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To remove filler words, transcribe the recording, find the ums and uhs in the text, and cut those moments from the video.** Editors such as Descript and Premiere Pro can do the finding for you. Listen to every cut afterwards. In our test, cutting at the transcript's timestamps removed only one of three fillers.
+</Answer>
+
+Paste your own transcript here to see how much of it is filler. It works on text only, so it cuts nothing from a video.
+
+<FillerWords />
+
+## Which words are safe to cut
+
+Sounds and words are different problems.
+
+<Sides
+  caption="Cut the first group almost always. Read each case in the second."
+  items={[
+    { title: "Sounds", points: ["um, uh, er", "Carry no meaning", "Safe to search and delete"], pick: true },
+    { title: "Words", points: ["like, so, actually, you know", "Often part of the sentence", "Decide one at a time"] },
+  ]}
+/>
+
+"I like this lens" loses its verb if a tool deletes every "like". The same goes for "do you know the answer". Repeated words ("the the") and restarted sentences are also filler, but most word lists miss restarts. Read for those yourself.
+
+## Our test: the words were found, the times were off
+
+We made a 20 second clip with the macOS `say` voice, with three fillers written in: "um", "uh" and "um". We transcribed it locally with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and the large-v3-turbo model.
+
+The good news: all three fillers appeared in the transcript. Don't count on that with every model or tool, since transcripts are often tidied up.
+
+The bad news was timing. We asked for one timestamp per word, then compared each with where the sound really was, measured with ffmpeg's silence detector.
+
+| Filler | Transcript said | Sound was really at |
+| --- | --- | --- |
+| um | 4.98 to 5.50 s | 5.25 to 5.55 s |
+| uh | 10.84 to 10.84 s | 11.66 to 11.98 s |
+| Um | 15.52 to 15.52 s | 15.58 to 15.87 s |
+
+Two of the three "words" were zero seconds long. All sit next to a pause, which seems to be where the timing slips.
+
+We then cut the audio twice and transcribed both results:
+
+<Bars
+  caption="Fillers actually removed out of three."
+  source="our test, December 2026"
+  rows={[
+    { label: "Cut at transcript times", value: 1 },
+    { label: "Cut at measured sound edges", value: 3, strong: true },
+  ]}
+/>
+
+whisper.cpp also has a `-dtw` option that estimates a time for each token. Its times for the three fillers (5.46, 11.88 and 15.78 seconds) fell inside the real sounds, so it is a better anchor if you build your own tool. We did not cut with it.
+
+This was one clip with a computer voice. It does not tell you how often a given editor misses. It does tell you why "found 14 filler words" is not the same as "removed 14 filler words".
+
+## Reproduce it
+
+```bash
+ffmpeg -i talk.mp4 -ar 16000 -ac 1 talk.wav
+whisper-cli -m ggml-large-v3-turbo-q5_0.bin -f talk.wav -ml 1 -sow -oj
+ffmpeg -i talk.wav -af silencedetect=n=-35dB:d=0.08 -f null -
+```
+
+The second command writes word times to `talk.wav.json`. The third prints every tiny gap, so you can see where each sound starts and stops. Our [whisper.cpp guide](/blog/whisper-cpp) covers installing a model.
+
+## How to do it in an editor
+
+We did not test these apps for this guide. The details come from their own pages.
+
+- **Descript.** Choose Remove filler words in the AI Tools panel, preview each one, then delete or ignore. It has an "Avoid harsh cuts" switch that skips fillers it can't remove cleanly, and it [detects English only](https://help.descript.com/script-editing/filler-words). As of December 2026 the [free plan's access is limited](https://www.descript.com/pricing), and the feature spends AI credits.
+- **Premiere Pro.** Text-Based Editing can [highlight filler words and pauses](https://community.adobe.com/announcements-732/now-in-beta-filler-words-and-other-text-based-editing-updates-in-premiere-pro-313483) in the transcript, then ripple delete them.
+- **Sam** (our tool). Ask it to cut the ums. It works from a local transcript and cuts whole words. It can't hear tone, so check the result, and it does best with one person talking to camera.
+
+In any of them, the underlying idea is [editing video through its text](/blog/text-based-video-editing).
+
+## Check the cuts
+
+A bad filler cut has three signs: a clipped first sound on the next word, a leftover half "um", and a visible jump in the picture.
+
+<Flow
+  caption="A review pass that takes about as long as the video."
+  steps={[
+    { title: "Play", text: "Without looking at the screen" },
+    { title: "Mark", text: "Each click, clip or leftover" },
+    { title: "Nudge", text: "Move that cut a few frames" },
+    { title: "Watch", text: "Now look for head jumps" },
+  ]}
+/>
+
+If a filler runs straight into a word ("umso"), leave it. A small "um" sounds better than a broken word.
+
+For head jumps, see [how to hide a jump cut](/blog/jump-cut). Long silences are a separate job from fillers: [remove silence from the video](/blog/remove-silence-from-video) first or last, not at the same moment, so you can tell which setting caused a problem. For two or more speakers, the advice in [podcast editing](/blog/how-to-edit-a-podcast) applies: cutting one person's "um" can also cut the other person's word.
+
+## Delete it, or leave a gap?
+
+Cutting a filler removes time. That is what you want for a single camera talking video. It is not always what you want elsewhere.
+
+- **Separate tracks per speaker.** Deleting from one track only pushes the two voices out of line. Replace the filler with silence, or cut every track at the same point.
+- **Video synced to slides or a screen.** Muting the "um" keeps everything after it in place.
+- **A filler under a key visual moment.** Mute rather than cut, so the action doesn't skip.
+
+Muting works only if the background noise carries on. A patch of total silence in a noisy room is as obvious as the "um" was. Copy a second of quiet room sound underneath.
+
+## Doing it by hand in any timeline
+
+If your editor has no filler tool, this takes a few seconds per cut. Zoom in until you can see the waveform. A filler is usually a short, flat, even blob, often with a small gap on one side. Put the first cut in the gap before it and the second in the gap after it, delete, and play from two seconds earlier. Work from the end of the video backwards, so your earlier markers don't move as you delete.
+
+## Say fewer of them
+
+The cleanest cut is the one you never need. Record in short chunks of two or three sentences. Look at your next point, then look at the camera, then speak. When you feel an "um" coming, close your mouth and pause instead. A silent pause is easy to trim automatically and cutting it rarely damages a word. Restart a whole sentence after a stumble, leaving a clear gap before the retake, so the bad version is easy to find.
+
+## What happens to captions
+
+Make captions after the cuts, not before. Captions timed to the original recording drift with every filler you remove, and a cleaned video with "um" still printed on screen looks careless.
+
+## Common questions
+
+### Should I remove every um?
+
+No. Cut the ones that stall a sentence or sit at the start of it. A few left in keep a speaker sounding like themselves, and an interview that matters as a record should not be smoothed without telling the reader or viewer.
+
+### Can I remove filler words for free?
+
+Yes. whisper.cpp and ffmpeg cost nothing, at the price of typing commands and placing cuts yourself. Some editors include a limited amount on a free plan.
+
+### Can I do this on a live stream?
+
+Not with these methods. They need the finished recording, because each cut depends on what comes before and after it.

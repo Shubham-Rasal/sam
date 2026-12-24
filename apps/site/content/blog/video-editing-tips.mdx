@@ -1,0 +1,130 @@
+export const meta = {
+  title: "11 video editing tips, each with the problem it fixes",
+  description: "Specific video editing tips with a before and after and the reason: pauses, punch-ins, sound level, captions, and how to edit videos faster.",
+  topic: "editing",
+  keyword: "video editing tips",
+  date: "2026-12-24",
+};
+
+<Answer>
+**The video editing tips that change the most:** open on your point, cut pauses but keep a little air, hide jumps with a change of framing or a cutaway, let sound lead the picture, set loudness last, and proofread captions. To edit faster, make every cut before any decoration and learn the split shortcut.
+</Answer>
+
+Each tip below starts with something you can see or hear in your own edit. Skip the ones you don't have.
+
+## Cutting
+
+### 1. The video takes too long to start
+
+**Before:** "Hey, so, welcome back, today I wanted to talk about..." **After:** "Your coffee tastes bitter because the water is too hot."
+
+The viewer decides on the first line whether this is for them. Greetings carry no information. Cut to the first sentence that does.
+
+### 2. Pauses drag, but removing them all sounds frantic
+
+**Before:** two seconds of thinking between sentences. **After:** a short breath.
+
+Remove silence by rule, with padding on both sides so the start of the next word survives. Try the three controls.
+
+<CutSilence />
+
+The setting matters a lot. On a 32.5 second demo video of ours, FFmpeg's silence detector at -35 dB found 4 quiet stretches of a second or more, totalling 8.0 seconds. Lowering the minimum to half a second found 9, totalling 12.1 seconds. Some of those are meant to be there, so listen before you accept them all. [Removing silence from a video](/blog/remove-silence-from-video) covers the tools.
+
+### 3. The speaker jumps between cuts
+
+**Before:** same framing on both sides of a deleted phrase. **After:** the second half is noticeably closer.
+
+A small change looks like a glitch. A clear change, around a quarter closer, looks like a decision. A cutaway works too.
+
+### 4. Cuts between two people feel like a slideshow
+
+**Before:** picture and sound change together every time. **After:** the next voice begins a moment before we see the face.
+
+In real rooms you hear someone before you turn to look. That is the [J-cut](/blog/j-cut-vs-l-cut).
+
+<Timeline
+  length={8}
+  caption="A J-cut on a timeline: speaker B is heard from 3 seconds and seen from 4."
+  tracks={[
+    { name: "Picture", clips: [{ from: 0, to: 4, label: "Speaker A" }, { from: 4, to: 8, label: "Speaker B", tone: "dark" }] },
+    { name: "Sound", clips: [{ from: 0, to: 3, label: "A talks" }, { from: 3, to: 8, label: "B talks", tone: "soft" }] },
+  ]}
+/>
+
+## Picture
+
+### 5. A still image sits there doing nothing
+
+**Before:** a photo frozen for six seconds. **After:** a slow push toward the part you are talking about.
+
+The movement tells the eye where to look. Keep it slow and end on the subject.
+
+<KenBurns />
+
+Zoom too far into a small photo and it turns soft, so start with the largest file you have.
+
+### 6. B-roll feels random
+
+**Before:** "I grind the beans" over a shot of a café sign. **After:** the grinder, as you say grind.
+
+Match the noun. If you don't have the matching shot, staying on your face beats a vague stock clip. See [b-roll ideas](/blog/b-roll-ideas) for shots you can film yourself.
+
+## Sound and text
+
+### 7. It is quieter than the video before it
+
+**Before:** a mix that looked fine by eye. **After:** the whole file measured and brought to a target.
+
+Peak meters don't tell you how loud something feels. Loudness is measured in LUFS, and about -14 is a common online target.
+
+<Loudness />
+
+Measure with your editor's loudness meter, or with `ffmpeg -i video.mp4 -af ebur128=peak=true -f null -`. Our demo video read -13.2 LUFS with a true peak of -1.3 dB. [LUFS explained](/blog/lufs) has the targets.
+
+### 8. Music fights the voice
+
+**Before:** a song with vocals under your explanation. **After:** an instrumental, lowered further while you speak.
+
+Two sets of words compete for the same attention.
+
+### 9. Captions are wrong in the places that matter
+
+**Before:** your product name spelled three ways. **After:** one read-through with names, numbers and negatives checked.
+
+"Can" for "can't" reverses your meaning, and it is an easy slip for speech recognition to make.
+
+## How to edit videos faster
+
+### 10. Make decisions in one pass each
+
+**Before:** fixing color on a clip you later delete. **After:** all cuts first, then pictures, then sound, then text.
+
+Switching tasks costs time, and decorating early wastes it. A full [editing workflow](/blog/video-editing-workflow) lays out the passes.
+
+### 11. Hands off the mouse
+
+**Before:** click the razor, click the clip, click the arrow, press delete. **After:** one key to split and one to delete.
+
+Learn the split, delete and play shortcuts in your editor. In iMovie, split is [Command-B](https://support.apple.com/en-us/102353). Then save a project template with your font, caption style, music folder and export preset, so the next video starts half set up.
+
+You can also hand off the mechanical pass. Sam, our tool, takes requests such as "cut the ums and tighten the pauses" and does them on your computer through Claude Code or another agent. It can't judge taste, so tips 1, 6 and 8 are still yours.
+
+None of these needs a new plug-in. Pick the two that describe your last video best and apply only those to the next one. A habit sticks better than a list of eleven.
+
+## A check before export
+
+Play the whole thing once without touching anything, on a phone if that is where it will be watched. Write down timestamps as problems come up, then fix them in one go. YouTube's help has [a similar list of habits](https://support.google.com/youtube/answer/11221953), starting with planning the edit before you shoot.
+
+## Common questions
+
+### What is the most common beginner editing mistake?
+
+Keeping too much. If a section only repeats what you already said, remove it, however long it took to film.
+
+### How many transitions should I use?
+
+Few. A plain cut is invisible, which is usually what you want. Use a dissolve to show time passing.
+
+### How can I edit long videos faster?
+
+Work from a transcript, delete whole sections first and only then fine tune. [Editing video by editing text](/blog/text-based-video-editing) explains the method.

@@ -1,0 +1,126 @@
+export const meta = {
+  title: "How to edit videos on Mac: built-in and free tools",
+  description: "What QuickTime, Photos and iMovie can each do, the free video editing software for Mac beyond them, and how to choose for the job in front of you.",
+  topic: "editing",
+  keyword: "how to edit videos on mac",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To edit videos on a Mac,** use the app that matches the job. QuickTime Player trims, splits and joins clips. Photos trims, crops and adjusts color. iMovie, free from Apple, adds titles, music and transitions. For more control, DaVinci Resolve, Shotcut and Kdenlive are free downloads.
+</Answer>
+
+| Job | Built in or free tool |
+| --- | --- |
+| Remove the start or end | QuickTime Player, Photos or Finder |
+| Cut a piece from the middle | QuickTime Player |
+| Join several clips | QuickTime Player or iMovie |
+| Titles, music, transitions | iMovie |
+| Color work and many layers | DaVinci Resolve |
+| Record the screen first | Screenshot (Shift-Command-5) |
+
+## Start with what the job needs
+
+<Picker
+  questions={[
+    { q: "What do you need to do?", options: [
+      { label: "Cut the ends off or join clips", points: { quicktime: 3 } },
+      { label: "Fix a clip in my photo library", points: { photos: 3 } },
+      { label: "Make a video with titles and music", points: { imovie: 3 } },
+      { label: "Detailed editing, color, many layers", points: { resolve: 3 } },
+    ] },
+    { q: "How much do you want to learn?", options: [
+      { label: "Nothing new", points: { quicktime: 1, photos: 1 } },
+      { label: "An evening", points: { imovie: 1 } },
+      { label: "As much as it takes", points: { resolve: 1 } },
+    ] },
+  ]}
+  results={{
+    quicktime: { title: "QuickTime Player", body: "Already on your Mac. Trim with Command-T." },
+    photos: { title: "Photos", body: "Already on your Mac. Trim, crop, rotate and adjust." },
+    imovie: { title: "iMovie", body: "Free from Apple. Timeline, titles, music." },
+    resolve: { title: "DaVinci Resolve", body: "Free version, a full editor with color and audio pages." },
+  }}
+/>
+
+## QuickTime Player
+
+The quickest tool for mechanical edits. Open a video, then:
+
+- **Edit > Trim** shortens it.
+- **View > Show Clips** lets you [split a movie](https://support.apple.com/guide/quicktime-player/qtpa2d90df3d/mac), delete pieces and drag them into a new order.
+- **Edit > Add Clip to End** appends another file.
+- **File > Export As** saves a copy at 4K, 1080p, 720p or 480p.
+
+It has no titles or music track. Note that it [exports .mov, not MP4](https://support.apple.com/guide/quicktime-player/qtp20e395859/mac). Details are in our guides to [trimming](/blog/how-to-trim-a-video-on-mac) and [combining videos on a Mac](/blog/how-to-combine-videos-on-mac).
+
+## Photos
+
+Good for clips from your iPhone that already live in your library. Double-click the video and click Edit. Apple's [Photos guide](https://support.apple.com/guide/photos/phte8a1fcd79/mac) lists light and color adjustments, filters, crop, straighten and trim handles. Changes apply to the whole clip, so you can't brighten only one part. Revert to Original brings it back.
+
+## iMovie
+
+Apple's free editor, and the first stop for a real video. The [App Store lists](https://apps.apple.com/us/app/imovie/id408981434) the current Mac version as needing macOS 26.6 or later.
+
+1. In the Projects view, click Create New, then Movie.
+2. Import your files, or drag them from Finder onto the timeline.
+3. Trim by dragging a clip's edges. [Split at the playhead with Command-B](https://support.apple.com/en-us/102353).
+4. Add titles, transitions and music from the tabs above the browser.
+5. [Export with File > Share > File](https://support.apple.com/guide/imovie/export-a-movie-trailer-or-clip-as-a-file-move6e0cb2ad/mac), choosing resolution and quality.
+
+One thing to know before you start: the [first clip you put on the timeline sets](https://support.apple.com/guide/imovie/create-a-new-movie-project-move6ccb3330/mac) the project's resolution and frame rate. For a 4K project, begin with a 4K clip. For 60 fps, begin with a 60 fps clip at 1080p or 720p, since iMovie runs 4K at 30 fps.
+
+## A first project in iMovie
+
+Say you have a few clips of a day out and want a two minute video.
+
+Gather the clips in one folder before you open anything. Create the movie, drag in the best clip first, then the others in story order. Play it through once and only delete: the walking to the spot, the second attempt, the camera pointed at the ground. Then trim the edges of what is left.
+
+Add a single title at the start. Put music under the whole piece and pull its volume down wherever someone speaks. Use a plain cut between most clips and save a dissolve for a jump in time or place. Export at 1080p and watch the file in QuickTime before you send it to anyone.
+
+## Record the screen first
+
+For tutorials, press Shift, Command and 5 to open the Screenshot toolbar, pick the whole screen or a portion, and record. Apple [documents both this and QuickTime recording](https://support.apple.com/102618). Trim the fumbling at each end in QuickTime, or bring the file into iMovie to add titles. If you want zooms that follow your cursor, that is a different kind of app: see [screen recording editors](/blog/screen-studio-alternative).
+
+## Free video editing software for Mac beyond Apple's
+
+<Sides
+  caption="Three free editors to try when iMovie runs out."
+  items={[
+    { title: "DaVinci Resolve", points: ["Editing, color, audio and effects", "Free up to 3840x2160 at 60 fps", "Heavier to learn and to run"], pick: true },
+    { title: "Shotcut", points: ["Open source", "Opens many formats", "Plainer interface"] },
+    { title: "Kdenlive", points: ["Open source", "Proxy editing built in", "Also runs on Linux and Windows"] },
+  ]}
+/>
+
+Read the details on [DaVinci Resolve](https://www.blackmagicdesign.com/products/davinciresolve), [Shotcut](https://www.shotcut.org/) and [Kdenlive](https://kdenlive.org/). Final Cut Pro is Apple's paid step up, and we list [other choices](/blog/final-cut-pro-alternative) if its price or style doesn't suit you.
+
+## Editing by asking
+
+On an Apple silicon Mac with macOS 14 or later, you can also try Sam, our free app with a timeline and a chat box. Its chat needs Claude Code, Codex or OpenCode installed. It is not notarized, so macOS asks you to allow it the first time, and it is a young app, not a finished rival to Resolve. It suits talking-to-camera videos where you want pauses cut and captions added on request.
+
+## Where files get awkward
+
+- **Huge sizes.** Screen recordings and 4K phone clips fill disks fast. Export a 1080p copy for sharing.
+- **A site rejects your .mov.** Export MP4 from iMovie or another editor. [MP4 versus MOV](/blog/mp4-vs-mov) explains the difference.
+- **Stuttering playback.** Close other apps, keep footage on the internal drive or a fast external one, and lower preview quality.
+
+## When to move up
+
+Stay with the built-in tools until you hit a wall you can name. Typical ones: you need two layers of video with control over both, you want to correct color in one part of a clip, or your captions need their own styling. Then try Resolve on a copy of a finished project, not on tomorrow's deadline.
+
+Before installing any large editor, check its stated system requirements against your Mac in the Apple menu under About This Mac. An older Intel machine that runs iMovie well may struggle with a heavier app. [Video editing for beginners](/blog/video-editing-for-beginners) suggests what to learn first, whichever you pick.
+
+## Common questions
+
+### Does a Mac come with video editing software?
+
+QuickTime Player and Photos are part of macOS. iMovie is a free download from the App Store if it isn't already there.
+
+### Can I edit MP4 files on a Mac?
+
+Yes. QuickTime, iMovie and the free editors above open ordinary MP4 files.
+
+### Which free Mac video editor is best for YouTube?
+
+iMovie for simple talking videos. Resolve if you expect to add color work, multiple tracks and detailed sound.

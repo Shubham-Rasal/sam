@@ -1,0 +1,147 @@
+export const meta = {
+  title: "Animated captions: styles, fonts and a free way",
+  description: "Try karaoke and Hormozi-style animated captions in your browser, then make real ones free with word timings, an ASS file and FFmpeg.",
+  topic: "specs",
+  keyword: "animated captions",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Animated captions are subtitles that change as each word is spoken: a colour fill, a pop, or a box that jumps along.** You need the time of every word, not just every sentence. Apps such as CapCut, VEED and Opus Clip do it with presets. You can also do it free with speech recognition, a short script and FFmpeg.
+</Answer>
+
+Try the look before you pick a tool:
+
+<CaptionLab preset="karaoke" />
+
+## The styles people ask for
+
+| Style | What moves | Good for | Watch out for |
+| --- | --- | --- | --- |
+| Karaoke captions | Colour sweeps or switches word by word | Teaching, lyrics, fast talk | Needs accurate word times |
+| "Hormozi" captions | A few big capitals, one word coloured | Punchy talking-head clips | Covers a lot of picture |
+| Boxed | A block sits behind the current word or line | Busy backgrounds | Looks heavy on long lines |
+| Pop-in | Words appear one at a time | Hooks, reveals | Tiring for a whole video |
+| Plain, well set | Nothing | Interviews, anything serious | Can look flat in a feed |
+
+"Hormozi captions" is internet shorthand for the big, bold, highlighted look associated with Alex Hormozi's short clips. It is a style, not a product, and you don't need a paid preset to get close.
+
+## Best font for captions
+
+Pick a heavy sans-serif with wide shapes, then add an outline or a box so it reads over anything. Three free choices on Google Fonts, all under the SIL Open Font License: [Montserrat](https://fonts.google.com/specimen/Montserrat) at its Black weight for the clean bold look, [Anton](https://fonts.google.com/specimen/Anton) for tall condensed capitals, and [Bangers](https://fonts.google.com/specimen/Bangers) for comic energy. For long explanations, use a normal-width bold; condensed capitals are harder to read in sentences. Other popular caption fonts have their own licences, so check before using one in paid work.
+
+## How karaoke captions work
+
+Every word gets a start and a length. The line stays put and the highlight walks across it. These are real times our speech model gave for the start of one sentence:
+
+<Timeline
+  length={3}
+  caption="Word timings in seconds. The highlight follows these."
+  tracks={[
+    { name: "Line 1", clips: [{ from: 0.01, to: 0.5, label: "Today," }, { from: 0.5, to: 0.52, label: "I" }, { from: 0.52, to: 0.78, label: "want" }, { from: 0.78, to: 0.91, label: "to" }] },
+    { name: "Line 2", clips: [{ from: 0.91, to: 1.17, label: "show" }, { from: 1.17, to: 1.45, label: "you" }, { from: 1.45, to: 1.6, label: "how" }, { from: 1.6, to: 1.66, label: "I" }] },
+    { name: "Line 3", clips: [{ from: 1.66, to: 1.97, label: "make" }, { from: 1.97, to: 2.4, label: "coffee" }, { from: 2.4, to: 2.62, label: "at" }, { from: 2.62, to: 2.97, label: "home" }] },
+  ]}
+/>
+
+Notice "I" at 0.5: a fiftieth of a second. Recognition times are estimates, so a style that shows one word at a time can flash words too briefly to read. Showing three or four words together hides that.
+
+## Make them free with FFmpeg
+
+The ASS subtitle format has karaoke tags built in. In the [Aegisub documentation](https://aegisub.org/docs/latest/ass_tags/), `\k` switches a word's colour and `\kf` sweeps it, with lengths in hundredths of a second.
+
+**1. Get one word per subtitle** with [whisper.cpp](/blog/whisper-cpp):
+
+```bash
+ffmpeg -i clip.mp4 -vn -ar 16000 -ac 1 -c:a pcm_s16le audio.wav
+whisper-cli -m model.bin -f audio.wav -ml 1 -sow -osrt -of words
+```
+
+**2. Save this as `karaoke.py`.** It groups the words in fours, for a 1080×1920 video:
+
+```python
+def secs(t):
+    h, m, s = t.replace(",", ".").split(":")
+    return int(h) * 3600 + int(m) * 60 + float(s)
+
+def stamp(t):
+    return f"{int(t // 3600)}:{int(t // 60 % 60):02}:{t % 60:05.2f}"
+
+words = []
+for block in open("words.srt", encoding="utf-8").read().split("\n\n"):
+    lines = block.strip().split("\n")
+    if len(lines) >= 3 and lines[2].strip():
+        start, end = lines[1].split(" --> ")
+        words.append((secs(start), secs(end), lines[2].strip()))
+
+print("""[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: K,Arial,88,&H0000E5FF,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,6,0,2,90,90,520,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text""")
+
+for i in range(0, len(words), 4):
+    group = words[i:i + 4]
+    text = ""
+    for n, (start, end, word) in enumerate(group):
+        until = group[n + 1][0] if n + 1 < len(group) else end
+        text += f"{{\\k{round((until - start) * 100)}}}{word} "
+    print(f"Dialogue: 0,{stamp(group[0][0])},{stamp(group[-1][1])},K,,0,0,0,,{text.strip()}")
+```
+
+**3. Build the file and burn it in:**
+
+```bash
+python3 karaoke.py > captions.ass
+ffmpeg -i clip.mp4 -vf "scale=1080:1920,ass=captions.ass" -c:v libx264 -crf 20 -pix_fmt yuv420p -c:a copy out.mp4
+```
+
+We ran this on a vertical clip of a barista with a computer voiceover, and got white lines filling with yellow. The `ass` filter needs an FFmpeg with libass. If yours says it has no such filter, see [burning subtitles into video](/blog/burn-subtitles-into-video).
+
+To restyle, edit the `Style` line: `88` is the text size in pixels, `&H0000E5FF` is the highlight colour (written blue-green-red, backwards from web colours), and `520` lifts the text from the bottom edge. For capitals, change `{word}` to `{word.upper()}`. For a smooth sweep, change `\\k` to `\\kf`.
+
+## Fix words and timing before you render
+
+Open `words.srt` in a text editor first. Correct misheard names there, then run the script again. Three edits solve most problems:
+
+- **A word flashes by.** Move its start earlier and end the word before it at the same moment.
+- **A line lingers into a pause.** Lower the end time of its last word.
+- **A phrase breaks badly.** Change the 4 in `range(0, len(words), 4)` and `words[i:i + 4]` to 3 or 5. For breaks at sentence ends, edit the script to start a new group after a full stop.
+
+Then render a single frame or a few seconds before the whole clip. A font that looks right on a laptop can be too small on a phone, and text over a white shirt can vanish without a thicker outline.
+
+For a horizontal video, set `PlayResX` to 1920 and `PlayResY` to 1080, drop the `scale` filter, and lower `MarginV` to around 100.
+
+## When an app is the better choice
+
+The script gives you colour changes, not bouncing words, emoji or sound effects. If you want those without keyframing each word, caption apps are quicker. Choppity, VEED and Opus Clip all offer animated presets; check each one's current limits on export length and watermarks before you upload a long video.
+
+[Submagic alternatives](/blog/submagic-alternative) compares caption tools in more detail. Sam, our editor, adds captions when you ask an agent such as Claude Code, and runs on your computer. It is a tool for talking videos, not a preset gallery.
+
+## Readability rules worth keeping
+
+- One line, or two short ones. Never a paragraph.
+- High contrast, with an outline or box.
+- One highlight colour. More reads as noise.
+- Keep clear of the app's buttons and description; the [TikTok safe zone](/blog/tiktok-safe-zone) guide shows where those sit.
+- Watch once on a phone with the sound off. That is how you catch the wrong word.
+
+## Common questions
+
+### How do I add karaoke captions?
+
+Use an app with a karaoke preset, or the three steps above. Either way the word times come from speech recognition, so proofread them.
+
+### Are animated captions good for accessibility?
+
+They can be hard to follow. Offer a normal caption track too where the platform allows it, and avoid fast flashing single words.
+
+### Can I animate captions in Premiere Pro?
+
+Yes, with text animation presets and templates on top of its transcript. It is more manual than a caption app, and more controllable.

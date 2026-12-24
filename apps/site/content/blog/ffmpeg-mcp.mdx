@@ -1,0 +1,150 @@
+export const meta = {
+  title: "FFmpeg MCP servers: what they add, and one trap",
+  description: "Which FFmpeg MCP server to use with an AI agent, and our test showing how a fast trim can leave cut footage inside the output file.",
+  topic: "agents",
+  keyword: "ffmpeg mcp",
+  date: "2026-12-24",
+};
+
+<Answer>
+An FFmpeg MCP server wraps FFmpeg commands as tools an AI agent can call. It helps agents that have no terminal, such as desktop chat apps. **If your agent can already run commands, like Claude Code, you may not need one.** Either way, check how it trims: the fast method can keep footage you asked to remove.
+</Answer>
+
+## Do you need a server at all?
+
+An agent with a shell can write FFmpeg commands itself. A server earns its place in two cases: your app can only call tools, or you want the agent limited to a fixed set of safe actions instead of any command.
+
+<Picker
+  questions={[
+    { q: "Can your AI app run terminal commands?", options: [{ label: "Yes", points: { shell: 3 } }, { label: "No", points: { server: 3 } }] },
+    { q: "Do you want to limit what it can run?", options: [{ label: "Yes, fixed actions only", points: { server: 2 } }, { label: "No, I review commands", points: { shell: 2 } }] },
+  ]}
+  results={{
+    shell: { title: "Skip the server", body: "Install FFmpeg and ask the agent to show each command before running it." },
+    server: { title: "Use an FFmpeg MCP server", body: "Pick one whose tools cover your jobs, and read how it builds its commands." },
+  }}
+/>
+
+## The servers, and what each can do
+
+None of these comes from the FFmpeg project. We read their code and pages on December 24, 2026 and did not run them.
+
+| Server | Tools | Licence | Last commit |
+| --- | --- | --- | --- |
+| [kajisho5/ffmpeg-skill](https://github.com/kajisho5/ffmpeg-skill) | An agent skill with an MCP adapter: 41 tools, 12 listed over MCP by default | MIT | December 2026 |
+| [video-creator/ffmpeg-mcp](https://github.com/video-creator/ffmpeg-mcp) | Find, inspect, trim, join, overlay, scale, frames, play | MIT | May 2026 |
+| [misbahsy/video-audio-mcp](https://github.com/misbahsy/video-audio-mcp) | Over 25: formats, audio, subtitles, b-roll, silence removal | MIT | May 2025 |
+| [egoist/ffmpeg-mcp](https://github.com/egoist/ffmpeg-mcp) | Two: speed up, extract audio | README says MIT | March 2025 |
+
+A different server, `bitscorp-mcp/mcp-ffmpeg`, has open reports of command injection through file paths ([issue 8](https://github.com/bitscorp-mcp/mcp-ffmpeg/issues/8)). Leave it alone until they are fixed.
+
+None of them knows which sentence matters. `ffmpeg-skill` can transcribe if you install a local speech engine; the others in the table are about files, not speech.
+
+## FFmpeg with an AI agent: the trim trap
+
+`misbahsy/video-audio-mcp` trims by first trying FFmpeg's stream copy (`-c copy`), which is fast and lossless. Plenty of agents write the same command. We ran that pattern on a 32.5 second H.264 clip with sound, asking for seconds 7 to 12:
+
+```bash
+ffmpeg -ss 7 -to 12 -i demo.mp4 -c copy copy.mp4
+ffmpeg -ss 7 -to 12 -i demo.mp4 -c:v libx264 -crf 18 -c:a aac enc.mp4
+```
+
+Then we counted video frames twice, once normally and once telling FFmpeg to ignore the edit list, the note inside an MP4 that says which part to show:
+
+```bash
+ffmpeg -i copy.mp4 -map 0:v -f null -
+ffmpeg -ignore_editlist 1 -i copy.mp4 -map 0:v -f null -
+```
+
+<Bars
+  caption="Video frames for a 5 second request at 30 frames a second. 150 is correct."
+  source="our test, FFmpeg 9.0.2 on an Apple M4 Pro, December 2026"
+  unit=" frames"
+  rows={[
+    { label: "Stream copy, as played", value: 152 },
+    { label: "Stream copy, stored in the file", value: 262, strong: true },
+    { label: "Re-encode, as played", value: 150 },
+    { label: "Re-encode, stored in the file", value: 150 },
+  ]}
+/>
+
+The copied file played about right, with a reported length of 5.13 seconds. But it carried 262 frames. A copy can only start at a keyframe, a complete picture that later frames build on. This clip's nearest one before 7 seconds is at 3.33, so more than three seconds of footage we "removed" stayed in the file.
+
+<Timeline
+  length={12}
+  caption="What a stream copy from 7 to 12 seconds keeps."
+  tracks={[
+    { name: "You asked", clips: [{ from: 7, to: 12, label: "Kept" }] },
+    { name: "In the file", clips: [{ from: 3.33, to: 7, label: "Hidden", tone: "cut" }, { from: 7, to: 12, label: "Plays" }] },
+  ]}
+/>
+
+That matters if you trimmed out a client's name, a password on screen or a bad take. Software that ignores the edit list will show it. When the cut must be real, re-encode. It takes longer and costs a little quality, and the file we made this way held exactly 150 frames.
+
+<FfmpegBuilder op="trim" />
+
+## A second trap: joining clips that don't match
+
+Agents also reach for stream copy to join files. We joined a 15.7 second clip at 360 by 640 and about 24 frames a second to an 8.4 second one at 540 by 960 and 30, using the concat demuxer:
+
+```bash
+ffmpeg -f concat -safe 0 -i list.txt -c copy joined.mp4
+```
+
+FFmpeg exited with success. The result should have been about 24 seconds long. It reported 15.7. All the frames of the second clip were in the file, but their timestamps were broken, so they were crammed into an instant. An agent that only checks the exit code would tell you the join worked.
+
+Re-encoding with one size and frame rate gave the right 24.17 seconds:
+
+```bash
+ffmpeg -i take.mp4 -i trim.mp4 -filter_complex "[0:v]scale=540:960,fps=30,setsar=1[a];[1:v]scale=540:960,fps=30,setsar=1[b];[a][b]concat=n=2:v=1:a=0[v]" -map "[v]" fixed.mp4
+```
+
+Those two inputs have no sound. With audio you need `a=1` and an audio stream from every clip, and a silent clip makes the command fail until you add a silent track. The [concat documentation](https://ffmpeg.org/ffmpeg-formats.html) says stream copying needs files with matching streams.
+
+## A request that forces a check
+
+Whichever server or shell you use, ask for the proof along with the edit:
+
+```text
+Trim interview.mp4 from 1:10 to 2:40 and re-encode. Then run ffprobe on the output and tell me its duration, size and streams. Extract the first and last frame as images and look at them.
+```
+
+The duration check catches both traps above. The two frames catch a cut that starts mid-blink or lands on the wrong shot. If your server has no probe or frame tool, that is a good reason to pick another.
+
+Long files are the other thing to plan for. Re-encoding an hour of video takes far longer than copying it, and some clients stop waiting for a tool that runs too long. Test on a short file first, then run the big job in a terminal if the app gives up.
+
+## Safe setup
+
+A local FFmpeg MCP server is a program that reads and writes your files. Three habits are enough for most people:
+
+- Read how it calls FFmpeg. A list of arguments is safer than one string handed to a shell. See the [MCP security guidance](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices).
+- Work in a folder of copies.
+- Ask the agent to report the command and probe the result with `ffprobe` after every change.
+
+FFmpeg itself has [documentation for `-ss`](https://ffmpeg.org/ffmpeg.html) that explains how seeking and copying interact.
+
+## Installing one
+
+The steps follow the same shape for every server. Install FFmpeg first and confirm `ffmpeg -version` works in a terminal. Then add the server to your AI app: `egoist/ffmpeg-mcp` runs with `npx -y ffmpeg-mcp`, and `video-creator/ffmpeg-mcp` is cloned and run with `uv`. `ffmpeg-skill` installs as a skill with `npx ffmpeg-skill setup`; its MCP server is a Python file you point your app at, as its README shows. Restart the app and ask it to list the server's tools before you ask for an edit.
+
+If the tools don't appear, the usual cause is that the app can't find FFmpeg or Node. Desktop apps don't always see the same PATH as your terminal, so giving the full path in the configuration helps. `egoist/ffmpeg-mcp` reads an `FFMPEG_PATH` variable for exactly that.
+
+Match the server to your jobs rather than the longest list. If all you do is shrink files and pull audio, two or three tools are enough. If you want captions and vertical versions, you need one that says it does both, and you should test each on a short clip before trusting it with a batch.
+
+## When FFmpeg is not the whole job
+
+For commands to run yourself, use our [FFmpeg cheat sheet](/blog/ffmpeg-cheat-sheet). If you want cuts chosen from what was said, you need transcription on top, as in [text-based video editing](/blog/text-based-video-editing). Sam, our own MCP server, adds that: word timings, cuts on whole words and captions, using FFmpeg and whisper.cpp. It is more than a wrapper and more to install, so for a single trim it is the wrong choice. The wider field is in [video editing MCP servers](/blog/video-editing-mcp).
+
+## Common questions
+
+### Is there an official FFmpeg MCP server?
+
+No. FFmpeg publishes the command line tool. Every MCP wrapper is someone else's project.
+
+### Is an FFmpeg MCP server free?
+
+The ones listed are free and open source. FFmpeg is free too. Your AI app may charge.
+
+### Why did my trimmed clip come out longer than I asked?
+
+Most likely a stream copy starting at an earlier keyframe. Re-encode, or move the cut to a keyframe.

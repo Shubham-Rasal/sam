@@ -1,0 +1,148 @@
+export const meta = {
+  title: "Agentic video editing: how it works, with a real trace",
+  description: "What makes a video editing agent different from AI buttons, the loop it runs, a timed trace of real tool calls, and how to test one.",
+  topic: "agents",
+  keyword: "agentic video editing",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Agentic video editing means you give an AI a goal and it carries out the edit itself:** it reads the footage, decides on steps, runs editing tools, checks the result and fixes it. An AI feature does one operation when you click. An agent chooses which operations to run, in what order, and why.
+</Answer>
+
+## Agent, AI feature or template?
+
+The word is on many products, so test the behaviour and not the label.
+
+| | What you give it | Who decides the steps | Can it check its own result? |
+| --- | --- | --- | --- |
+| AI feature | A click on "remove silence" | You | No |
+| Template maker | A clip and a style | The template | No |
+| Video editing agent | A goal in words | The model | Yes, if it has tools to look and measure |
+
+The last column is the real line. Without a way to re-read the output, software can act but can't notice it got something wrong.
+
+Take one request, "cut this down to the good part". A button can't act on it, because "good" isn't an operation. A template ignores it. An agent has to turn it into questions it can answer from the footage: which sentences make sense alone, where the speaker stumbles, how long the result may be. Then it commits to ranges and runs them.
+
+## The loop inside a video editing agent
+
+<Flow
+  caption="The agent repeats the last steps until the checks pass or you step in."
+  steps={[
+    { title: "Perceive", text: "Transcript, stills, loudness" },
+    { title: "Plan", text: "Which parts, what order" },
+    { title: "Act", text: "Call an editing tool" },
+    { title: "Verify", text: "Read and measure the output" },
+    { title: "Hand back", text: "You watch and give notes" },
+  ]}
+/>
+
+**Perceive.** Today's agents mostly don't watch video the way you do. They work from a transcript with word times, from still frames and from measurements. Some models can sample frames from an uploaded file, but sampling still misses quick motion.
+
+**Plan.** The model turns "make this a tight reel" into ranges to keep, a crop, captions and sound.
+
+**Act.** Tools do the work. A tool is a named action with defined inputs, often served through [MCP](https://modelcontextprotocol.io/), the common way assistants connect to programs.
+
+**Verify.** The agent looks at what it made. This step is what separates a reliable one from a confident one.
+
+## A trace you can inspect
+
+We ran one pass of that loop with Sam, our editing tool, on a test clip: stock footage with a computer voice that says "um" and leaves gaps. We called the tools from a script and chose the ranges from the transcript, standing in for the model. So this shows the tools and the checks, not a model's judgment.
+
+| Step | Tool | What came back | Time |
+| --- | --- | --- | --- |
+| Perceive | `transcribe` | 31 words with times | 2.3 s |
+| Perceive | `measure_loudness` | -16.8 LUFS | 0.1 s |
+| Act | `cut_video`, 5 ranges | 15.7 s became 6.8 s | 3.2 s |
+| Verify | `measure_loudness` | -14.4 LUFS | 0.1 s |
+| Verify | `transcribe` the export | 25 words, the ones we kept | 1.5 s |
+
+Times are from one Mac and one short clip, and they grow with length and load. Notice the last row. Comparing the words in the export with the words you meant to keep is a cheap, strict test for a clipped syllable or a dropped line.
+
+Also notice what it can't catch: whether the close crop looks good, or whether cutting the sign-off was what you wanted. For a run with a real model choosing, our [Claude video editing workflow](/blog/claude-video-editing) has the numbers from a recorded session.
+
+<Timeline
+  length={15.7}
+  caption="The plan the tools carried out: kept ranges over the source."
+  tracks={[
+    { name: "Keep", clips: [{ from: 0.6, to: 2.9, label: "A" }, { from: 4.7, to: 5.9, label: "B" }, { from: 6.8, to: 7.6, label: "C" }, { from: 8.3, to: 9.6, label: "D" }, { from: 11.2, to: 12.4, label: "E" }] },
+    { name: "Zoom", clips: [{ from: 4.7, to: 5.9, tone: "soft", label: "115%" }, { from: 8.3, to: 9.6, tone: "soft", label: "115%" }] },
+  ]}
+/>
+
+The zoom row is an editing decision built into the tool: every other piece is framed closer, so a jump reads as a change of shot. You can see that idea on its own:
+
+<JumpCut />
+
+The guide to the [jump cut](/blog/jump-cut) explains when to hide one and when to show it.
+
+## What an agent needs from you
+
+An agent is only as good as what it can check, so give it checkable limits:
+
+- **A length.** "Under 30 seconds" can be measured; "short" can't.
+- **A format.** Vertical or horizontal, and where it will be posted.
+- **What must survive.** A sentence, a price, a name.
+- **What it may not do.** No music, no stock footage, don't reorder the argument.
+- **When to stop and ask.** Before adding graphics, or before anything paid.
+
+With these, "verify" has something to verify against. Without them the agent grades its own work against its own taste, which is how you get a confident edit you didn't want. A written style note that you paste in every time, or keep as a skill, does the same job across videos.
+
+## How much should you hand over?
+
+<Sides
+  caption="Three ways to work with the same agent."
+  items={[
+    { title: "Assistant", points: ["It suggests cuts", "You make them", "Good for work where taste matters most"] },
+    { title: "Pair editor", points: ["It cuts and shows you", "You give timed notes", "Good default for talking videos"], pick: true },
+    { title: "Batch worker", points: ["It runs a fixed recipe on many files", "You spot-check", "Only after the recipe has proven itself"] },
+  ]}
+/>
+
+Move to the right slowly. A mistake in one reel is a note; the same mistake across forty is a bad afternoon. If volume is your aim, read about [automating video editing](/blog/automate-video-editing).
+
+## How to test a video editing agent
+
+Use one short clip of your own with known problems, and score any product on the same list.
+
+<Checklist
+  title="Agent trial on your own footage"
+  items={[
+    "It said what it planned before changing anything",
+    "Ums and false starts are gone and no word is clipped",
+    "A note with a timestamp changed only that spot",
+    "It reported a failure plainly instead of claiming success",
+    "The original file is untouched",
+    "You know what was uploaded and where",
+    "You can undo or keep earlier versions",
+  ]}
+/>
+
+The fourth item matters more than it sounds. In our recorded session one b-roll cut failed because the clip had no sound. An agent that says so and works around it is usable; one that reports success is not.
+
+## Where the field is heading
+
+Investors and researchers are both working on it. Andreessen Horowitz argued in January 2026 that [agents would take over much of the editing grind](https://a16z.com/its-time-for-agentic-video-editing/). The open [VideoAgent](https://github.com/HKUDS/VideoAgent) project, from an EMNLP 2026 paper, combines video understanding, editing and remaking in one framework. Both are worth reading, and neither tells you how a tool handles your footage. Only your test does.
+
+## Where agents still struggle
+
+- Stories told by the picture: action, dance, comedy timed on a look.
+- Taste that you haven't put into words.
+- Long, messy shoots with many cameras and no clear speech.
+- Knowing what's true. An agent will caption a wrong number confidently.
+
+Stay the one who approves. You're responsible for what gets posted, including rights to the music and clips.
+
+## Common questions
+
+### What is an AI video editing agent?
+
+Software where a language model plans an edit and carries it out with tools, then checks and revises. A single automatic filter isn't one.
+
+### Can I run a video editing agent for free?
+
+Editing tools can be free, including Sam. The model driving them usually needs a paid plan or API credit, or you can look at [open source AI video editors](/blog/open-source-ai-video-editor).
+
+### Is agentic editing the same as vibe editing?
+
+They overlap. Agentic describes how the software works; [vibe editing](/blog/vibe-editing) describes how you talk to it.

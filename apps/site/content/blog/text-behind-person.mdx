@@ -1,0 +1,111 @@
+export const meta = {
+  title: "Text behind image or video: put words behind a person",
+  description: "Try the text behind image effect live, then do it on video: the three layers, app steps, free local commands and our render times.",
+  topic: "editing",
+  keyword: "text behind image",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To put text behind an image subject, stack three layers: the original picture, your text above it, and a cut-out copy of the person on top.** A background remover makes the cut-out. Video works the same way, except the cut-out is made for every frame. Keep most of each letter visible, or the word stops being readable.
+</Answer>
+
+Type a word, move it, then flip it in front to see what the cut-out is doing.
+
+<TextBehind />
+
+## Why it works
+
+<Layers
+  caption="Top to bottom. The text is sandwiched."
+  items={[
+    { title: "Person", text: "A copy of the picture with the background removed" },
+    { title: "Text", text: "Big, heavy and simple" },
+    { title: "Picture", text: "The untouched original" },
+  ]}
+/>
+
+Nothing in the background is erased. The top copy lines up exactly with the person underneath, so you only notice that the words pass behind them. That makes the flat picture feel as if it has depth.
+
+## Make a text behind image
+
+Free online makers upload your photo, cut out the subject and let you type. They are the quickest route for one picture. Check what happens to your upload and whether the download carries a watermark. Some design tools offer the effect too; check which parts your plan includes.
+
+By hand, in any editor with layers:
+
+1. Open the photo and add your text.
+2. Duplicate the photo, move the copy above the text.
+3. Run background removal on the copy.
+4. Do not move or resize the copy, or the edges will double.
+
+## Text behind a person in video
+
+[CapCut's guide](https://www.capcut.com/resource/how-to-put-text-behind-a-person-in-capcut) uses the same stack: the clip, a text layer, then the same clip again on top, aligned to the start, with Remove background applied. We did not test CapCut for this article.
+
+On your own computer, the open source route is two commands. We used `hyperframes remove-background`, a free local tool that Sam also relies on, then stacked the layers with ffmpeg. `text.png` is a transparent image of the word at the video's size, made in any design tool.
+
+```bash
+hyperframes remove-background clip.mp4 -o person.webm
+ffmpeg -i clip.mp4 -i text.png -c:v libvpx-vp9 -i person.webm -filter_complex \
+"[0:v][1:v]overlay[bg];[bg][2:v]overlay=shortest=1" -c:v libx264 -pix_fmt yuv420p behind.mp4
+```
+
+The `-c:v libvpx-vp9` before `person.webm` matters: it tells ffmpeg to use a decoder that reads the transparency.
+
+### What it cost in time
+
+On an M4 Pro Mac, with a 2 second 540×960 clip of 48 frames:
+
+<Bars
+  caption="Seconds for each stage."
+  source="our test, December 2026, one run"
+  unit=" s"
+  rows={[
+    { label: "Cut out the person (model time)", value: 28.8, strong: true },
+    { label: "Stack the three layers", value: 2.2 },
+  ]}
+/>
+
+The cut-out ran at 1.7 frames a second, so a 30 second clip at 30 frames would take close to 9 minutes at that rate. A single still took 2.6 seconds of processing, or about 21 seconds including start-up. Your computer will differ. Only do the cut-out for the seconds that have text behind.
+
+The same test showed a design problem. We set "POUR" in a tall font at head height, and the speaker's head covered the O. The frame read "P UR". Raising the word, or choosing one where the head covers a gap, fixes it.
+
+## Make it look right
+
+- **Short words.** One or two, in a heavy font.
+- **Cover little.** Hide part of one or two letters, never a whole one.
+- **Contrast.** White over a mid-toned wall works; white over a white wall vanishes.
+- **A still camera.** Fixed text behind a swaying frame looks pasted on.
+- **Check hair and hands.** Fast hands and loose hair give the cut-out the most trouble. Pause on those frames.
+
+This model finds people. Objects you hold or a table in front of you may not be part of the cut-out, so text would pass over them.
+
+## Animating the words
+
+Because the text is its own layer, you can move it while the person stays put. Simple moves hold up best: the word rises from behind a shoulder, grows slowly, or appears on the beat it is spoken. In most editors that is two keyframes on the text layer. Let it sit long enough to be read twice, then remove it on a cut.
+
+With ffmpeg, the [overlay filter](https://ffmpeg.org/ffmpeg-filters.html#overlay-1) accepts a time expression for position. Changing the first overlay to `overlay=y='max(0,200-400*t)'` slides the whole text layer up into place over half a second. We did not include that variant in the timing above.
+
+## When the cut-out flickers
+
+Edges that shimmer from frame to frame come from the model deciding each frame separately. Things that help: more light on you, clothes that differ from the wall, less motion blur from a faster shutter, and less movement while the text is visible. If one patch keeps failing, put the word somewhere that patch never touches, since the cut-out only shows where it overlaps the letters.
+
+Also check resolution and frame rate before stacking. The cut-out file should match the original clip frame for frame. If you trim or change speed, do it first and make the cut-out from the trimmed file, or the two copies will slide apart and you will see a ghost edge around yourself.
+
+## Where to use it
+
+Thumbnails, the opening second of a short video and section titles in a [talking head video](/blog/talking-head-video) are the natural places. Keep the words clear of app buttons on vertical posts; the [TikTok safe zone](/blog/tiktok-safe-zone) shows where those sit. For a different kind of attention grabber in the first seconds, see [hook examples](/blog/hook-examples). Sam can do the video version when you ask it to put a word behind you; inspect the edges before you post. More free options for the rest of the edit are in [how to edit videos for free](/blog/how-to-edit-videos-for-free).
+
+## Common questions
+
+### Can I do this without a green screen?
+
+Yes. Background removal models separate a person from an ordinary room. A plain wall that differs from your clothes gives cleaner edges.
+
+### Why is there a halo around the person?
+
+The cut-out edge includes a little old background. It shows most when the text colour differs sharply from that background. Try another colour or better light behind you.
+
+### Does it work with animals or products?
+
+Some tools detect any foreground subject. The human-only model we used is meant for people, so choose a general one for objects and pets.

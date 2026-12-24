@@ -1,0 +1,170 @@
+export const meta = {
+  title: "Descript pricing 2026: plans, limits, cost per hour",
+  description: "Descript pricing for December 2026: is Descript free, what each plan includes, cost per media hour, how AI credits run out and which plan to take.",
+  topic: "tools",
+  keyword: "descript pricing",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Descript has a free plan, then Hobbyist at $16, Creator at $24 and Business at $50 per person a month, billed yearly.** Month to month they are $24, $35 and $65. Free gives 60 media minutes a month, 100 AI credits once, and 720p exports with a watermark. Prices are from Descript's site, December 2026.
+</Answer>
+
+## Plans at a glance
+
+<DataTable
+  columns={["Plan", "Yearly, per month", "Monthly", "Media hours a month", "AI credits", "Best export", "Watermark"]}
+  rows={[
+    ["Free", "$0", "$0", 1, "100 once", "720p", true],
+    ["Hobbyist", "$16", "$24", 10, "400 a month", "1080p", false],
+    ["Creator", "$24", "$35", 30, "800 a month", "4K", false],
+    ["Business", "$50", "$65", 40, "1500 a month", "4K", false],
+  ]}
+  note="Per person. Enterprise is priced on request. Source: descript.com/pricing, checked December 2026."
+/>
+
+The source is the [official pricing page](https://www.descript.com/pricing), which also has the full feature grid. Creator allows a team of up to 3 and Business up to 5, with each seat billed separately. Students, educators and non-profits can apply for special rates.
+
+## Is Descript free?
+
+There is a real free plan and it needs no card. It is good for learning how editing by transcript feels and for judging transcription of your own voice. It is not good for publishing:
+
+- Exports are 720p and carry a watermark.
+- You get one hour of media a month.
+- The 100 AI credits are a one-time grant. They don't come back next month.
+- Most AI tools are marked "Limited".
+- Cloud storage is 5 GB.
+
+## What one media hour costs
+
+Media minutes are spent when you upload or record, whether or not the clip ends up in your video. This table divides each plan's price by its allowance, assuming you use all of it.
+
+<Bars
+  caption="Price per included media hour on yearly billing."
+  source="our arithmetic on Descript's December 2026 list prices"
+  prefix="$"
+  rows={[
+    { label: "Hobbyist: $16 for 10 hours", value: 1.6 },
+    { label: "Creator: $24 for 30 hours", value: 0.8, strong: true },
+    { label: "Business: $50 for 40 hours", value: 1.25 },
+  ]}
+/>
+
+Creator is the cheapest per hour. Business costs more per hour because you are paying for team brand tools, translation and dubbing, and priority support.
+
+The cheap rate only counts if you use the hours. Unused minutes and credits [do not roll over](https://help.descript.com/billing-payments-plans/track-and-understand-your-media-minutes-and-ai-credits). Someone who uploads 4 hours a month pays $4 per used hour on Hobbyist and $6 on Creator.
+
+## Work out your own month
+
+Add up the length of every file you upload, not the length of what you publish.
+
+| You make each month | Raw media | Plan that fits |
+| --- | --- | --- |
+| Four 10 minute videos, 30 minutes raw each | 2 hours | Hobbyist |
+| Weekly podcast, 75 minutes recorded | About 5 hours | Hobbyist |
+| The same podcast with separate tracks, or daily videos | Check your Usage tab | Likely Creator |
+| Several hosts or heavy AI use | Varies | Creator or Business |
+
+For recording in Rooms, Descript counts the length of the session, not each participant, so a one hour call with five people uses 60 minutes. For separately uploaded files, watch the Usage tab on your first project and multiply.
+
+If you plan from a script, this turns word count into running time:
+
+<ScriptTimer wpm={150} />
+
+## How AI credits run out
+
+Credits pay for Studio Sound, filler word removal, green screen, eye contact, generated media and Underlord, the chat assistant. Longer media costs more. Descript says Studio Sound and Remove Filler Words cost at most 30 credits each per file, however long it is. Underlord has no fixed price per request, because it depends on the model and the work.
+
+<Flow
+  caption="Where one editing request can spend credits."
+  steps={[
+    { title: "You ask", text: "A request to Underlord" },
+    { title: "It plans", text: "The assistant uses credits" },
+    { title: "It applies tools", text: "Each tool uses credits too" },
+    { title: "Check Usage", text: "See what that run cost" },
+  ]}
+/>
+
+If you run out, [top ups](https://help.descript.com/billing-payments-plans/top-ups) are sold only on Creator and Business. They are shared across the workspace, used after your monthly allowance, and expire after 12 months. On Free and Hobbyist, your options are to wait for renewal or change plan.
+
+## Three ways people overspend
+
+**Uploading everything.** A two hour raw file costs two hours, even if you publish six minutes. Trim the obvious dead start and end before you import. A free cut with QuickTime or ffmpeg takes a minute.
+
+**Applying paid effects twice.** Run cleanup on the file you intend to keep. Trying Studio Sound on several takes you will discard spends credits on each.
+
+**Buying seats for reviewers.** Someone who only comments or watches doesn't need an editor seat. Check the role before adding them, since editor seats are billed.
+
+## Which plan, in one pass
+
+<Picker
+  questions={[
+    { q: "Raw media you upload or record each month?", options: [
+      { label: "Under 1 hour", points: { free: 2, hob: 1 } },
+      { label: "1 to 10 hours", points: { hob: 4 } },
+      { label: "10 to 30 hours", points: { cre: 5 } },
+      { label: "Over 30 hours", points: { bus: 6 } },
+    ] },
+    { q: "Do you publish the exports?", options: [
+      { label: "Yes, so no watermark", points: { hob: 2, cre: 1, bus: 1 } },
+      { label: "No, just trying it", points: { free: 4 } },
+    ] },
+    { q: "Need 4K or top ups?", options: [
+      { label: "No", points: { hob: 1, free: 1 } },
+      { label: "Yes", points: { cre: 4 } },
+    ] },
+    { q: "Need dubbing or a team brand kit?", options: [
+      { label: "No", points: { cre: 1, hob: 1 } },
+      { label: "Yes", points: { bus: 6 } },
+    ] },
+  ]}
+  results={{
+    free: { title: "Free", body: "Enough to learn the tool. Exports are watermarked." },
+    hob: { title: "Hobbyist", body: "10 hours and 1080p without a watermark." },
+    cre: { title: "Creator", body: "30 hours, 4K and access to top ups." },
+    bus: { title: "Business", body: "40 hours, translation and team controls." },
+  }}
+/>
+
+The recording limit is separate from media hours. The pricing page lists remote recording sessions of 2 hours on Free, 5 hours a month on Hobbyist, 15 on Creator and 25 on Business. A podcaster can hit that before anything else, so check it against your schedule.
+
+Projects are unlimited on every plan. File size is not: the page lists up to 1 GB per upload on Free, 10 GB on Hobbyist, 20 GB on Creator and 50 GB on Business. Long 4K camera files run into the lower numbers quickly, and our [file size tips for video](/blog/compress-video-for-discord) show how to estimate a file before you upload it.
+
+## Yearly or monthly
+
+Yearly billing saves $96 a year on Hobbyist, $132 on Creator and $180 on Business, per seat. Start monthly if you have not yet seen how fast you use hours and credits. One month of real use tells you more than any table.
+
+## Before you pay
+
+<Checklist
+  title="Before buying a Descript plan"
+  items={[
+    "Tested transcription on my own voice and room",
+    "Added up a month of raw media, not finished videos",
+    "Checked that the export resolution is enough",
+    "Seen what one AI request costs in the Usage tab",
+    "Read the cancellation and renewal terms at checkout",
+  ]}
+/>
+
+## Cheaper ways to do one part of it
+
+If you only need one feature, you may not need the subscription. [Removing filler words](/blog/remove-filler-words) and [transcribing a video](/blog/how-to-transcribe-a-video) both have free routes. A fuller list of replacements is in [Descript alternatives](/blog/descript-alternative). Our own tool, Sam, is free and cuts by transcript on your computer through an AI agent you pay for separately. It has no remote recording or team workspace.
+
+## Common questions
+
+### Is Descript free forever?
+
+The free plan has no stated end date, with a monthly media allowance. The AI credits are given once.
+
+### What happens when my media minutes run out?
+
+You wait for the allowance to reset at renewal, buy a top up on Creator or Business, or move to a bigger plan.
+
+### Does Descript charge per seat?
+
+Yes. Each editor seat adds its own media minutes and credits to a shared pool. Viewers cannot use features that spend them.
+
+### Which plan removes the watermark?
+
+Hobbyist and every plan above it.

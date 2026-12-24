@@ -1,0 +1,108 @@
+export const meta = {
+  title: "iMovie alternative: what to use when you outgrow it",
+  description: "Vertical video, captions, more tracks or Windows: the iMovie alternative for each wall you hit, plus a free fix if vertical is the only problem.",
+  topic: "tools",
+  keyword: "imovie alternative",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Which iMovie alternative you need depends on the wall you hit.** For vertical videos with captions, try a short-form editor such as CapCut. For more tracks and colour control, DaVinci Resolve is free. On Windows, start with Clipchamp. If you only need one widescreen export turned vertical, a single free command does it without changing editors.
+</Answer>
+
+iMovie is still looked after: Apple shipped version 10.4.7 for Mac in December 2026, free, for macOS 26.6 or later, according to its [App Store listing](https://apps.apple.com/us/app/imovie/id408981434). Leaving makes sense when it can't do something, not because it is abandoned. If it still does your job, keep it.
+
+## The walls people hit
+
+### Vertical video
+
+iMovie for Mac works in a widescreen frame. Apple's [cropping guide](https://support.apple.com/guide/imovie/crop-clips-mova56757e7e/mac) says the crop box is locked to 16:9. A phone clip filmed upright ends up with black bars on the sides, or cropped to a wide slice of your face.
+
+### Captions
+
+You can type titles onto the picture one by one. For a two minute talking video that is dozens of titles to time by hand.
+
+### Layers
+
+Cutaways, picture-in-picture, split screen and green screen are all there. A stack of several graphics, b-roll and text over one shot is where it runs out.
+
+<Timeline
+  length={20}
+  caption="A common short video, as layers. The more of these rows you need, the sooner iMovie feels small."
+  tracks={[
+    { name: "Captions", clips: [{ from: 0, to: 20, label: "Every spoken line" }] },
+    { name: "Logo", clips: [{ from: 0, to: 20, label: "Corner" }] },
+    { name: "B-roll", clips: [{ from: 6, to: 10, label: "Close-up" }, { from: 14, to: 17, label: "Screen" }] },
+    { name: "Talking", clips: [{ from: 0, to: 20, label: "Main take" }] },
+    { name: "Music", clips: [{ from: 0, to: 20, label: "Low" }] },
+  ]}
+/>
+
+## If vertical is the only problem
+
+Edit in iMovie, export, then crop the middle out with [FFmpeg](https://ffmpeg.org/):
+
+```bash
+ffmpeg -i widescreen.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920" -c:v libx264 -crf 18 -c:a copy vertical.mp4
+```
+
+We ran this on 8 seconds of a 1920x1080 film and got a 1080x1920 file with the sound copied over. Know what it costs: only about a third of the width survives, and it is then enlarged, so the picture gets softer. It also assumes the subject stays in the centre. Drag the frame here to see what gets lost:
+
+<Reframe />
+
+Filming upright in the first place beats any crop. More options are in [converting horizontal video to vertical](/blog/convert-horizontal-video-to-vertical).
+
+## iMovie alternatives by what you need
+
+| You need | Try | Cost | Catch |
+| --- | --- | --- | --- |
+| Vertical clips with captions | [CapCut](https://www.capcut.com/) | Free tier, paid Pro | Some features are Pro only |
+| Tracks, colour, sound | [DaVinci Resolve](https://www.blackmagicdesign.com/products/davinciresolve) | Free; Studio $295 once | Big program to learn |
+| Apple's next step | [Final Cut Pro](https://www.apple.com/final-cut-pro/) | $299.99 once, or subscription | Mac and iPad only |
+| Editing on Windows | [Clipchamp](https://clipchamp.com/en/pricing/) | Free at 1080p, no watermark | 4K needs Microsoft 365 |
+| Open source | [Kdenlive](https://kdenlive.org/) | Free | Less friendly at first |
+
+Prices and limits are as of December 2026. We compiled these from the makers' pages and did not test each editor side by side.
+
+**Final Cut Pro** has one advantage no other option has: iMovie can send a project straight to it, so your current edit comes with you. Its captions can be generated from speech. **Resolve** is the pick if you don't want to pay and don't mind learning. **Clipchamp** is the nearest to iMovie's simplicity for someone who switched to a PC, and its free plan includes AI subtitles.
+
+If you are choosing among these on a Mac, [how to edit videos on Mac](/blog/how-to-edit-videos-on-mac) walks through the built-in tools first.
+
+## If captions are the only problem
+
+You can keep iMovie for the edit and make the subtitle text elsewhere. A subtitle file holds each line with its start and end time, and YouTube and many players accept it as an upload next to your video, so nothing has to be drawn onto the picture. [Making an SRT file](/blog/srt-file) shows the format, and [transcribing a video](/blog/how-to-transcribe-a-video) covers free ways to get the words.
+
+That doesn't help on short-video apps where viewers expect words burned into the frame. There, a short-form editor saves far more time than typing titles.
+
+## Your first hour in a new editor
+
+Pick a clip under a minute and do the whole job on it: import, cut out the mistakes, add one title, lower the music under the voice, export. Don't watch a ten hour course first. The export is the step that shows whether the editor suits you, because it is where watermarks, resolution limits and paid features appear.
+
+On an iPhone, the choice is different. The current iMovie for iOS asks for iOS 27, so an older phone may only be offered an earlier version or a different app.
+
+## Asking for the edit instead
+
+There is another route if your videos are mostly you talking. Sam is the tool we make: you tell Claude Code, Codex, Cursor, Antigravity or OpenCode what you want, and it crops to vertical around your face, captions the words, cuts pauses and renders on your computer. It is free apart from the agent.
+
+It is a poor fit for family montages, travel videos set to music and trailers, which is exactly where iMovie is good. It also takes some setup: Node, FFmpeg and a speech model. There is a Mac app for Apple silicon that is easier to look at, though it still needs one of those agents for its chat and is early.
+
+## Before you switch
+
+- Finish current projects in iMovie, or send them to Final Cut Pro. Other editors can't open an iMovie library.
+- Export a master file of anything you care about.
+- Keep the original clips outside the library, in a normal folder.
+- Learn one thing in the new editor first: cutting. Then captions. Then colour.
+
+## Common questions
+
+### What is the best free iMovie alternative on Mac?
+
+DaVinci Resolve if you want depth, CapCut if you mainly make short vertical videos. Both have paid features, so check yours is in the free part.
+
+### Is there iMovie for Windows?
+
+No. Apple makes it for Mac, iPhone and iPad. Clipchamp is the usual simple replacement on Windows.
+
+### Can an alternative remove my ums automatically?
+
+Some can, often in a paid tier. [Removing filler words](/blog/remove-filler-words) compares the ways to do it.

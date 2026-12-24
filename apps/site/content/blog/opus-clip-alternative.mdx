@@ -1,0 +1,113 @@
+export const meta = {
+  title: "Opus Clip alternative: pick by why you're leaving",
+  description: "Watermarks, credit limits, price or privacy: the Opus Clip alternative that fits each problem, with December 2026 prices and honest limits.",
+  topic: "clipping",
+  keyword: "opus clip alternative",
+  date: "2026-12-24",
+};
+
+<Answer>
+**The right Opus Clip alternative depends on what bothers you.** For long sources with few keepers, Klap charges per clip. For more minutes at a similar price, look at Vizard. To edit the whole video too, use Descript. For no watermark and no subscription, self-host OpenShorts. If none of that is your problem, staying is reasonable.
+</Answer>
+
+Start with the baseline. As of December 2026, [OpusClip](https://www.opus.pro/pricing) is free for 60 minutes a month with a watermark, $15 a month for 150 minutes on Starter, and $29 a month for 300 on Pro, or $174 a year. One credit is one minute of source video. The details are in our [Opus Clip pricing](/blog/opus-clip-pricing) guide.
+
+None of the tools below have been tested by us side by side. This compares what their makers publish. Clip quality is something only your own footage can settle.
+
+## Price per hour of footage
+
+<Bars
+  caption="Monthly plan price divided by the hours of source it includes."
+  source="our arithmetic from vendor pricing pages, December 2026, month-to-month billing"
+  prefix="$"
+  unit="/h"
+  rows={[
+    { label: "OpusClip Starter", value: 6 },
+    { label: "OpusClip Pro", value: 5.8 },
+    { label: "OpenShorts Starter", value: 4.8 },
+    { label: "Vizard Creator", value: 2.9, strong: true },
+    { label: "Descript Hobbyist", value: 2.4 },
+  ]}
+/>
+
+Read it with care. The plans include different things, Descript also meters AI features with separate credits, and Klap is not on the chart because it counts clips instead of hours. Yearly billing lowers most of these.
+
+<DataTable
+  columns={["Alternative", "Month to month", "Yearly", "Includes", "Free downloads"]}
+  rows={[
+    ["Vizard Creator", "$29", "$174", "600 min a month", true],
+    ["Klap Basic", "$29", "$174", "100 clips a month", false],
+    ["Descript Hobbyist", "$24", "$192", "10 hours, 400 AI credits", true],
+    ["OpenShorts Starter", "$12", "Not listed", "150 min a month", true],
+    ["OpenShorts self-hosted", "$0", "$0", "Your hardware and API keys", true],
+  ]}
+  filterBy="Free downloads"
+  note="Free downloads means the maker's free tier lets you export something, usually with a watermark. Checked December 2026."
+/>
+
+## If the problem is the watermark
+
+The free plans from clipping companies either watermark, as [Vizard's](https://vizard.ai/pricing) does, or withhold downloads. The exception is [OpenShorts](https://github.com/mutonby/openshorts) self-hosted: MIT licensed, run with Docker, with your own AI key. Its makers estimate 5 to 8 minutes to process an 8 minute video on a typical CPU. That is a real cost if you clip daily.
+
+## If you run out of minutes
+
+[Vizard Creator](https://vizard.ai/pricing) lists 600 credits a month at $29, four times Starter's minutes for about twice the price, with 4K export and two months of rollover.
+
+[Klap](https://klap.app/pricing) sidesteps minutes. Basic is 100 clips a month, sources up to three hours, $29 monthly or $14.50 a month billed yearly. A three-hour stream does not cost more than a ten-minute video. The catch is that there is no free download to try it with.
+
+## If you also edit the full episode
+
+[Descript](https://www.descript.com/pricing) is a text-based editor with a Create Clips feature. It suits people who fix the long video and then cut shorts from it. It is more to learn than a clip generator. We compare the two in [Opus Clip vs Descript](/blog/opus-clip-vs-descript).
+
+## If you do not want footage in someone's cloud
+
+Two options. Self-hosted OpenShorts, though the transcript analysis still calls an outside AI service. Or Sam, which is ours: an editing tool you add to Claude Code, Codex, Cursor, Antigravity or OpenCode. The video stays on your computer for transcribing and rendering, while the transcript and still frames go to the model. Sam is free; the agent may not be. It needs setup, gives no virality score, has no scheduler, and works best with one person talking to a camera. It is the wrong pick if you want to upload a link and walk away.
+
+## If the problem is clip quality
+
+Switching tools helps less than people hope when the source is the issue. Crosstalk, weak audio and answers that lean on earlier questions defeat every clipper. Check your recording before blaming the service.
+
+If the source is good and the picks are still wrong, try steering. Where a tool accepts a topic or prompt, name the subject you want. OpusClip itself puts prompt-to-clip and topic search on Pro, so a Starter user who dislikes the picks has not tried its full selection controls.
+
+## What you give up when you switch
+
+- **Posting and scheduling.** Klap and Vizard include publishing to social accounts on paid plans. A local route does not.
+- **Editor handoff.** OpusClip Pro exports to Premiere Pro and DaVinci Resolve. Descript also exports timelines. Check this if a human editor finishes your clips.
+- **Saved style.** Caption templates and brand settings do not move between services. Note your font, colours and caption position before you leave.
+- **Old projects.** Download finished clips and source files before cancelling. Leftover OpusClip credits expire on their original dates, according to its [credit guide](https://help.opus.pro/docs/article/how-are-credits-consumed).
+
+## When staying is the right call
+
+Stay if you upload under 300 minutes a month, like the clips and rely on the scheduler that comes with Pro. Switching costs a week of learning and re-making templates, which is worth it only for a problem you can name.
+
+A quick way to name it: write down the last three times you were annoyed. If all three were about credits, compare prices. If they were about fixing clips, you want a better editor. If they were about the picks, run the trial below before paying anyone.
+
+## A fair trial in one evening
+
+<Flow
+  caption="Use the same episode everywhere so the results can be compared."
+  steps={[
+    { title: "Choose", text: "One episode you know well" },
+    { title: "List", text: "Write down the five moments you would cut" },
+    { title: "Run", text: "Process it in each free tier" },
+    { title: "Score", text: "Count your moments found and clips you would post" },
+  ]}
+/>
+
+Writing your list first matters. Once you see a tool's suggestions, it is hard to remember what you wanted.
+
+Also check what happens to projects when you cancel, and whether you need the scheduler or posting. If you only need the cutting, a [free AI clipping tool](/blog/free-ai-clipping-tool) may be enough for now.
+
+## Common questions
+
+### Is there an Opus Clip alternative without a watermark for free?
+
+Self-hosted OpenShorts, if you can run Docker. YouTube Studio also makes unwatermarked Shorts from your own uploads, with far less automation.
+
+### Is Vizard cheaper than Opus Clip?
+
+At the entry level, not in sticker price: $29 against $15. Per minute of footage, yes, going by the two pricing pages.
+
+### Which alternative is best for gaming streams?
+
+Test before trusting any of them, since highlights in games often have no useful speech. A replay recorder that catches the moment live can beat all of them. See [clipping software](/blog/clipping-software).

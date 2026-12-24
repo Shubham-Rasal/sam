@@ -1,0 +1,116 @@
+export const meta = {
+  title: "How to clip YouTube videos now that Clips is gone",
+  description: "The viewer Clip button was retired in 2026. Here is how to clip YouTube videos today: your own uploads, Shorts Remix, timestamps and source files.",
+  topic: "clipping",
+  keyword: "how to clip youtube videos",
+  date: "2026-12-24",
+};
+
+<Answer>
+**You can no longer make new viewer Clips on YouTube.** For your own video, open it in YouTube Studio, choose **Clips and Shorts**, and select the part you want. For someone else's, share a link that starts at the right time, or use Remix in the YouTube app where the owner allows it.
+</Answer>
+
+YouTube retired the Clip feature in April 2026. [YouTube's announcement](https://support.google.com/youtube/thread/425735532?hl=en) says Share at Timestamp replaces Clips, and points creators to Video Clips in Studio. [Tubefilter covered the change](https://www.tubefilter.com/2026/04/17/youtube-clipping-tool-viewer-clips-shorts/). One trap: an [older help article](https://support.google.com/youtube/answer/10332730) still described the Clip button when we checked. If you cannot find it, that is why. Clips made earlier can still be watched.
+
+## Which way to clip, by whose video it is
+
+| Situation | Use | You get |
+| --- | --- | --- |
+| Your upload, on a computer | Clips and Shorts in Studio | A new Short or video |
+| Your public upload, on a phone | Remix, then Edit into a Short | A Short linked to the original |
+| Someone else's, remix allowed | Remix in the app | A Short that credits the source |
+| You only want to point at a moment | Share at a timestamp | A link |
+| You have the original recording | Any editor | The best quality file |
+
+## Clip your own video in YouTube Studio
+
+1. Open [YouTube Studio](https://studio.youtube.com/), then **Content**, then **Videos**.
+2. Click the video and choose **Clips and Shorts** in the left menu.
+3. Select **Create clip or Short**, then pick which of the two you want.
+4. Highlight lines in the transcript or set times on the timeline.
+5. Preview, create the draft and finish the upload as usual.
+
+YouTube's [instructions](https://support.google.com/youtube/answer/15824265) also mention AI suggestions for creators in some countries and languages, and captions built from the transcript. A video clip can take an intro or outro. It is worth adding a link to the full video.
+
+## Turn a public upload into a Short on your phone
+
+On the watch page of your own video, tap **Remix**, then **Edit into a Short**, and select up to 60 seconds. [YouTube says](https://support.google.com/youtube/answer/12836917) private and unlisted videos, and videos with third-party copyright claims, do not qualify, and that you cannot add Audio Library music to these.
+
+## Using Shorts Remix on other people's videos
+
+Remix lets you take a segment from many videos, use one as a green screen background, or borrow the sound. It is in the mobile app, under **Share** on a long video. The source is credited, and owners can switch remixing off. If they delete the video or restrict it, a video remix is deleted too. See the [remix rules](https://support.google.com/youtube/answer/10623810).
+
+Remix is a permission inside YouTube's own tools. It does not let you download the video or post it elsewhere, and it is not a way to run a reupload channel. For paid clipping you need the creator's permission on their terms, which [clipping campaigns](/blog/clipping-campaigns) spell out.
+
+## Clip from your source file: a test
+
+If you recorded the video, cut from your own file. It skips YouTube's compression. But the fastest ffmpeg trim has a catch. We cut seconds 10 to 20 out of a 30 fps file two ways:
+
+```bash
+ffmpeg -ss 10 -to 20 -i talk.mp4 -c copy fast.mp4
+ffmpeg -ss 10 -to 20 -i talk.mp4 -c:v libx264 -crf 18 -c:a aac exact.mp4
+```
+
+| File | Reported length | Video frames stored |
+| --- | --- | --- |
+| Copy (`fast.mp4`) | 10.07 s | 502 |
+| Re-encode (`exact.mp4`) | 10.00 s | 300 |
+
+Ten seconds at 30 fps is 300 frames. The copy kept 502, because copying can only start on a keyframe, and the nearest one before second 10 was at 3.33. The extra footage is hidden from normal playback but still in the file. An upload or another editor may handle it differently.
+
+<Timeline
+  length={20}
+  caption="Where the copied file really begins in our test."
+  tracks={[
+    { name: "Asked for", clips: [{ from: 10, to: 20, label: "10 to 20 s" }] },
+    { name: "Stored", clips: [{ from: 3.33, to: 10, label: "extra", tone: "cut" }, { from: 10, to: 20, label: "wanted" }] },
+  ]}
+/>
+
+So re-encode clips you will publish, especially if the lead-in holds something you meant to cut. Build the command here:
+
+<FfmpegBuilder op="trim" />
+
+If commands are not your thing, any editor works. Sam, which we make, does it from a sentence: it cuts on whole words through an agent such as Claude Code. It works on files you already have and does not fetch from YouTube.
+
+## Find the part worth clipping
+
+In Studio, open the video's analytics and look at audience retention. Flat stretches and small rises point to moments people stayed for or rewound. Comments that quote a time are another strong signal. Your chapter list helps too: each chapter is a candidate with a ready-made subject.
+
+For a two-hour archive, do not scrub. Search the transcript for the question you remember, then watch only around that line.
+
+## Clipping a livestream
+
+Studio's tool works on archived live streams as well as uploads, so the usual route is to finish the stream and cut from the archive. Note the time on a pad whenever something good happens; it saves a rewatch. If you record locally while streaming, that file is your best source. Stream tools and Twitch habits are covered in [clipping for streamers](/blog/clipping-for-streamers).
+
+## Show only a part on your own website
+
+If all you need is for readers to watch one passage, you do not have to make a file. YouTube's embed player accepts `start` and `end` values in seconds, documented in its [player parameters](https://developers.google.com/youtube/player_parameters):
+
+```text
+https://www.youtube.com/embed/VIDEO_ID?start=90&end=135
+```
+
+The video still plays from the owner's channel and counts as their video. It works only where embedding is allowed.
+
+## If other people clip you
+
+Say yes or no in writing: in the description, a pinned comment or a short page. State which videos are open, where clips may be posted, whether clippers may monetize and what credit you expect. Turning Shorts remixing on only covers remixes made inside YouTube. Downloads and reuploads are a separate matter, and your permission statement is what an honest clipper will look for.
+
+## Make the clip stand up on its own
+
+Start on the sentence that carries the idea, not the greeting. Keep one point. Then check the shape: a wide video needs a decision before it becomes a Short, covered in [turning YouTube videos into Shorts](/blog/turn-youtube-videos-into-shorts) and the [Shorts size guide](/blog/youtube-shorts-dimensions). If you plan to do this often, [starting out as a clipper](/blog/how-to-start-clipping) covers the channel side.
+
+## Common questions
+
+### Where did the Clip button go?
+
+It was removed with the Clips feature in 2026. Share at a timestamp is the replacement for viewers, and it sets a start point, not a clip with its own end.
+
+### How do I stop people remixing my videos?
+
+In YouTube Studio, open the video's details, choose **Show more** and change **Shorts remixing**. You can also edit this in bulk.
+
+### Can I monetize clips of other people's videos?
+
+Permission alone may not be enough. YouTube's [reused content policy](https://support.google.com/youtube/answer/1311392) wants a meaningful difference from the original, such as your commentary.

@@ -1,0 +1,113 @@
+export const meta = {
+  title: "H264 vs H265: we measured how much H.265 really saves",
+  description: "H.264 and H.265 compared on real clips at the same VMAF score, with AV1 alongside: file sizes, settings and which one to export.",
+  topic: "specs",
+  keyword: "h264 vs h265",
+  date: "2026-12-24",
+};
+
+<Answer>
+**In H264 vs H265, pick H.264 when the file has to play everywhere, and H.265 when you control the player and storage matters.** H.265 is usually said to be about half the size at the same quality. In our test on already-compressed clips it saved 20% at best, nothing at very high quality, and lost on one small clip.
+</Answer>
+
+<FileSizeCalculator limitMb={100} minutes={5} />
+
+The calculator's estimate is for H.264. How far below it H.265 lands depends on the footage, as the numbers here show.
+
+## What we measured
+
+We encoded three clips with x264, x265 and SVT-AV1, each at several quality settings, then scored every output against its source with [VMAF](https://github.com/Netflix/vmaf), Netflix's perceptual quality metric (100 is the top). The sizes below are interpolated to the same score, so each column is a fair match.
+
+<Bars
+  caption="A 32.5 second 1080p motion graphics film, every encoder matched at VMAF 95."
+  source="our test, ffmpeg 9.0.2 on an Apple M4 Pro, December 2026"
+  unit=" MB"
+  rows={[
+    { label: "H.264 (x264)", value: 4.48 },
+    { label: "H.265 (x265)", value: 3.59, strong: true },
+    { label: "AV1 (SVT-AV1)", value: 2.8 },
+  ]}
+/>
+
+| Clip and target | H.264 | H.265 | AV1 |
+| --- | --- | --- | --- |
+| Graphics, 1080p, 32.5 s, VMAF 95 | 4.48 MB | 3.59 MB (20% smaller) | 2.80 MB (37% smaller) |
+| Graphics, 1080p, 32.5 s, VMAF 97 | 6.23 MB | 6.23 MB (no change) | 6.37 MB (2% larger) |
+| Camera, 540 × 960, 8.4 s, VMAF 95 | 0.60 MB | 0.52 MB (12% smaller) | 0.50 MB (16% smaller) |
+| Camera, 360 × 640, 15.7 s, VMAF 95 | 0.59 MB | 0.66 MB (13% larger) | 0.57 MB (4% smaller) |
+
+Settings: `-preset medium` for x264 and x265, `-preset 8` for SVT-AV1, 8-bit 4:2:0, no audio, quality set with `-crf`. On the graphics film, matching VMAF 95 took about CRF 27 for x264 and 28 for x265. CRF numbers don't mean the same thing in different encoders, so don't copy one across.
+
+## Why we didn't get "half the size"
+
+Three reasons, and they probably apply to your files too.
+
+**The sources were already compressed.** Our clips are web-sized H.264 files. A second encode spends bits keeping the first one's flaws, and near the top of the scale every encoder is mostly doing that. This is the likely reason the gap closed at VMAF 97.
+
+**The pictures were small.** H.265 can work with larger blocks than H.264, which helps most on big frames. Two of our clips were well under 1080p.
+
+**The score matters.** At equal VMAF, the x264 files scored slightly higher on SSIM, an older metric. Judged by SSIM, H.265 would look a little less of a gain.
+
+This is a small test: three clips, no 4K, no untouched camera originals. It doesn't show that H.265 is weak. It shows the saving is something to measure on your own material.
+
+## Encode time
+
+H.265 asks for more work. In our runs on the 1080p film, x265 was clearly slower than x264 at the same preset. The computer was busy with other jobs, so we don't publish timings.
+
+Hardware encoders on phones and laptops are much faster than any of these and usually need more bits for the same look. We didn't test them.
+
+## Where H.265 will not play
+
+This is the deciding point for most people. According to [caniuse](https://caniuse.com/hevc), Safari plays HEVC, while support in Chrome, Edge and Firefox depends on the device having suitable hardware or on the operating system. An H.265 file can play perfectly on your Mac and show a black box for a viewer on an older Windows PC.
+
+<Sides
+  caption="Choose by where the file is going."
+  items={[
+    { title: "H.264", points: ["Plays almost anywhere", "Quick to encode and to edit", "Bigger file at most quality levels"], pick: true },
+    { title: "H.265 (HEVC)", points: ["Smaller in many cases", "Handles 10-bit and HDR footage from phones well", "Slower to encode, patchier playback"] },
+  ]}
+/>
+
+## Which to export
+
+- **Uploading to a platform:** H.264 unless it asks for something else. YouTube's [recommended settings](https://support.google.com/youtube/answer/1722171) name H.264, though its [accepted formats](https://support.google.com/youtube/troubleshooter/2888402) include HEVC. Sites re-encode your upload, so feed them plenty of bitrate instead of chasing a smaller file.
+- **Archiving your own footage:** H.265 is worth testing. Encode one minute, compare, then decide.
+- **Sending to someone:** H.264. You don't know what they will open it on.
+- **HDR from a phone:** keep it in HEVC, or convert to SDR on purpose and check the colours.
+
+The container is a separate question; both codecs fit in either one, as [MP4 vs MOV](/blog/mp4-vs-mov) explains.
+
+## Test it on your own clip
+
+Cut a short sample, encode it both ways, and score each:
+
+```bash
+ffmpeg -i sample.mp4 -an -c:v libx264 -preset medium -crf 23 a.mp4
+ffmpeg -i sample.mp4 -an -c:v libx265 -preset medium -crf 25 -tag:v hvc1 b.mp4
+ffmpeg -i a.mp4 -i sample.mp4 -lavfi libvmaf -f null -
+ffmpeg -i b.mp4 -i sample.mp4 -lavfi libvmaf -f null -
+```
+
+Adjust the CRF values until the two scores match, then compare sizes. Lower CRF means better quality. `-tag:v hvc1` lets Apple's players recognise the H.265 file. The `libvmaf` filter is only there if your ffmpeg was built with it.
+
+More commands like these are in the [ffmpeg cheat sheet](/blog/ffmpeg-cheat-sheet). If the goal is just to get under an upload limit, [compressing for Discord](/blog/compress-video-for-discord) shows that resolution matters more than codec. Sam, our editor, exports per platform with an optional size limit; it won't run a codec comparison for you.
+
+## What this means for your storage
+
+Take the best case we measured for H.265, 20% on the 1080p film. On 100 GB of similar H.264 footage that would free about 20 GB, at the price of hours of encoding and one more generation of quality loss. On the small camera clip where H.265 came out larger, the same exercise would cost space. If your camera can record HEVC directly, that is the better place to get the saving, because nothing is encoded twice. Check first that your editor handles the camera's HEVC files smoothly; playback in a timeline is where the extra decoding work shows up.
+
+For long footage, what you cut matters more than what you encode with. Deleting the dead minutes of a recording saves space at any codec, and the [video editing workflow](/blog/video-editing-workflow) guide puts that step early for the same reason.
+
+## Common questions
+
+### Is H.265 better quality than H.264?
+
+Not at any setting you like. It can reach the same quality with fewer bits in many cases. A low-bitrate H.265 file still looks worse than a generous H.264 one.
+
+### Should I convert my H.264 videos to H.265?
+
+Usually not. Re-encoding loses a little quality, and on our compressed clips the saving was modest or negative.
+
+### Is AV1 better than H.265?
+
+It gave the smallest files at VMAF 95 here. Check that your destination accepts it before you rely on it.

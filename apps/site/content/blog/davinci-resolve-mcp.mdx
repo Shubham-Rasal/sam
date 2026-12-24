@@ -1,0 +1,139 @@
+export const meta = {
+  title: "DaVinci Resolve MCP: built-in vs community server",
+  description: "Which DaVinci Resolve MCP route works with your edition: Blackmagic's Studio server, the community project, and what free 21.1 can no longer do.",
+  topic: "agents",
+  keyword: "davinci resolve mcp",
+  date: "2026-12-24",
+};
+
+<Answer>
+There are two DaVinci Resolve MCP routes. **Resolve Studio 21.1 and later has Blackmagic's own server built in.** The community project `samuelgursky/davinci-resolve-mcp` adds more tools and also drives Studio. On the **free edition, version 21.1 moved Python scripting to Studio**, so most older free-version setups stopped working.
+</Answer>
+
+Before you copy a setup command from anywhere, find your version number and edition under the DaVinci Resolve menu. Those two facts decide everything below, and a lot of guides written before September 2026 assume a free version that no longer behaves that way.
+
+<Picker
+  questions={[
+    { q: "Which edition do you have?", options: [{ label: "Studio (paid)", points: { builtin: 2, community: 1 } }, { label: "Free", points: { old: 7, none: 7 } }] },
+    { q: "Which version?", options: [{ label: "21.1 or later", points: { builtin: 3, none: 3 } }, { label: "21.0.x or older", points: { community: 5, old: 4 } }] },
+    { q: "What do you want it to do?", options: [{ label: "Everyday jobs: organize, cut, render", points: { builtin: 2 } }, { label: "Deep control of grading, Fusion, render setup", points: { community: 5 } }] },
+  ]}
+  results={{
+    builtin: { title: "Start with the built-in server", body: "It ships with Resolve Studio 21.1 and later. Nothing third party to install." },
+    community: { title: "Try the community server", body: "samuelgursky/davinci-resolve-mcp. Needs Studio for external scripting and Python 3.10 or newer. Test on a copy of your project." },
+    old: { title: "Community server with its in-app bridge", body: "The project documents a bridge for free 21.0.x that runs inside Resolve. It is not something Blackmagic supports, and updating to 21.1 breaks it." },
+    none: { title: "Free 21.1 has no full route", body: "Buy Studio, or do the rough cut outside Resolve and import the file. The community project's Lua option on free 21.1 is read only and marked unsupported." },
+  }}
+/>
+
+## The official server in Resolve Studio
+
+Blackmagic [announced AI assistant support in version 21.1](https://www.blackmagicdesign.com/media/release/20260908-03) on September 8, 2026. It names Claude, Claude Code and ChatGPT Codex, and gives these jobs as examples: analyzing projects, organizing media, adjusting settings, batch rendering, making highlight edits from long video and removing unwanted clips.
+
+The later 21.2.1 update widened it. Blackmagic's [release notes](https://www.blackmagicdesign.com/support/partial/llm-release-notes-summary) say AI assistant support now covers transcription, silence removal, clip organization and timeline rendering.
+
+On setup, the announcement doesn't list the steps. [Coverage of the release](https://digitalproduction.com/2026/09/08/resolve-21-1-adds-mcp-and-finally-gets-presets/) says you choose **File, then Setup AI Assistants**. Restart the assistant afterwards. If your app isn't set up, check the reference manual for your exact version.
+
+Studio is a one-time $295 on [Blackmagic's product page](https://www.blackmagicdesign.com/products/davinciresolve/studio) as of December 2026.
+
+## Free edition: what changed in 21.1
+
+Blackmagic's [21.1 release notes](https://www.blackmagicdesign.com/us/support/content/readme/59dd4eef1f4941c29fb8dc48b33f5c87) say advanced scripting now requires Studio. The stated reason: "The Python API was being used to hack studio features into the free version."
+
+| | Free 21.0.x | Free 21.1+ | Studio 21.1+ |
+| --- | --- | --- | --- |
+| Built-in MCP server | No | No | Yes |
+| External scripting from another program | No | No | Yes |
+| Python scripts in the Scripts menu | Yes | No | Yes |
+| Community server | Through an in-app bridge | Read-only Lua experiment | Yes |
+
+The bridge and Lua rows come from the community project's own [README](https://github.com/samuelgursky/davinci-resolve-mcp), which reports that on free 21.1 the Scripts menu no longer lists Python files at all. It also says the Lua option leans on an undocumented mechanism that Blackmagic can remove. Don't plan paid work around it.
+
+Do not downgrade a working project library just to keep the bridge. Older versions of Resolve can't necessarily open projects that a newer one has touched, so back up first if you think about it.
+
+## The community DaVinci Resolve MCP server
+
+`samuelgursky/davinci-resolve-mcp` is the project most guides mean. It is not made by Blackmagic. When checked on December 24, 2026 it had about 5,000 GitHub stars, an MIT licence and a commit from that same day.
+
+It offers 37 grouped tools, or 390 fine-grained ones, covering media organization, timeline work, markers, render setup, grading, Fusion and Fairlight. An optional second server can read and write project files with Resolve closed.
+
+To set it up on Studio:
+
+1. In Resolve, set **Preferences, General, External scripting using** to **Local**.
+2. Install Python 3.10 or newer (the project calls 3.10 to 3.12 the safest range) and Node.js.
+3. With Resolve open, run the installer and pick your AI app.
+
+```bash
+npx davinci-resolve-mcp setup
+```
+
+One open issue worth knowing: if the server that launched Resolve gets replaced, the running Resolve may refuse new scripting connections ([issue 432](https://github.com/samuelgursky/davinci-resolve-mcp/issues/432)). Quit and reopen Resolve. Version 5.14.44 changed how the server launches Resolve, which the maintainer thinks is the cause but had not confirmed. We did not install the server, so treat the steps as the maintainer's, not as our test.
+
+<Sides
+  caption="Two different things with nearly the same name."
+  items={[
+    { title: "Built in (Blackmagic)", points: ["Studio 21.1 or later", "Set up from inside Resolve", "Supported by the maker of the app"], pick: true },
+    { title: "Community server", points: ["Studio, or free 21.0.x with a bridge", "Python and Node to install", "Many more fine-grained tools"] },
+  ]}
+/>
+
+## What an agent can and can't do in Resolve
+
+It is good at the chores: naming and sorting clips, adding markers, setting up renders, assembling a first string-out from a transcript. It is weak where the eye is the judge. The community project says so itself: it won't choose the best take or judge whether a cut works.
+
+Plain requests with a checkable result work best:
+
+```text
+List the clips in the bin "Interview" that are shorter than 3 seconds. Don't move anything yet.
+```
+
+Then check the answer against the media pool before you allow a change. Work on a duplicate timeline for anything that cuts.
+
+<Note title="This runs code on your computer">
+A local MCP server is a program with your user's permissions. A third-party one can read files, delete things and reach the network. Read what you install, pin a version you have checked, and keep a project backup. The MCP project's [security guidance](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices) lists the risks.
+</Note>
+
+Your footage stays put, but names, transcripts and frames the assistant reads are sent to whichever AI service you use. If that rules it out, see what a [local AI video editor](/blog/local-ai-video-editor) can do instead.
+
+## A first session that can't hurt anything
+
+Spend the first ten minutes finding out what the connection sees. Make an empty test project, import two or three clips, and ask questions that only read:
+
+```text
+Which project and timeline are open? List every clip in the media pool with its frame rate and length.
+```
+
+Compare the answer with the screen. If the project name is wrong, you are talking to a different Resolve window or database than you think. If the clip list is short, check which bin the agent looked in.
+
+Then try one change that is easy to undo, such as adding markers. After that, a duplicate timeline and a small assembly. Only then point it at real work, and export a project backup first. Resolve's undo history is not a plan for thirty changes made in a row by a script.
+
+For a highlight edit, give the agent the rules an assistant editor would want: where the source timeline is, how long the result should be, what must stay in, and that it should build on a new timeline with a name you choose. "Cut this down" invites guesses. "Make a timeline called Selects v1 with the answers about pricing, under three minutes, in the order they were said" can be checked line by line.
+
+## When it won't connect
+
+Check these in order:
+
+- **Edition and version.** A free 21.1 install explains most failures on its own.
+- **Is Resolve running with a project open?** Both routes act on the live app.
+- **External scripting.** For the community server on Studio it has to be Local, not None.
+- **Python.** The project ships a `scripts/doctor.py` check that reports a wrong architecture, a Python too new for your Resolve build, or several Pythons with the wrong one picked.
+- **Restart both.** Restart the AI app after changing its configuration, and Resolve after installing a bridge script.
+- **Two servers at once.** If you set up the built-in one and a community one, remove one while you debug so you know which is answering.
+
+## If you don't want to open Resolve for this
+
+For a short talking-head clip, you may not need a grading suite at all. Sam, which is our tool, is an MCP server that cuts, captions and levels a clip with ffmpeg. It can't control Resolve or edit a Resolve timeline; it hands you a finished video file that you could import like any other. For other options side by side, see our roundup of [video editing MCP servers](/blog/video-editing-mcp). Editors on Adobe can read the [Premiere Pro MCP](/blog/premiere-pro-mcp) comparison.
+
+## Common questions
+
+### Does DaVinci Resolve MCP work with the free version?
+
+Blackmagic's built-in server does not. The community project can reach free 21.0.x through a script that runs inside Resolve. On free 21.1 that path is gone.
+
+### How do I connect DaVinci Resolve MCP to Claude?
+
+On Studio 21.1, use the setup item in Resolve and restart Claude. For the community server, run its installer and choose Claude Code or Claude Desktop.
+
+### Do I need to know Python?
+
+No. Python has to be installed for the community server, but you type requests in plain words.

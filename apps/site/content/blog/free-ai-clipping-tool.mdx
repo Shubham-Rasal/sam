@@ -1,0 +1,137 @@
+export const meta = {
+  title: "Free AI clipping tool: what each free plan gives you",
+  description: "Free AI clipping tools compared by what you can actually download: monthly minutes, watermarks, expiry, and two routes that stay free.",
+  topic: "clipping",
+  keyword: "free ai clipping tool",
+  date: "2026-12-24",
+};
+
+<Answer>
+**No free plan from a clipping company we checked gives unlimited, clean exports.** They add a watermark, delete your work after a few days, or block downloads. To clip free without a watermark, use YouTube Studio on your own uploads, or run an open source tool on your own computer and spend setup time instead of money.
+</Answer>
+
+"Free" on these pages can mean a trial, a monthly allowance or a demo you cannot save. The table sorts that out. Every figure was read from the maker's own page in December 2026; we did not sign up or test the services.
+
+<DataTable
+  columns={["Tool", "Free allowance", "What holds you back", "No watermark"]}
+  rows={[
+    ["OpusClip", "60 min a month", "Watermark, no editing, export within 3 days", false],
+    ["Vizard", "60 min a month", "Watermark, 720p, stored 3 days", false],
+    ["OpenShorts cloud", "20 min a month", "Watermark, 2 to 4 clips per video", false],
+    ["LumiClip", "About 60 min, once", "Watermark, does not refill", false],
+    ["Choppity", "45 min of analysis", "No downloads listed, stored 3 days", false],
+    ["Klap", "None for downloads", "Downloading needs a paid plan", false],
+    ["OpenShorts self-hosted", "No cap", "Docker, your own API keys, slow on CPU", true],
+    ["YouTube Studio", "No minute meter shown", "Only your own uploads", true],
+  ]}
+  filterBy="No watermark"
+  note="Checked December 2026 on each maker's pricing or help page."
+/>
+
+Sources: [OpusClip](https://www.opus.pro/pricing), [Vizard](https://vizard.ai/pricing), [OpenShorts](https://www.openshorts.app/), [LumiClip](https://www.lumiclip.ai/), [Choppity](https://www.choppity.com/pricing), [Klap](https://klap.app/pricing). OpenShorts also gives the first cloud video extra room: its site says up to 30 minutes, while its GitHub page says 60.
+
+<Bars
+  caption="Minutes of source video per month on recurring free cloud plans that let you download."
+  source="vendor pricing pages, December 2026"
+  unit=" min"
+  rows={[
+    { label: "OpusClip", value: 60 },
+    { label: "Vizard", value: 60 },
+    { label: "OpenShorts cloud", value: 20 },
+  ]}
+/>
+
+One hour a month is a single podcast episode, and on a per-minute plan you spend the minutes whether or not the clips are any good. On OpusClip you can lower the charge by selecting only part of the video before processing, as its [credit guide](https://help.opus.pro/docs/article/how-are-credits-consumed) explains.
+
+## The free AI clipper you may already have
+
+YouTube Studio can make Shorts from your own long videos. Open a video, choose Clips and Shorts, and pick a section from the transcript. YouTube's [help page](https://support.google.com/youtube/answer/15824265) says AI suggestions appear for creators in certain countries and languages, so you may see them or only the manual picker. It adds captions where available. It will not help with anyone else's video, which is as it should be.
+
+## The route that stays free: run it locally
+
+The expensive-sounding part, turning speech into timed text, is free software now. We ran [whisper.cpp](https://github.com/ggml-org/whisper.cpp) on the audio of a 32.5 second video on an M4 Pro Mac, with the large-v3-turbo model already downloaded:
+
+```bash
+ffmpeg -i talk.mp4 -vn -ar 16000 -ac 1 talk.wav
+whisper-cli -m ggml-large-v3-turbo-q5_0.bin -f talk.wav -osrt -of talk
+```
+
+Transcription took 3.7 seconds and produced an `.srt` file you can search for the good lines. Then [ffmpeg](https://ffmpeg.org/) cuts them out for nothing:
+
+```bash
+ffmpeg -ss 21.4 -to 29.2 -i talk.mp4 -c:v libx264 -c:a aac clip.mp4
+```
+
+<Flow
+  caption="A clipping setup with no monthly fee. You are the part that chooses."
+  steps={[
+    { title: "Transcribe", text: "whisper.cpp writes timed lines" },
+    { title: "Choose", text: "You read and mark the moments" },
+    { title: "Cut", text: "ffmpeg saves each range" },
+    { title: "Finish", text: "Crop and caption in a free editor" },
+  ]}
+/>
+
+This has no AI picking moments. To add that, paste the transcript into a chat assistant and ask for start and end times, then check each one by ear.
+
+<SrtMaker />
+
+## Get more out of a free hour
+
+A monthly allowance goes quickly if you feed it raw recordings. Before uploading:
+
+1. Cut off the pre-show chatter and the goodbye. Every unused minute is a charged minute.
+2. Upload the one segment you believe in, not the whole stream.
+3. Fix loud music or bad audio first, so you do not pay twice for a failed run.
+4. Download the same day. Three day storage passes quickly.
+5. Keep your source file. A free project is not an archive.
+
+A one minute trim with ffmpeg or any editor can turn a 90 minute recording into the 40 minutes that matter.
+
+## Watermarks: when they matter
+
+A watermark is fine while you are testing whether clipping works for your show at all. It becomes a problem on a client's channel, in a paid campaign, or anywhere the clip is meant to build your own name. Do not try to crop it out. That breaks the terms you accepted and usually damages the framing.
+
+## Finding moments in a transcript without AI
+
+With the `.srt` from the local route, search for phrases people use before something worth hearing:
+
+```bash
+grep -i -B2 -A4 "the thing is\|mistake\|never\|the trick" talk.srt
+```
+
+Each hit prints with its timestamps. Ten minutes of reading like this often beats an hour of scrubbing. To go from a wide shot to a tall one afterwards, a centre crop is one more command:
+
+```bash
+ffmpeg -i clip.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920" -c:a copy tall.mp4
+```
+
+It only works if the speaker sits in the middle. For anyone off centre, move the crop by hand in an editor, as the [vertical conversion guide](/blog/convert-horizontal-video-to-vertical) shows.
+
+One caution on timestamps: a transcript can put a word earlier or later than it was spoken, especially after silence or music. Play each cut before you post it.
+
+## Can Sam do this for free?
+
+Sam is our tool, so weigh this accordingly. Sam itself is free and needs no login: it transcribes, cuts, crops around a face and captions on your machine when an agent asks it to. The agent is not necessarily free. You pay for whichever one you use, and it needs Node, ffmpeg and whisper.cpp set up. It also does not hand you a ranked list of viral moments. If you already pay for Claude Code or Codex, it adds no second bill.
+
+## Pick by what you lack
+
+- **Money:** YouTube Studio for your own channel, or the whisper and ffmpeg route.
+- **Time:** a free cloud tier to try, knowing about the watermark.
+- **A computer:** the cloud tiers run in a browser.
+
+If a free plan convinces you, the paid prices are in the [OpusClip pricing breakdown](/blog/opus-clip-pricing). For clipping as paid work, see [how to start clipping](/blog/how-to-start-clipping), and check that any campaign accepts watermarked uploads before relying on a free tier. More ways to edit at no cost are in [editing videos for free](/blog/how-to-edit-videos-for-free).
+
+## Common questions
+
+### Is there a free AI clipper with no watermark?
+
+Two come close. YouTube Studio makes unwatermarked Shorts from your own uploads, with AI suggestions for some creators. Self-hosted OpenShorts has no watermark for any file, but it needs an AI API key, which may have its own limits or costs.
+
+### Do free plan clips stay online?
+
+Often not. OpusClip stops free export after three days and Vizard expires free storage after three days. Download what you want the same day.
+
+### Is it legal to clip videos with a free tool?
+
+The tool's price changes nothing about rights. Clip your own recordings, or get permission from whoever owns them.

@@ -1,0 +1,113 @@
+export const meta = {
+  title: "Turn YouTube videos into Shorts: 3 ways compared",
+  description: "Turn YouTube videos into Shorts with YouTube's own tools, an AI clipper or your source file. Includes a crop versus blur test on a real video.",
+  topic: "clipping",
+  keyword: "turn youtube videos into shorts",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To turn YouTube videos into Shorts for free, open your video in YouTube Studio, choose Clips and Shorts, pick a section from the transcript and publish the draft.** AI services save time on many long videos. Cutting from your original file gives the most control over framing, captions and quality.
+</Answer>
+
+All three start from a video that is yours. The differences are how much you pay and how much the vertical frame is left to chance.
+
+<Sides
+  caption="Three routes from a long video to a Short."
+  items={[
+    { title: "YouTube's tools", points: ["Free", "Linked back to the long video", "Simple layout controls"], pick: true },
+    { title: "AI clipper", points: ["Suggests many moments", "Captions and face tracking", "Monthly fee or watermark"] },
+    { title: "Your source file", points: ["Best picture", "Any framing and captions", "You do the work"] },
+  ]}
+/>
+
+## Route 1: inside YouTube
+
+On a computer, go to Studio, then **Content**, your video, **Clips and Shorts**, and create a Short. You select lines in the transcript or set times. Where autocaptions are available you can change their style. The [official steps](https://support.google.com/youtube/answer/15824265) also describe AI suggestions in some countries.
+
+On a phone, open your own video, tap **Remix**, then **Edit into a Short**, and take up to 60 seconds. This needs a public upload without third-party copyright claims, according to [YouTube's help page](https://support.google.com/youtube/answer/12836917). If the option is missing, check that Shorts remixing is allowed in the video's details.
+
+## Route 2: an AI video to Shorts tool
+
+Paste a link or upload, and get a list of vertical clips. OpusClip's Starter and Pro plans can auto-import from a verified YouTube account, per its [pricing table](https://www.opus.pro/pricing). Free tiers watermark the result. We have not tested these services, so judge one on your own footage with its free allowance first. The limits are laid out in [free AI clipping tools](/blog/free-ai-clipping-tool), and there are [alternatives to OpusClip](/blog/opus-clip-alternative) if the price model does not fit.
+
+## Route 3: your own file, and the framing problem
+
+A 1920 by 1080 picture holds a 9:16 window only 607 pixels wide, so a straight crop keeps about 32% of it. The other common answer shrinks the whole picture and fills the space with a blurred copy. We ran both on our own 32.5 second product film:
+
+```bash
+# centre crop
+ffmpeg -i long.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920" -c:v libx264 -crf 18 -c:a copy crop.mp4
+
+# whole picture over a blurred fill
+ffmpeg -i long.mp4 -filter_complex "[0:v]split[a][b];[a]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,boxblur=30:2[bg];[b]scale=1080:-2[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2" -c:v libx264 -crf 18 -c:a copy blur.mp4
+```
+
+The crop sliced through the film's on-screen text, leaving half words such as "cut_vi" and "in sm" at the edge. The blurred version kept every word, but the picture filled under a third of the screen's height and the small labels became hard to read. Neither is a good Short. A film made of screen text needs to be reframed section by section or rebuilt tall.
+
+<Frames
+  caption="The same source shape and the shape a Short wants."
+  items={[{ label: "Long video", w: 1920, h: 1080 }, { label: "Short", w: 1080, h: 1920 }]}
+/>
+
+In our run on an M4 Pro, with other work going on, the crop took 24 seconds and the blur about 60. Try the choices on a sample frame:
+
+<Reframe />
+
+| Your picture | Best first try |
+| --- | --- |
+| One person, centred | Crop |
+| Two people apart | Split, stacked |
+| Slides or screen | Rebuild tall, or blur fill if text stays readable |
+| Gameplay with webcam | Split: game below, face above |
+
+## Pick the moment before the frame
+
+Scroll your retention graph in YouTube Studio for spots where viewers stayed or rewound. Comments that quote a time are another lead. A Short should open on the interesting line and work without the long video, even though it links to it.
+
+Shorts can be up to three minutes, and YouTube warns that one over a minute with an active copyright claim is [blocked globally](https://support.google.com/youtube/answer/15424877). Keep the edges of the frame clear for the interface; the [Shorts safe zone guide](/blog/youtube-shorts-dimensions) shows where.
+
+## Captions, title and link
+
+Autocaptions are a start. Check names and numbers, and keep the text away from the bottom and right edge where YouTube draws the title and buttons. The title of a Short should say what this one moment is about. Copying the long video's title rarely does that.
+
+Add the long video as the related video if it was not set for you, and only promise what the long video delivers.
+
+## Working through a back catalogue
+
+Do not convert everything. A simple order works well:
+
+1. Sort your videos by views and by average view duration.
+2. Take the five strongest that are still accurate.
+3. Find two moments in each that need no setup.
+4. Make one Short per moment, then spread them over weeks.
+
+Old videos can contain dated prices, sponsors or advice. Remove those lines or leave the moment alone. A sponsor read cut into a new Short may also fall outside what you agreed with the sponsor.
+
+## Before you publish
+
+- The first second shows a face or a clear subject, not a transition.
+- The clip is understandable with no knowledge of the long video.
+- Nothing important is cut off at the sides.
+- Music is music you may use in a Short of that length.
+- The ending lands on a finished sentence.
+
+A Short that fails the second point is the most common waste. The long video had ten minutes of context; the viewer of the Short has none. If the moment needs one line of setup, add it as on-screen text at the start, or record a quick intro. When you record the next long video, say each key idea once as a complete, self-contained sentence. Your future Shorts will be half made.
+
+## Doing it by asking
+
+Sam is our editor for agents such as Claude Code and Cursor. Give it the source file and say which part you want; it transcribes locally, cuts on words, crops around the face, adds captions and exports. It needs ffmpeg and whisper.cpp installed, you pay for the agent, and it does not upload to YouTube. For a fuller picture of the workflow, see [converting horizontal to vertical](/blog/convert-horizontal-video-to-vertical).
+
+## Common questions
+
+### Will a Short made from my video hurt the original?
+
+YouTube presents its own tool as a way for Short viewers to discover the long video, and adds the source as a related video in most cases. We have no data showing harm or benefit for your channel.
+
+### Can I turn another creator's video into a Short?
+
+Only through Remix where they allow it, or with their permission. Editing into a Short is limited to your own uploads.
+
+### Why is the option to edit into a Short missing?
+
+The usual reasons are a private or unlisted video, a copyright claim from a third party, or Shorts remixing turned off.

@@ -1,0 +1,217 @@
+export const meta = {
+  title: "Python video editing with MoviePy 2 (tested code)",
+  description: "A MoviePy tutorial on the current 2.x API: trim, join, add text, resize and export, plus the same join done by calling FFmpeg from Python.",
+  topic: "agents",
+  keyword: "python video editing",
+  date: "2026-12-24",
+};
+
+<Answer>
+**For Python video editing, start with MoviePy** (`pip install moviepy`): you open a file as an object, cut and combine it, and write a new file. For plain trims and joins you can also call FFmpeg through `subprocess`, so no video frames pass through Python.
+</Answer>
+
+## Install MoviePy
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install moviepy
+```
+
+This gave us MoviePy 2.2.1 on Python 3.13. It is MIT licensed, and the package brings in an FFmpeg build through `imageio-ffmpeg`, so a simple script runs without a separate FFmpeg install ([install docs](https://zulko.github.io/moviepy/getting_started/install.html)).
+
+Warning before you copy code from elsewhere: version 2 broke the old API. `from moviepy.editor import ...` now fails with `ModuleNotFoundError`, and many tutorials still use it. The names changed like this ([migration guide](https://zulko.github.io/moviepy/getting_started/updating_to_v2.html)):
+
+| MoviePy 1.x | MoviePy 2.x |
+| --- | --- |
+| `from moviepy.editor import` | `from moviepy import` |
+| `subclip(a, b)` | `subclipped(a, b)` |
+| `resize()` | `resized()` |
+| `crop()` | `cropped()` |
+| `set_duration()`, `set_position()` | `with_duration()`, `with_position()` |
+| `volumex()` | `with_volume_scaled()` |
+
+## How MoviePy thinks about video
+
+Three ideas explain most of the library.
+
+**A clip is a description, not a file.** `VideoFileClip("talk.mp4")` opens the source. Trimming or resizing it creates a new clip object that remembers what to do. Little happens until you write a file, which is when frames are decoded, changed and encoded.
+
+**Methods return copies.** `clip.resized(height=480)` does not change `clip`. You have to keep the result, as in `small = clip.resized(height=480)`. Forgetting this is the usual reason an edit seems to do nothing.
+
+**Layers stack in list order.** In `CompositeVideoClip([background, title])` the title is drawn on top. `concatenate_videoclips` is different: it plays clips one after another.
+
+<Flow
+  caption="Work happens at the last step, so a slow script is usually slow there."
+  steps={[
+    { title: "Open", text: "Point at a source file" },
+    { title: "Describe", text: "Trim, crop, layer, speed up" },
+    { title: "Write", text: "Decode, apply, encode" },
+  ]}
+/>
+
+While you are still adjusting times, work on a short slice with `subclipped` so each try takes seconds.
+
+## MoviePy tutorial: trim, join and add a title
+
+This script keeps two parts of a clip, puts a title over the first two seconds and saves the result.
+
+```python
+from moviepy import VideoFileClip, TextClip, CompositeVideoClip, concatenate_videoclips
+
+take = VideoFileClip("talk.mp4")
+parts = concatenate_videoclips([take.subclipped(0, 3), take.subclipped(8, 11)])
+
+title = (TextClip(font="/System/Library/Fonts/Supplemental/Arial Bold.ttf", text="Take two",
+                  font_size=48, color="white", stroke_color="black", stroke_width=3,
+                  margin=(10, 10))
+         .with_position(("center", 80))
+         .with_duration(2))
+
+CompositeVideoClip([parts, title]).write_videofile(
+    "edited.mp4", codec="libx264", audio_codec="aac", logger=None)
+```
+
+Times are in seconds. The font is a path to a real font file, so change it on Windows or Linux. The `margin` stops the outline and letters with tails from being clipped at the edge of the text box.
+
+<Timeline
+  length={6}
+  caption="What the script builds from a 15.7 s take."
+  tracks={[
+    { name: "Video", clips: [{ from: 0, to: 3, label: "take 0 to 3 s" }, { from: 3, to: 6, label: "take 8 to 11 s", tone: "soft" }] },
+    { name: "Title", clips: [{ from: 0, to: 2, label: "Take two", tone: "dark" }] },
+  ]}
+/>
+
+## Common one-line edits
+
+Each of these ran on our 360×640 test clip:
+
+```python
+from moviepy import VideoFileClip
+
+clip = VideoFileClip("talk.mp4")
+
+clip.subclipped(2, 6).write_videofile("trimmed.mp4")          # 4 s long
+clip.resized(height=480).write_videofile("small.mp4")         # 270x480
+clip.cropped(x_center=clip.w / 2, y_center=clip.h / 2,
+             width=clip.w, height=clip.w).write_videofile("square.mp4")  # 360x360
+clip.with_speed_scaled(1.25).write_videofile("faster.mp4")    # 15.7 s becomes 12.6 s
+clip.with_volume_scaled(0.5).write_videofile("quieter.mp4")
+clip.audio.write_audiofile("sound.mp3")
+```
+
+Call `clip.close()` when you process many files, so readers don't pile up.
+
+## Add quiet music and fades
+
+Sound and picture have separate effect modules in version 2: `afx` for audio and `vfx` for video. This script lays a track under the voice at a tenth of its volume and fades both ends.
+
+```python
+from moviepy import VideoFileClip, AudioFileClip, CompositeAudioClip, afx, vfx
+
+clip = VideoFileClip("talk.mp4")
+music = (AudioFileClip("music.mp3")
+         .with_duration(clip.duration)
+         .with_volume_scaled(0.1)
+         .with_effects([afx.AudioFadeOut(2)]))
+
+(clip.with_audio(CompositeAudioClip([clip.audio, music]))
+     .with_effects([vfx.FadeIn(0.5), vfx.FadeOut(0.5)])
+     .write_videofile("mixed.mp4", codec="libx264", audio_codec="aac", logger=None))
+```
+
+The music file needs to be at least as long as the video. A fixed level of 0.1 is only a starting point: listen to the result, because a busy track can still fight with speech. Use music you have the right to publish.
+
+A silent source file has `clip.audio` set to `None`, which would break the mix. Check for it before you build the list if your folder holds mixed material.
+
+## Make a folder of wide videos vertical
+
+This is the kind of job where a script beats clicking. It takes every MP4 in `wide/`, keeps the middle of the picture and writes a 720×1280 file to `vertical/`.
+
+```python
+import pathlib
+from moviepy import VideoFileClip
+
+pathlib.Path("vertical").mkdir(exist_ok=True)
+
+for path in sorted(pathlib.Path("wide").glob("*.mp4")):
+    with VideoFileClip(str(path)) as clip:
+        tall = clip.cropped(x_center=clip.w / 2, width=round(clip.h * 9 / 32) * 2)
+        tall.resized((720, 1280)).write_videofile(
+            f"vertical/{path.name}", codec="libx264", audio_codec="aac",
+            preset="medium", ffmpeg_params=["-crf", "20"], logger=None)
+    print(path.name, "done")
+```
+
+On two 4 second 1920×1080 clips it took about 23 seconds in total on our busy machine, so budget real time for a long folder. A centre crop assumes the subject is in the centre. Watch each result, or use a tool that follows the face; our guide to [converting horizontal video to vertical](/blog/convert-horizontal-video-to-vertical) covers that.
+
+Two settings there are worth knowing. The `-crf` number sets quality, where lower means better and bigger. `preset` trades encoding time against file size.
+
+## Errors you are likely to meet
+
+| Message | Cause | Fix |
+| --- | --- | --- |
+| `ModuleNotFoundError: No module named 'moviepy.editor'` | Code written for 1.x | Import from `moviepy` |
+| `FileNotFoundError: 'nope.mp4' not found` | Wrong path or working folder | Use a full path |
+| `ValueError: end_time (20.00) should be smaller or equal to the clip's duration (15.72).` | A cut past the end | Use `min(end, clip.duration)` |
+
+## The same join with FFmpeg from Python
+
+MoviePy hands you frames as arrays, which is handy when you want to change them. If you only need to cut and join, you can write an FFmpeg filter instead:
+
+```python
+import subprocess
+
+keep = [(0, 3), (8, 11)]
+chains, pads = [], ""
+for i, (a, b) in enumerate(keep):
+    chains.append(f"[0:v]trim={a}:{b},setpts=PTS-STARTPTS[v{i}]")
+    chains.append(f"[0:a]atrim={a}:{b},asetpts=PTS-STARTPTS[a{i}]")
+    pads += f"[v{i}][a{i}]"
+chains.append(f"{pads}concat=n={len(keep)}:v=1:a=1[v][a]")
+
+subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", "talk.mp4", "-filter_complex", ";".join(chains),
+                "-map", "[v]", "-map", "[a]", "join_ffmpeg.mp4"], check=True)
+```
+
+This version needs `ffmpeg` installed, and the file must have a sound track. Our first run used a silent clip and FFmpeg stopped with "matches no streams". MoviePy handled the same silent file without complaint.
+
+To build a single command without writing Python, use this:
+
+<FfmpegBuilder op="trim" />
+
+Our [FFmpeg cheat sheet](/blog/ffmpeg-cheat-sheet) covers more of those.
+
+## Which Python tool for which job
+
+| Job | Use |
+| --- | --- |
+| Cut, join, add text or overlays in a script | MoviePy |
+| Trims, format changes, filters | FFmpeg through `subprocess` |
+| Find the cuts between shots | [PySceneDetect](https://www.scenedetect.com/) |
+| Cut silence without writing code | [Auto-Editor](https://github.com/WyattBlue/auto-editor) |
+| Words with timestamps | A speech model such as [whisper.cpp](/blog/whisper-cpp) |
+| Mathematical animation | [Manim](https://docs.manim.community/) |
+
+One more reason to reach for MoviePy: its text is drawn in Python. The FFmpeg build on our test Mac had neither the `drawtext` nor the `subtitles` filter, so the script above could add a title where the command line could not.
+
+MoviePy's maintainers ask for help in the [README](https://github.com/Zulko/moviepy), so pin the version you tested in `requirements.txt`.
+
+## Where scripting stops being enough
+
+A script cuts where you tell it. It does not know which sentence was the good one. For that you need the words and something to judge them, which is where a transcript helps: see [removing silence from video](/blog/remove-silence-from-video) for the simple half, and [automating video editing](/blog/automate-video-editing) for a batch script that trims and levels a whole folder.
+
+## Common questions
+
+### Is Python good for video editing?
+
+For repeated, rule-based edits, yes. For feeling your way through footage, a visual editor is far better, since you can't see the result until the file is written.
+
+### Why is MoviePy slow?
+
+It decodes frames into Python, changes them there and encodes again. Keep heavy work to short clips, or let FFmpeg do the cutting.
+
+### Can I trim without re-encoding?
+
+Yes, with FFmpeg's stream copy, which is nearly instant but can only cut cleanly near keyframes. MoviePy's `write_videofile` always re-encodes.

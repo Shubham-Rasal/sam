@@ -1,0 +1,122 @@
+export const meta = {
+  title: "Match cut: types, famous examples and how to shoot one",
+  description: "What a match cut is, the types of cuts in film around it, sourced examples, and a two-command check that your shots line up.",
+  topic: "editing",
+  keyword: "match cut",
+  date: "2026-12-24",
+};
+
+<Answer>
+**A match cut joins two different shots that share something: a shape, a movement or a sound.** The shared part keeps your eye or ear in place while the scene changes around it. The famous case is a thrown bone becoming a satellite in 2001: A Space Odyssey. Plan it before you shoot, because it is hard to find by luck.
+</Answer>
+
+Slide the two carafes into the same spot and play the cut before and after.
+
+<MatchCut />
+
+## The three kinds of match
+
+<Sides
+  caption="What carries across the cut."
+  items={[
+    { title: "Graphic match", points: ["A shape, colour or layout repeats", "Often jumps in time or place"] },
+    { title: "Match on action", points: ["A movement starts in one shot and finishes in the next", "Usually hides the cut"] },
+    { title: "Sound match", points: ["One sound turns into a similar one", "A kettle into a siren"] },
+  ]}
+/>
+
+The match on action is the workhorse. You cut from a wide shot of a hand reaching for a door to a close shot of the same hand turning the handle, and nobody notices. The graphic match is the showy one, meant to make you compare two things.
+
+## Famous examples
+
+These are documented in Wikipedia's [match cut article](https://en.wikipedia.org/wiki/Match_cut) and the sources it cites.
+
+| Film | From | To | What it says |
+| --- | --- | --- | --- |
+| A Canterbury Tale (1944) | A medieval falcon | A wartime aeroplane | Centuries pass, the watcher stays |
+| North by Northwest (1959) | Grant pulls Saint up on Mount Rushmore | He pulls her up to a train bunk | Skips the courtship and wedding |
+| Psycho (1960) | Water going down a drain | Marion's eye | A dissolve that ties death to the stare |
+| 2001 (1968) | A bone in the air | A satellite in orbit | One long history of tools |
+
+Lawrence of Arabia (1962) has another: a match is blown out and the desert sunrise appears. The [BFI's tribute to editor Anne V. Coates](https://www.bfi.org.uk/features/anne-v-coates-lawrence-arabia-editor-1925-2018) reports her saying it came about by accident while the rough cut was being assembled. Citizen Kane opens with match dissolves that keep a lit window in the same part of the frame.
+
+## How to shoot one
+
+<Flow
+  caption="Decide the join first, then film both halves."
+  steps={[
+    { title: "Pick the link", text: "A shape, a gesture or a sound" },
+    { title: "Shoot A", text: "Note where the subject sits and how big" },
+    { title: "Shoot B", text: "Overlay a still of A as a guide" },
+    { title: "Trim", text: "Cut at the same point in the movement" },
+  ]}
+/>
+
+- **Keep position and size close.** Use your camera's grid. Centre is the easiest target.
+- **Keep direction.** If something leaves to the right, it should arrive moving right.
+- **Overshoot the action.** Film the whole gesture in both shots, so you can choose the frame.
+- **Change something big.** If only the position matches and nothing else differs, it looks like a jump cut.
+
+## Ten match cuts you can film at home
+
+These are ideas to try, not scenes from any film.
+
+1. The lid of a coffee jar twisting, then a camera lens twisting.
+2. A laptop closing, then a car boot closing.
+3. A pencil circle on paper, then a wheel seen side on.
+4. A hand pulling a curtain, with the next location revealed behind it.
+5. A dropped bag landing on a bed, then you landing in a chair.
+6. The round top of a mug, then a clock face in the same spot.
+7. A tap running, then rain on a window.
+8. A door pushed open at the office, finishing as your front door.
+9. Scissors snapping shut, then a clapping hand.
+10. A phone alarm that becomes a school bell on the sound track.
+
+For each, film the second half twice as long as you think you need. The part that matches is often a few frames, and you want room to hunt for it.
+
+## Why a near miss looks worse than no match
+
+The viewer's eye is still resting where the object was in the last frame. If the new object is a little to one side, the eye has to make a small correction, and the cut reads as a bump. A completely different composition causes no such trouble, because nothing promised to line up. So either match closely, within a few percent of the frame, or don't try. The demo above shows this: halfway along the slider the shapes are similar, and it still feels wrong.
+
+## Check the alignment before you commit
+
+Lay the last frame of shot A over the first frame of shot B at half strength each. If you see one clear shape, the match is good. A double image shows how far off you are.
+
+```bash
+ffmpeg -sseof -0.1 -i a.mp4 -frames:v 1 a.png
+ffmpeg -i a.png -i b.mp4 -filter_complex "[0:v][1:v]blend=all_mode=average" -frames:v 1 check.png
+```
+
+Both clips need the same frame size. Fix small errors by scaling and moving shot B. Large ones mean a reshoot.
+
+## Types of cuts in film
+
+| Cut | What happens |
+| --- | --- |
+| Straight cut | Picture and sound change together |
+| [Jump cut](/blog/jump-cut) | Time is removed from inside one shot |
+| Match cut | Two shots are linked by shape, action or sound |
+| [J cut and L cut](/blog/j-cut-vs-l-cut) | Sound changes before or after the picture |
+| Cross-cut | Switches between events in different places |
+| Cutaway | Leaves the main shot to show something else, then returns |
+| Smash cut | An abrupt change for contrast, often loud to quiet |
+
+## When not to use one
+
+A graphic match asks the viewer to compare. If the two things have nothing to say to each other, the trick shows and the meaning is missing. In a tutorial or a talking video, one match on action between wide and close shots does more than a flashy shape match.
+
+For still photos, a [Ken Burns move](/blog/ken-burns-effect) can end one picture on the same spot where the next begins. For ideas about second shots to film, see our [b-roll list](/blog/b-roll-ideas). Note that "text match cut" is a different trend, where a highlighted word stays put while the pages behind it change.
+
+## Common questions
+
+### Is a match cut a transition?
+
+It is a plain cut. The transition feel comes from what you filmed, so no effect is needed.
+
+### What is the difference between a match cut and a jump cut?
+
+A match cut joins two different things that look alike. A jump cut joins two moments of the same shot that look slightly different.
+
+### Can I make one with footage I already have?
+
+Sometimes. Look for centred objects, doorways, circles and repeated gestures. Scale one shot to fit the other, and give up if it needs more than a modest crop.

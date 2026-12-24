@@ -1,0 +1,129 @@
+export const meta = {
+  title: "Clipping software: which of the 3 kinds do you need?",
+  description: "Game recorders, AI clippers and editors all call themselves clipping software. Pick the right kind first, then see real free limits for each.",
+  topic: "clipping",
+  keyword: "clipping software",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Clipping software means three different things.** Recorders such as OBS, Medal or Outplayed save what just happened in a game. AI clippers such as OpusClip or Vizard cut a long recording into shorts. Editors let you choose and cut by hand. Pick by what you have now: a game you are about to play, or a video that already exists.
+</Answer>
+
+Most lists mix all three, which is how a person who wants podcast shorts ends up installing a game recorder. Sort yourself first.
+
+<Sides
+  caption="Same name, three jobs."
+  items={[
+    { title: "Capture", points: ["Runs while you play or stream", "Saves the last seconds on a hotkey", "Nothing to do with old recordings"] },
+    { title: "AI clipper", points: ["Takes a finished long video", "Suggests moments, crops to 9:16, captions", "Usually a paid cloud service"] },
+    { title: "Editor", points: ["Takes any file you give it", "You choose every cut", "More control, more time"] },
+  ]}
+/>
+
+<Picker
+  questions={[
+    { q: "What do you have?", options: [{ label: "A game or stream about to happen", points: { capture: 3 } }, { label: "A long recording of people talking", points: { ai: 2, sam: 1 } }, { label: "Footage that needs careful cutting", points: { editor: 3 } }] },
+    { q: "How often?", options: [{ label: "Now and then", points: { capture: 1, editor: 1 } }, { label: "Several long videos a week", points: { ai: 2 } }] },
+    { q: "Where should the video stay?", options: [{ label: "A website upload is fine", points: { ai: 1 } }, { label: "On my computer", points: { capture: 1, editor: 1, sam: 2 } }] },
+  ]}
+  results={{
+    capture: { title: "A replay recorder", body: "OBS, Medal, Outplayed or your graphics card's overlay." },
+    ai: { title: "A cloud AI clipper", body: "OpusClip, Vizard, Klap and similar." },
+    editor: { title: "A normal editor", body: "Any timeline or text-based editor you already know." },
+    sam: { title: "An agent with a local editor", body: "Ask Claude Code or Codex for clips, with Sam doing the cutting on your machine.", href: "/" },
+  }}
+/>
+
+## Best clipping software for games
+
+These record. They work because the game is running.
+
+- **[OBS Studio](https://obsproject.com/)** is free and open source. Its replay buffer keeps the last stretch of footage in memory and writes it to disk when you press a key. Setup takes some patience.
+- **[Outplayed](https://outplayed.tv/)** says recording, editing and sharing work on its free plan, which shows ads. Its hotkey saves the last 15 seconds to 10 minutes, and it can catch highlights by itself in supported games. It is for Windows 10 and 11.
+- **[Medal](https://medal.tv/)** saves what just happened on a hotkey and keeps a clip library. Watermark removal is listed as a [Premium perk](https://medal.tv/premium).
+- **[NVIDIA App](https://www.nvidia.com/en-us/geforce/geforce-experience/shadowplay/)** has Instant Replay if you own a GeForce card, so there may be nothing extra to install.
+
+If clips come out choppy, lower the recording resolution or frame rate before blaming the tool. Streamers have a second route, Twitch's own clip button, covered in [clipping for streamers](/blog/clipping-for-streamers).
+
+## Software that clips long videos with AI
+
+You upload or paste a link, wait, and review a list of suggested shorts. The differences that matter are how the free plan ends and how you are charged. All checked in December 2026.
+
+| Tool | Free plan | First paid price | Charged by |
+| --- | --- | --- | --- |
+| [OpusClip](https://www.opus.pro/pricing) | 60 minutes a month, watermark, export for 3 days | $15 a month | Source minutes |
+| [Vizard](https://vizard.ai/pricing) | 60 minutes a month, 720p, watermark | $29 a month, or $174 a year | Source minutes |
+| [Klap](https://klap.app/pricing) | Downloads need a paid plan | $29 a month, or $174 a year | Clips made |
+| [OpenShorts](https://www.openshorts.app/) | Watermarked cloud tier, or self-host | $12 a month | Source minutes |
+
+The last column decides the bill more than the sticker does. If you upload three-hour streams and keep two clips, paying per clip is kinder. If you upload short videos and want many cuts, paying per minute is. Our guide to the [free AI clipping tools](/blog/free-ai-clipping-tool) goes through where each free plan stops.
+
+We have not used these four products ourselves. The limits above come from their own pages.
+
+## Editors, and the local route
+
+An editor is the right answer when the moment is visual, such as a reaction or a trick, because no transcript points at it. It is also right when you post a few clips a month and do not want a subscription.
+
+Between the two sits an agent with editing tools. That is what we make. Sam plugs into Claude Code, Codex, Cursor and others, transcribes on your computer, and cuts, crops around the face and captions when you ask in words. In our one recorded test it turned a 15.7 second take into a 7.8 second reel in 2 minutes 25 seconds. It has limits: it works best with one person talking to a camera, we tested it on a Mac, it cannot record your game, and it does not post anywhere. You also pay for whichever agent you use.
+
+<Flow
+  caption="A week of clipping usually needs one tool from each stage, not three of the same."
+  steps={[
+    { title: "Capture", text: "Record the source in good quality" },
+    { title: "Find", text: "Mark or search for the moments" },
+    { title: "Cut", text: "Trim, crop to vertical, caption" },
+    { title: "Check", text: "Watch it once with the sound on" },
+    { title: "Post", text: "Upload where your viewers are" },
+  ]}
+/>
+
+## Setting up a recorder so clips are usable
+
+A recorder is only as good as its settings on the day something happens. Four things are worth ten minutes before you play.
+
+- **Buffer length.** Thirty to ninety seconds covers most moments plus the build-up. A longer buffer uses more memory.
+- **Audio tracks.** If your recorder can keep game, voice chat and microphone apart, turn it on. You can then quiet a friend or remove music later.
+- **Disk space.** At a 20 Mbps bitrate, one minute of footage is about 150 MB. A full evening recorded end to end runs to many gigabytes, which is why replay buffers exist.
+- **A test save.** Press the hotkey once before the match and open the file. Silent recordings are usually found too late.
+
+Recordings come out wide. To post them as Shorts or Reels you still need a vertical crop, and the [9:16 guide](/blog/9-16-aspect-ratio) explains the sizes.
+
+## Choosing by the kind of video
+
+| Your source | What tends to work | Why |
+| --- | --- | --- |
+| Interview or podcast | AI clipper or an agent | The moments are in the words |
+| Lecture or webinar | Transcript-based editing | You know the topics and can search for them |
+| Gameplay | Replay recorder first | The moment is on screen, often without speech |
+| Vlog | Editor | Picture and place carry the story |
+| Product demo | Editor or agent | Screen text must stay readable when cropped |
+
+## A sensible first week
+
+Do not start with a subscription. Take one recording you know well and write down the three moments you would cut. Run that same file through one free plan. If the tool finds your moments, and you would post its crops without fixing them, it saves you time. If you end up rebuilding every clip, an editor was the better choice.
+
+Keep the original recordings. Tools change their plans and free projects expire, while your source files let you start again anywhere.
+
+## Check these before you pay
+
+1. **Export, not just preview.** A free plan can show clips you cannot download.
+2. **Expiry.** Some free projects disappear after three days.
+3. **What a credit is.** A minute uploaded and a clip generated are very different units.
+4. **Rights.** Software will happily cut anyone's video. Posting it needs the owner's permission, and [YouTube's reused content rules](https://support.google.com/youtube/answer/1311392) apply to monetization even when you have it.
+
+If you are clipping for pay, read how [clipping campaigns](/blog/clipping-campaigns) set those permissions before you buy anything.
+
+## Common questions
+
+### What is the best free clipping software?
+
+For games, OBS, because it is open source with no tiers. For talking videos there is no single winner: the free cloud plans are tight, and the local options ask for setup time instead of money.
+
+### Is clipping software different from a video editor?
+
+Yes, in who finds the moment. A clipper proposes moments or saves them as they happen. An editor waits for you to find them.
+
+### Do I need a powerful PC?
+
+For game capture, the recorder shares your machine with the game, so hardware matters. Cloud clippers do the work on their servers, and any recent laptop can review the results.

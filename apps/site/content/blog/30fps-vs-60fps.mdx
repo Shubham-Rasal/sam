@@ -1,0 +1,109 @@
+export const meta = {
+  title: "30fps vs 60fps: which should you film and export?",
+  description: "See 24, 30 and 60 fps move side by side, what 60 fps costs in file size in our test, and why converting 30 to 60 adds nothing.",
+  topic: "specs",
+  keyword: "30fps vs 60fps",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Film at 30fps for talking, tutorials and most social video. Choose 60fps for sport, games, fast screen action, or when you want half-speed slow motion.** The 30fps vs 60fps choice is about how smooth movement looks. It doesn't make the picture sharper, and it costs more storage and more light.
+</Answer>
+
+<FrameRates />
+
+## What the number changes
+
+Frames per second is how many still pictures play each second. At 30 fps a new one arrives every 33 milliseconds; at 60, every 17. With something still on screen, such as a person talking at a desk, you will struggle to tell. With a fast pan or a ball in flight, 30 fps takes bigger steps between pictures.
+
+<Timeline unit="/60 s"
+  length={8}
+  caption="The same eight sixtieths of a second. Each block is one picture on screen."
+  tracks={[
+    { name: "60 fps", clips: [
+      { from: 0, to: 1, label: "1" }, { from: 1, to: 2, label: "2" }, { from: 2, to: 3, label: "3" }, { from: 3, to: 4, label: "4" },
+      { from: 4, to: 5, label: "5" }, { from: 5, to: 6, label: "6" }, { from: 6, to: 7, label: "7" }, { from: 7, to: 8, label: "8" },
+    ] },
+    { name: "30 fps", clips: [
+      { from: 0, to: 2, label: "1" }, { from: 2, to: 4, label: "2" }, { from: 4, to: 6, label: "3" }, { from: 6, to: 8, label: "4" },
+    ] },
+  ]}
+/>
+
+## What 60 fps costs
+
+It is often said that 60 fps doubles file size. That depends on how you encode. We made a 6 second pan across a still photograph, rendered once at each rate, and encoded both with x264 at the same quality setting (CRF 23, 1080 × 1920):
+
+<Bars
+  caption="Same move, same quality setting. 60 fps came out about 55% larger, not 100%."
+  source="our test with ffmpeg and x264, December 2026"
+  unit=" KB"
+  rows={[
+    { label: "30 fps", value: 198 },
+    { label: "60 fps", value: 307, strong: true },
+  ]}
+/>
+
+The extra frames sit between frames that look alike, so they compress well. Real footage with grain, water or leaves will behave differently from a clean pan, so treat the 55% as one data point.
+
+If you set a bitrate instead of a quality level, the file size is whatever you set, and each 60 fps frame gets about half the data. YouTube's [upload settings](https://support.google.com/youtube/answer/1722171) suggest 12 Mbps for 1080p at 48 to 60 fps against 8 Mbps at 24 to 30, half as much again.
+
+On the camera, 60 fps usually means a shutter at least twice as fast, around 1/125 instead of 1/60, so about one stop less light. Indoors at night that can mean a noisier picture. Some cameras and phones also drop resolution or crop the frame at 60.
+
+## Converting 30 fps to 60 fps
+
+It won't become smoother. We took 10 seconds of 30 fps video and exported it at both rates with `-vf fps=60` for the second. The 60 fps file was only about 7% larger, because ffmpeg simply showed every frame twice and repeats take almost no space.
+
+Tools that invent in-between frames do make motion smoother, and can leave warped edges around hands and fast objects. Look closely before you publish one.
+
+Going the other way is safe: 60 to 30 keeps every second frame. YouTube asks you to [upload at the rate you filmed](https://support.google.com/youtube/answer/1722171), so don't convert without a reason.
+
+## Slow motion
+
+This is the best reason to film at 60. On a 30 fps timeline, 60 fps footage can play at half speed with a new picture in every frame. From 30 fps footage, half speed means each picture is held for two frames and the motion stutters. Filming for 24 fps, 60 gives you 40% speed.
+
+## 24fps vs 30fps
+
+24 is the cinema habit, and many people read its slightly softer motion as film-like. 30 is the usual rate for phone video, broadcast in the Americas and most online video. Either is fine for a person talking.
+
+Two cautions. Instagram's help page asks for at least 30 fps for reels, covered in [Instagram reel size](/blog/instagram-reel-size). And under mains lighting, pick a shutter speed that suits your country's frequency, or lamps may flicker; 25 and 50 fps are the native choices where the grid runs at 50 Hz.
+
+## Mixing rates in one edit
+
+Choose the timeline rate first, usually the rate of your main camera. Then drop other footage in. A 60 fps b-roll shot on a 30 fps timeline plays normally or slows cleanly. A 24 fps shot on a 30 fps timeline has to repeat one frame in every four, which shows on pans.
+
+When you [edit a talking head video](/blog/talking-head-video), keep the camera's own rate all the way to export. Our editor, Sam, cuts and exports with the files you give it; it doesn't film, and picking the rate is still your decision on the day.
+
+## Find out what you already have
+
+Phones often record at a variable rate, especially in low light, so the setting you chose may not be what is in the file.
+
+```bash
+ffprobe -v error -select_streams v:0 -show_entries stream=r_frame_rate,avg_frame_rate -of default=noprint_wrappers=1 clip.mp4
+```
+
+`30000/1001` means 29.97 and `60000/1001` means 59.94; both are normal. If the two values differ by much, the rate varies. That usually plays fine but can make sound drift in some editors. Converting to a constant rate before editing helps:
+
+```bash
+ffmpeg -i clip.mp4 -vf fps=30 -c:v libx264 -crf 18 -c:a copy steady.mp4
+```
+
+The same check catches footage that claims 60 but holds every picture twice. Step through it frame by frame: if each image appears two times, it is 30 fps material in a 60 fps file, and exporting it at 30 loses nothing. For more one-line checks like this, see the [ffmpeg cheat sheet](/blog/ffmpeg-cheat-sheet). Vertical clips have their own limits, listed in [YouTube Shorts dimensions](/blog/youtube-shorts-dimensions), and Apple's [QuickTime documentation](https://developer.apple.com/documentation/quicktime-file-format) explains how a MOV stores the timing of each frame.
+
+## A quick way to decide
+
+Ask what moves fastest in the shot. If the answer is a mouth or a hand, 30 is enough. If it is a ball, a wheel, a scrolling page or the whole camera, shoot 60 and decide in the edit whether to keep it.
+
+## Common questions
+
+### Is 30fps or 60fps better for YouTube?
+
+Match the footage. 60 is worth it for games, sport and screen recordings with fast scrolling. For talk, 30 uploads faster and gives up little.
+
+### Does 60fps look too smooth?
+
+Some people find it looks like live television. That is taste. If you want a film feel, shoot 24 or 30.
+
+### Which should a gaming clip use?
+
+60, if the game ran at 60 or more. Exporting a 30 fps capture at 60 gains nothing.

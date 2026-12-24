@@ -1,0 +1,132 @@
+export const meta = {
+  title: "whisper.cpp: commands, subtitle files and a speed test",
+  description: "Run whisper.cpp on your own files: the flags that matter for subtitles, four traps, and three models timed on an M4 Pro Mac.",
+  topic: "specs",
+  keyword: "whisper cpp",
+  date: "2026-12-24",
+};
+
+<Answer>
+**whisper.cpp runs OpenAI's Whisper speech model on your own computer, free and offline.** Install it, download one model file, then run `whisper-cli -m model.bin -f audio.wav -osrt` to get subtitles. It reads WAV, MP3, FLAC and OGG, not MP4. For a language other than English, add `-l auto`, or you may get a translation instead.
+</Answer>
+
+If your source is a video, pull the sound out first. This builds the command:
+
+<FfmpegBuilder op="extract" />
+
+## Install it and get a model
+
+On a Mac with Homebrew the formula is `whisper.cpp`, and it gives you a program called `whisper-cli`. Elsewhere, the [project's README](https://github.com/ggml-org/whisper.cpp) shows how to build it with CMake.
+
+```bash
+brew install whisper.cpp
+```
+
+The program ships without a model. Download one `.bin` file from the [converted models page](https://huggingface.co/ggerganov/whisper.cpp) and remember where you put it. Names ending in `.en` only understand English. Names with `q5` or `q8` are compressed to take less disk space.
+
+## The command you will use
+
+```bash
+ffmpeg -i talk.mp4 -vn -ar 16000 -ac 1 -c:a pcm_s16le audio.wav
+whisper-cli -m ggml-large-v3-turbo-q5_0.bin -f audio.wav -l auto -osrt -of captions
+```
+
+The first line makes the 16 kHz mono WAV that the README asks for. Version 1.9.6 also read our MP3 directly. The second writes `captions.srt`. Swap `-osrt` for `-ovtt`, `-otxt`, `-ocsv` or `-oj` to get WebVTT, plain text, CSV or JSON.
+
+<Flow
+  caption="From a video to a subtitle file."
+  steps={[
+    { title: "Extract", text: "ffmpeg writes the sound as WAV" },
+    { title: "Transcribe", text: "whisper-cli reads it with your model" },
+    { title: "Proofread", text: "Fix names and odd words" },
+    { title: "Use", text: "Upload the .srt, or burn it in" },
+  ]}
+/>
+
+## Three models, timed
+
+We transcribed a 50.8 second file of 154 words on an Apple M4 Pro with 24 GB of memory, macOS 26.5 and whisper.cpp 1.9.6, on 24 December 2026. Each model ran three times after a warm-up, and the table shows the middle run.
+
+<DataTable
+  columns={["Model", "File size (MB)", "Seconds", "Peak memory (MB)", "Errors, clean", "Errors, very noisy"]}
+  rows={[
+    ["base.en", 148, 0.78, 439, 0, 11],
+    ["small", 488, 1.51, 936, 0, 5],
+    ["large-v3-turbo q5_0", 574, 2.09, 922, 0, 1],
+  ]}
+  note="Errors are wrong, missing or extra words out of 154. Computer voice, one file, one machine."
+/>
+
+<Bars
+  caption="Time to transcribe 50.8 seconds of speech."
+  source="our test, December 2026"
+  unit=" s"
+  rows={[
+    { label: "base.en", value: 0.78 },
+    { label: "small", value: 1.51 },
+    { label: "large-v3-turbo q5_0", value: 2.09, strong: true },
+  ]}
+/>
+
+Read the clean column with suspicion. The voice was made with the macOS `say` command, which pronounces every word the same careful way, so a perfect score says little about your recording. That is why we added pink noise. With noise well below the voice (about 7 dB) all three were still perfect. With noise about 4 dB louder than the voice, they separated: base.en heard "beer" for "gear", while turbo's only slip was "finely" for "finer".
+
+Turbo is the one we would start with on a recent Mac: the slowest here still ran about 24 times faster than real time. Take base.en when the machine is small and the audio is clean English. On an older computer without a capable GPU, expect very different times and measure your own.
+
+## Getting whisper subtitles you can put on screen
+
+By default you get one long line per sentence or so. Two flags change that:
+
+```bash
+# Lines of about 32 characters, broken between words
+whisper-cli -m model.bin -f audio.wav -ml 32 -sow -osrt -of short
+
+# One word per cue, for word-by-word captions
+whisper-cli -m model.bin -f audio.wav -ml 1 -sow -osrt -of words
+```
+
+`-ml` caps the length of a line and `-sow` stops it from splitting a word in half. The one-word file is the raw material for [animated captions](/blog/animated-captions). Word times are estimates: some words in our output lasted 20 milliseconds, far too short to read alone.
+
+## Four traps we hit
+
+**1. MP4 files fail.** `whisper-cli -f clip.mp4` printed `failed to read audio file`. Extract the audio first.
+
+**2. The default language is English.** We fed turbo French from three computer voices without `-l`. Two came out in French, but one came out as fluent English: "Hello, today I'm going to show you how to prepare my coffee at home." Don't count on the default: pass `-l auto` or the language code.
+
+**3. An English-only model makes things up on other languages.** base.en on the same French clip warned that the model is not multilingual, then produced "I hope you enjoyed this video and I hope you enjoyed it." None of that was said.
+
+**4. Silence at the start moves the first caption.** We put 20 seconds of silence before the speech. All three models stamped the first line from 0 to 24 or 25 seconds, so the text would sit on screen long before anyone talks. Check the first cue, or trim the silence first. whisper.cpp also has a `--vad` option that skips non-speech; it needs a separate model, which we did not test.
+
+<Note title="Translation and turbo">
+The `-tr` flag asks for English output, but OpenAI says [turbo is not trained to translate](https://github.com/openai/whisper). Our French clip came back in French. Use a multilingual `medium` or `large` model if you need translation.
+</Note>
+
+## Choosing flags for longer files
+
+- `-t` sets the number of processor threads. The default is 4.
+- `-pp` prints progress, which helps on an hour of audio.
+- `--prompt` gives the model some context first. A short list of the names and terms in the recording is worth trying when it keeps misspelling one. We did not measure how much it helps.
+- `-of` sets the output name. Without it, the file takes the input's name.
+
+Run `whisper-cli -h` for the full list on your version, since options change between releases.
+
+## What it does not do well
+
+It won't tell you who is speaking. The `-di` flag only separates two speakers recorded on separate stereo channels. Names, product words and drug names need a human read, whichever model you use. And it is a command line program: if you would rather not type, see other ways [to transcribe a video](/blog/how-to-transcribe-a-video).
+
+If you only want the captions on the picture, the next step is to [burn the subtitles into the video](/blog/burn-subtitles-into-video), or check the [SRT format](/blog/srt-file) before uploading the file somewhere.
+
+Sam, our editor, uses whisper.cpp underneath for its word timings, so you can ask an agent to cut and caption a clip without writing these flags yourself. It needs whisper.cpp and a model installed, the same as above.
+
+## Common questions
+
+### Is whisper.cpp free?
+
+Yes. The code is under the MIT licence and there is no account or per-minute charge. You supply the computer.
+
+### Does it send my audio anywhere?
+
+The transcription runs on your machine. You need a connection to download the program and the model, not to use them.
+
+### Why does my first run take longer?
+
+The model has to load, and on some hardware it is prepared for the chip the first time. Time the second run if you are comparing models.

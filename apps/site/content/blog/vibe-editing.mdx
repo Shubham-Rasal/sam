@@ -1,0 +1,136 @@
+export const meta = {
+  title: "Vibe editing: turn a vibe into cuts that work",
+  description: "What vibe editing means for video, a table that turns words like punchier into real settings, and a test of how pause length changes a clip.",
+  topic: "agents",
+  keyword: "vibe editing",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Vibe editing is editing video by describing what you want, "tighter", "calmer", "like a trailer", while AI makes the changes.** You judge the result by watching and ask again. It works well when your words map to something measurable, such as pause length or caption size, and badly when they don't.
+</Answer>
+
+## Where the word comes from
+
+It borrows from "vibe coding", a phrase [Andrej Karpathy posted in February 2025](https://x.com/karpathy/status/1886192184808149383) for building software by saying what you want and not reading the code. By May 2025, [Paul Bakaus was writing about vibe editing](https://www.paulbakaus.com/vibe-editing/): AI tools that learn how you edit and then do it for you.
+
+In video the meaning has settled on the plainer version, prompt to edit: you type the direction and the software operates the controls. The borrowed part to be careful with is "not reading the code". In video, always watch the output.
+
+<Flow
+  caption="One vibe edit, start to finish."
+  steps={[
+    { title: "Show", text: "Give it your footage" },
+    { title: "Say", text: "Describe the feel and the limits" },
+    { title: "Watch", text: "Play the whole result" },
+    { title: "Name it", text: "What, where, which way" },
+  ]}
+/>
+
+## Prompt to edit: translate the vibe
+
+A vibe word is a bundle of settings. If you know the settings, you get what you meant on the first try.
+
+| You say | Usually means | Say this instead |
+| --- | --- | --- |
+| "Punchier" | Shorter pauses, faster opening | "Cut pauses over 0.3 s. Start on the strongest line." |
+| "Calmer" | Keep breaths, fewer zooms | "Keep pauses up to 0.75 s. No punch-ins." |
+| "More energy" | More changes of framing | "Change framing every few seconds, at sentence breaks." |
+| "Cleaner" | Fewer overlays | "Captions only. No emoji, no sound effects." |
+| "Cinematic" | Gentle colour and slow moves | "Lower contrast slightly, one slow push in per shot." |
+| "Like a podcast clip" | Speaker centred, captions large | "Vertical, face centred, large captions at chin height." |
+
+These are our suggestions, not industry standards. Edit the table to match your own taste and reuse it.
+
+### Give a reference you can describe
+
+Words like "like a documentary" carry different pictures for different people. Watch ten seconds of a video you like and write down what happens: how long each shot lasts, where the captions sit, whether music plays under speech, what the first sentence does. Those four notes make a better prompt than any adjective, and they don't ask the tool to copy anyone's footage.
+
+## How much one setting changes the feel
+
+We took one 15.7 second test take (stock footage, computer voice with gaps) and cut it four ways with Sam, our editing tool. Every word was kept. Only the longest allowed pause changed.
+
+<Bars
+  caption="Same take, same words, four pause limits."
+  source="our run, December 2026"
+  unit=" s"
+  rows={[
+    { label: "Untouched pauses", value: 13.7 },
+    { label: "Calm: 0.75 s", value: 11.3 },
+    { label: "Natural: 0.5 s", value: 10.6 },
+    { label: "Punchy: 0.3 s", value: 9.8, strong: true },
+  ]}
+/>
+
+From untouched to punchy, the clip lost 3.9 seconds, or 28%, without losing a word. (The untouched version is shorter than the source because silence after the last word was trimmed.) The number of separate pieces went from two to five, so the punchy version also changes framing more often. That's most of what people hear as energy.
+
+Try the zoom-on-cut idea:
+
+<JumpCut />
+
+And the pause setting itself:
+
+<CutSilence />
+
+## Captions carry much of the vibe
+
+The same words feel like a different video in a different style. Choose the look first, then tell the tool in plain terms: size, position, how many words at once, and whether the spoken word is highlighted.
+
+<CaptionLab preset="bold" />
+
+For more styles and fonts, see [animated captions](/blog/animated-captions).
+
+## A vibe editing prompt that holds up
+
+```text
+Vertical clip from take.mp4, under 20 seconds.
+Feel: confident and quick, not shouty.
+Pauses: cut anything over 0.3 s, but keep the beat before the last line.
+Captions: large, two or three words at a time, highlight the spoken word.
+No music. Show me the cut before adding anything else.
+```
+
+It gives a feel, then pins it to things that can be checked. It also names one exception. Exceptions are where your taste shows.
+
+Then revise in the same style: what, where, which direction.
+
+```text
+The opening is too slow. Start on "small circles".
+The zoom at 0:06 is too strong. Halve it.
+```
+
+## Notes that don't work, and why
+
+"Make it viral" asks for an outcome nobody can set. "Make it better" gives no direction, so the tool may undo things you liked. "Like that creator" assumes it has seen them; describe what you see in their videos instead, such as cut rate, caption position and how they open.
+
+If you keep going back and forth, stop and say what's wrong with a time and a symptom. Three vague rounds cost more than one minute of looking.
+
+## Change one thing per round
+
+When a result is close, resist rewriting the whole prompt. Change the pauses, watch, then change the captions, watch. If you change five things and the clip gets worse, you can't tell which one did it.
+
+Keep versions. Ask for each render to get a new file name, and say "go back to version 2 and only change the opening" when a round goes wrong. That's cheaper than describing your way back to something you already had.
+
+Finally, watch once muted. Most feeds start without sound, and a vibe that lives entirely in the music or delivery disappears there. If the clip makes no sense on mute, the fix is captions and an opening line, not another adjective.
+
+## Where vibe editing breaks down
+
+- **Footage problems.** No prompt fixes a flat delivery or a missing shot. Reshoot, or add [b-roll](/blog/what-is-b-roll).
+- **Precise timing.** Landing a cut on one drum hit is often quicker by hand on a timeline.
+- **Picture-led work.** Agents read transcripts and stills, so motion-based humour slips past them.
+- **Consistency.** "Punchy" may come out differently next week. Save the settings that worked.
+
+Sam is one way to do this. It's free, runs on your computer and needs an AI agent such as Claude Code or Codex, plus a short setup. It suits one person talking to a camera. For how the software behind all this plans and checks its work, read [agentic video editing](/blog/agentic-video-editing).
+
+## Common questions
+
+### Do I need to know how to edit to vibe edit?
+
+No, but knowing a few terms makes your notes work: pause, punch-in, b-roll, loudness. The table above covers the common ones.
+
+### Is vibe editing the same as using a template?
+
+No. A template applies one look to any clip. Vibe editing changes what gets cut based on what was said and what you asked for.
+
+### What can I use for vibe editing for free?
+
+The editing side can cost nothing. The assistant that reads your prompt usually doesn't. Our guide to [editing videos for free](/blog/how-to-edit-videos-for-free) covers routes with no subscription.

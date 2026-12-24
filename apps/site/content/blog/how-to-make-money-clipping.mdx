@@ -1,0 +1,128 @@
+export const meta = {
+  title: "How to make money clipping: the real arithmetic",
+  description: "How to make money clipping: published per-view rates, the views you need for $10, $100 and $1,000, fees, caps, rejections and why most clips earn little.",
+  topic: "clipping",
+  keyword: "how to make money clipping",
+  date: "2026-12-24",
+};
+
+<Answer>
+**You make money clipping by posting clips for a paid campaign and being paid per 1,000 approved views.** The median listed rate for clipping campaigns on Content Rewards was $1.10 on December 23, 2026. After its 10% fee, $100 takes about 101,000 paid views. Most clips earn little, and some earn nothing.
+</Answer>
+
+Every figure here is one platform's published number, and that platform has an interest in looking good. No figure is an income forecast.
+
+## The formula
+
+Paid views divided by 1,000, times the rate, minus the fee.
+
+The [pay rate index](https://contentrewards.com/articles/clipping-pay-rate-index) for December 23, 2026 put the clipping median at $1.10 per 1,000 views, with half of campaigns between $1.00 and $2.00. The [creator fee is 10%](https://contentrewards.com/pricing/creators) on per-view payouts.
+
+<Bars
+  caption="Paid views needed to receive each amount at $1.10 per 1,000, after a 10% fee, ignoring caps and minimums."
+  source="our arithmetic from Content Rewards' December 23, 2026 median"
+  rows={[
+    { label: "Receive $10", value: 10101 },
+    { label: "Receive $100", value: 101010 },
+    { label: "Receive $500", value: 505051 },
+    { label: "Receive $1,000", value: 1010101, strong: true },
+  ]}
+/>
+
+## Put your own numbers in
+
+<ClipEarnings rate={1.1} views={2500} clips={30} />
+
+The tool does not apply the platform fee, per-clip caps or minimums. Multiply its pre-cost figure by 0.9 for the fee. Try your worst week's average views, not your best clip.
+
+## Why most clips earn little
+
+**The minimum.** Campaigns usually set a floor. The median was [$2 per clip](https://contentrewards.com/articles/clipping-campaign-benchmarks) in November 2026, which at $1.10 means about 1,800 views. A clip with 1,700 views earns zero, not $1.87.
+
+**The average is small.** Those same benchmarks report about $1.41 million spent against about 290,000 approved clips across 742 live campaigns. Divide one by the other and you get **under $5 of campaign spend per approved clip**. That is our division, on campaigns still running, so treat it as a rough size, not a wage. A few big clips also pull any average up, so the typical clip sits lower.
+
+**A real campaign.** A campaign for clips of one Jynxzi stream paid $1.00 per 1,000 views and used its [$15,000 budget in four days](https://contentrewards.com/articles/jynxzi-clipping-campaign), with 228 clippers and 493 approved clips. That works out to at most about $66 per clipper on average, before the fee. Some will have earned far more, so the typical clipper likely earned less.
+
+## What happens to a clip that goes big
+
+It stops at the cap. The median cap was $200 a clip, which at $1.10 is reached around 182,000 views. A clip with 2 million views in that campaign still pays $200 before the fee.
+
+Views also have a deadline. A per-view clip on Content Rewards [usually earns for 30 days](https://contentrewards.com/articles/clipping-payouts-explained) from submission, and stops sooner if the budget runs out.
+
+<Timeline unit=" days"
+  length={33}
+  caption="One clip's life, in days, assuming approval on day 2."
+  tracks={[
+    { name: "Review", clips: [{ from: 0, to: 2, label: "Pending" }] },
+    { name: "Views count", clips: [{ from: 0, to: 30, label: "Up to 30 days" }] },
+    { name: "First round", clips: [{ from: 2, to: 9, label: "Earn" }, { from: 9, to: 12, label: "Hold" }] },
+  ]}
+/>
+
+## Turn it into an hourly rate
+
+This is the number that tells you whether to carry on. The assumptions below are ours, so replace them with your own log.
+
+Say you post 30 clips in a month, spend 30 minutes on each including finding the moment, and 21 are approved. That is 15 hours.
+
+| Each approved clip averages | Month before fee at $1.10 | After 10% fee | Per hour |
+| --- | --- | --- | --- |
+| 1,000 views (below a $2 floor) | $0 | $0 | $0 |
+| 2,500 views | $57.75 | $51.98 | $3.47 |
+| 10,000 views | $231.00 | $207.90 | $13.86 |
+| 50,000 views | $1,155.00 | $1,039.50 | $69.30 |
+
+The table assumes every approved clip gets the same views, which never happens. A real month has mostly small clips and perhaps one large one that may hit the cap. For scale, campaigns that had passed 100,000 views reported about [10,200 views per approved clip](https://contentrewards.com/articles/clipping-campaign-benchmarks). Those are the larger, better performing campaigns, and an average that includes their hits.
+
+Log four things for every clip: minutes spent, views at 30 days, whether it was approved and what arrived. After 20 clips you will know your own rate, which beats anyone's screenshot.
+
+## Ways you can lose money you thought you had
+
+- **Rejected clip.** Nothing is paid. Missing a tag, the wrong platform or no ad disclosure are [common reasons](https://contentrewards.com/articles/why-clips-get-rejected).
+- **Views from the wrong country.** One Beast Games campaign paid TikTok and Shorts views only from [eight European countries](https://contentrewards.com/articles/mrbeast-clipping-campaign).
+- **Ban.** Unpaid earnings on pending and approved clips are cancelled.
+- **Botting.** Buying or coordinating fake views is a permanent ban, and Content Rewards may offset losses against your balance. Don't.
+- **Costs.** Subscriptions for clipping tools, paid groups and data come out of a small number.
+
+## Other ways clipping pays
+
+| Route | How you're paid | Catch |
+| --- | --- | --- |
+| Per-view campaign | Rate per 1,000 views | Floor, cap, deadline |
+| Per-post or retainer campaign | Fixed amount for approved clips | Fewer spots, delivery targets |
+| Editing clips for one creator | A fee you agree | You have to find the client |
+| Platform monetisation | Ad or creator programme share | Reposted clips often don't qualify |
+
+The third is the steadiest, because the fee does not depend on a feed. Price it with [current video editing rates](/blog/video-editing-rates). On the fourth, YouTube excludes [reused clips with little added](https://support.google.com/youtube/answer/1311392).
+
+## Raising what you earn, honestly
+
+Count money per hour, not per clip. Choose campaigns with a floor your account usually clears. Spend effort on choosing the moment, then automate the reframing and captions with [clipping software](/blog/clipping-software). Stop using a campaign whose budget is nearly gone. And put "#ad" on every paid post: the [FTC requires the connection to be clear](https://www.ecfr.gov/current/title-16/chapter-I/subchapter-B/part-255).
+
+If you haven't posted a first clip yet, start with the [seven day beginner plan](/blog/how-to-start-clipping).
+
+## When to stop
+
+Set the limit before you start, while you are not yet attached to it. For example: 40 clips or four weeks, whichever comes first, then compare your hourly figure with what else you could do with those hours.
+
+Walk away sooner if a group asks you to pay to see campaigns, if a payer is vague about how views are counted, if you are told to hide that a post is paid, or if anyone suggests buying views. None of those gets better with volume.
+
+If the hourly figure is low but you liked the work, the skill transfers. Finding the strongest moment and cutting it tightly is what creators hire short-form editors to do, and your approved clips can become the portfolio, unless a campaign bars portfolio use.
+
+## Common questions
+
+### How much do clippers make per 1,000 views?
+
+It's set per campaign. The December 2026 median listed rate for clipping was $1.10 on Content Rewards, before the 10% fee.
+
+### Can you make a living clipping?
+
+Some people may, but no published figure we found shows how many. At the median rate, $2,000 a month means about 2 million paid views every month. Keep other income while you test.
+
+### Is clip farming money the same thing?
+
+"Clip farming" usually describes staging or mass-reposting moments for views. It is a different idea from being paid under a campaign's rules.
+
+### Do you pay tax on it?
+
+It is income in most places. Keep payout records and ask someone who knows your country's rules.

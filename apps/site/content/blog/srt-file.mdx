@@ -1,0 +1,140 @@
+export const meta = {
+  title: "SRT file: the format, how to make one, SRT vs VTT",
+  description: "What goes in an SRT file, how to write or generate one, how it differs from VTT, and which mistakes actually break it. With a free maker.",
+  topic: "specs",
+  keyword: "srt file",
+  date: "2026-12-24",
+};
+
+<Answer>
+**An SRT file is a plain text list of subtitles with their times.** Each entry has a number, a start and end time written as `00:00:01,000 --> 00:00:03,000`, the text, and then a blank line. Any text editor can open it. Save it as UTF-8 with the `.srt` ending, and give it the same name as your video.
+</Answer>
+
+Paste your script, set the length of the video, and download the file:
+
+<SrtMaker />
+
+## What an SRT file looks like
+
+```text
+1
+00:00:00,500 --> 00:00:03,000
+Start with a small pour.
+
+2
+00:00:03,500 --> 00:00:06,000
+Then pour slowly in circles.
+```
+
+SRT stands for SubRip, the program the format comes from. It holds no video and no audio, which is why the file is only a few kilobytes.
+
+<Layers
+  caption="The four parts of one entry."
+  items={[
+    { title: "Number", text: "1, 2, 3 in order" },
+    { title: "Times", text: "hours:minutes:seconds,milliseconds, an arrow, the end time" },
+    { title: "Text", text: "One or two short lines" },
+    { title: "Blank line", text: "Closes the entry" },
+  ]}
+/>
+
+## How to create an SRT file
+
+**By hand.** Open a plain text editor and type entries like the ones above. On a Mac, TextEdit starts in rich text, so choose Format, then Make Plain Text before saving. This is fine for a minute of video and miserable for twenty.
+
+**From a script.** The maker above splits your text and shares the time out by line length. Speech is not that even, so play it back and nudge the lines that drift.
+
+**From the audio.** Speech recognition gives you real times. [whisper.cpp](/blog/whisper-cpp) does it free on your own computer with one flag, `-osrt`. Other options, including ones with no typing of commands, are in our guide on [how to transcribe a video](/blog/how-to-transcribe-a-video).
+
+Whichever way you start, read the whole file against the video once. Names are where automatic text goes wrong.
+
+## Which mistakes break it
+
+We made broken copies of a two-line file and fed each to FFmpeg 9.0.2. Other players and sites can be stricter or looser, so treat this as a map of risk, not a promise.
+
+| What was wrong | What FFmpeg did |
+| --- | --- |
+| Full stop instead of comma in the times | Read it fine |
+| No blank line between entries | Read it fine |
+| Windows line endings, or a UTF-8 byte order mark | Read it fine |
+| UTF-16 encoding | Read it fine |
+| Two entries overlapping in time | Kept both |
+| Blank line inside one entry | Kept the text of both halves |
+| Saved as Windows-1252 with an accented letter | **Dropped that line**, yet exited as a success |
+| No entry numbers | **Refused the file** |
+| Times without the hours, `00:01,000` | **Refused the file** |
+| Arrow typed as `->` | **Refused the file** |
+
+The encoding row is the nasty one. The word "café" was enough to lose a whole caption, and a script that only checks for success would never notice. YouTube's [list of caption formats](https://support.google.com/youtube/answer/2734698) asks for plain UTF-8 too. In most editors it is a choice in the Save dialog.
+
+If you have an old file in the Windows encoding, tell FFmpeg so: `ffmpeg -sub_charenc CP1252 -i old.srt new.srt`.
+
+## SRT vs VTT
+
+WebVTT, the `.vtt` format, is the one [web browsers read](https://developer.mozilla.org/en-US/docs/Web/API/WebVTT_API) for HTML video. The two look alike.
+
+<Sides
+  caption="Pick by where the file is going."
+  items={[
+    { title: "SRT", points: ["Starts with entry 1", "Comma before milliseconds", "Numbers on every entry", "Accepted by most editors and upload forms"], pick: true },
+    { title: "VTT", points: ["Starts with the line WEBVTT", "Full stop before milliseconds", "Numbers optional, hours optional", "Needed for the HTML track element; supports positioning"] },
+  ]}
+/>
+
+Converting is one command in either direction:
+
+```bash
+ffmpeg -i captions.srt captions.vtt
+```
+
+Renaming the file is not converting. Change the ending alone and a strict player will miss the `WEBVTT` header.
+
+## Shift subtitles that are early or late
+
+If every line is off by the same amount, move the whole file. A positive number delays the text, a negative one brings it forward:
+
+```bash
+ffmpeg -itsoffset 2.5 -i captions.srt later.srt
+ffmpeg -itsoffset -0.5 -i captions.srt earlier.srt
+```
+
+We ran both on a two-line file. With 2.5, a line that started at 1 second started at 3.5. With -0.5 it started at 0.5.
+
+## Get an SRT out of a video
+
+Some MKV and MP4 files carry a subtitle track inside. This saves the first one as a file:
+
+```bash
+ffmpeg -i movie.mkv -map 0:s:0 captions.srt
+```
+
+If FFmpeg says the map matches no streams, there is no track to take. The words may be part of the picture, and then only transcribing the sound will give you text.
+
+## Using the file
+
+- **Next to your video:** name them `talk.mp4` and `talk.srt` in one folder, and desktop players such as VLC pick the captions up.
+- **On YouTube:** upload it under Subtitles in YouTube Studio. Only basic SRT is read, so colour and italics tags are ignored.
+- **Always visible:** [burn the subtitles into the video](/blog/burn-subtitles-into-video). Short vertical video usually needs this.
+- **Animated:** SRT cannot colour a word as it is spoken. That takes a richer format, shown in [animated captions](/blog/animated-captions).
+
+## How long should each line be?
+
+A common professional yardstick is Netflix's [English style guide](https://partnerhelp.netflixstudios.com/hc/en-us/articles/217350977-English-USA-Timed-Text-Style-Guide): up to 42 characters a line, and up to 20 characters a second for adult programmes. Social captions are usually much shorter, three to six words at a time. Either way, if you can't read a line aloud before it vanishes, give it more time or split it.
+
+## Common questions
+
+### How do I open an SRT file?
+
+With any text editor: Notepad, TextEdit, VS Code. To see it over the picture, open the video in a player that loads subtitle files.
+
+### Why are my subtitles out of sync?
+
+Usually the video was trimmed after the file was made, so every line is off by the same amount. Shift all times in a subtitle editor, or make the file again from the final export. Drift that grows over time points to a frame rate mismatch.
+
+### Can an SRT file hold two languages?
+
+You can put two lines of text in one entry, but the usual way is one file per language, named `talk.en.srt` and `talk.fr.srt`.
+
+### Do I need captions at all?
+
+For accessibility, yes. The [WCAG guidance](https://www.w3.org/WAI/WCAG22/Understanding/captions-prerecorded.html) asks for captions on prerecorded video with sound, including who is speaking and the sounds that matter, not only the words.

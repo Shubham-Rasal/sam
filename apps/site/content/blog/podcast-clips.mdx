@@ -1,0 +1,131 @@
+export const meta = {
+  title: "Podcast clips: how to pick, cut and frame them",
+  description: "Make podcast clips people finish: how to find the moment, set the start and end, fit two speakers into a vertical frame and get the sound right.",
+  topic: "clipping",
+  keyword: "podcast clips",
+  date: "2026-12-24",
+};
+
+<Answer>
+**A good podcast clip is one complete thought that makes sense to someone who never heard the episode.** Open on the claim or the question, keep the answer, stop when it lands. Frame it vertically, caption it, and check the sound. Three strong clips from an episode beat fifteen fragments.
+</Answer>
+
+The cutting is the easy part. Choosing is where clips are won, and you can do most of it while the episode is still fresh.
+
+## Find the moments before you open an editor
+
+- **Mark them live.** Keep a notepad with the time whenever someone says something that makes you sit up.
+- **Search the transcript.** Look for "the mistake", "nobody tells you", "I changed my mind", numbers and names. [Getting a transcript](/blog/how-to-transcribe-a-video) is free if you run it yourself.
+- **Listen for the laugh or the pause.** Text hides both.
+
+Then give each candidate the stranger test: play it to someone, or to yourself a day later, with no introduction. If the first line leans on something said ten minutes earlier, move the start or drop it.
+
+## Set the start and the end
+
+<Flow
+  caption="The shape of a clip that holds attention."
+  steps={[
+    { title: "Opening line", text: "A claim or question, in the first seconds" },
+    { title: "Context", text: "One sentence, only if needed" },
+    { title: "The answer", text: "The story or reason" },
+    { title: "Stop", text: "End on the point, before the chatter" },
+  ]}
+/>
+
+It is fine to move the strongest sentence to the front, as long as doing so does not change what the speaker meant. Never splice two answers into one opinion. Your guest will notice. For opening lines, see these [hook examples](/blog/hook-examples).
+
+## Length and limits
+
+Shorts can run [up to three minutes](https://support.google.com/youtube/answer/15424877), but a Short over one minute with any active copyright claim is blocked worldwide, so watch your intro music. Most single ideas need far less than a minute. Let the thought set the length.
+
+## Fit two people into a tall frame
+
+A podcast is usually wide, and a phone is tall. Cropping loses one speaker; splitting keeps both, stacked. Drag the frames to see the difference.
+
+<Reframe mode="split" />
+
+Crop to the speaker when one person holds the floor. Split when the reaction matters. Keep the whole frame over a blurred background only when something on the table has to be seen, because faces get small. With separate camera files, cut between them instead; [editing a video podcast](/blog/how-to-edit-a-podcast) covers multicam.
+
+## Fix pauses and level, then stop
+
+Long gaps feel longer in a clip than in an episode. You can find them for free:
+
+```bash
+ffmpeg -i clip.mp4 -af silencedetect=noise=-35dB:d=0.4 -f null -
+```
+
+We ran that on a 32.5 second film of our own and it listed quiet stretches between 0.7 and 2.4 seconds long. Most sat between sound effects in a wordless opening, left there on purpose. So shorten by ear; do not delete every one. The `-35dB` threshold depends on your room.
+
+Check loudness too:
+
+```bash
+ffmpeg -i clip.mp4 -vn -af ebur128=peak=true -f null -
+```
+
+Our file read -13.2 LUFS with a true peak of -1.3 dBFS. Around -14 LUFS is a common target for online video, as explained in [what LUFS means](/blog/lufs). A clip that is much quieter than its neighbours gets skipped.
+
+<Loudness />
+
+## Captions for podcast clips
+
+Many people watch with the sound off, and a talking head without captions is just a moving face. Keep two or three lines at most, in the lower middle of the frame, clear of the app's buttons and description. With two speakers, a colour for each helps viewers follow who is talking.
+
+Read every caption once. Guest names, company names and specialist words are where transcription slips, and a misspelled guest is the first thing they will see. Styles are compared in [animated captions](/blog/animated-captions).
+
+## If your episode is audio only
+
+A clip still needs something to look at. In rising order of effort:
+
+- A still cover with large captions of the words as they are spoken.
+- Photos of the people named, shown when they come up.
+- A short camera recording of you reacting to or introducing the quote.
+
+For future episodes, even a single webcam on the host changes what you can post.
+
+## A repeatable weekly routine
+
+1. During the recording, note times of good moments.
+2. After the edit, transcribe the final version, so times match what you published.
+3. Pick candidates and apply the stranger test.
+4. Cut, frame and caption them in one sitting with the same style.
+5. Post across the week instead of all at once, and note which openings people watched.
+
+After a month, look at the clips people finished. You will usually see a pattern, such as stories doing better than advice, and you can steer your interview questions toward it.
+
+## Podcast clip generators
+
+A generator transcribes the episode and proposes clips. It saves the first pass. You still need the stranger test. Prices as of December 2026, from the makers' pages; we have not tried them on an episode.
+
+| Tool | How it charges | Entry price |
+| --- | --- | --- |
+| [OpusClip](https://www.opus.pro/pricing) | Per minute uploaded | $15 a month for 150 minutes |
+| [Vizard](https://vizard.ai/pricing) | Per minute uploaded | $29 a month for 600 minutes |
+| [Klap](https://klap.app/pricing) | Per clip | $29 a month for 100 clips |
+| [Descript](https://www.descript.com/pricing) | Media hours plus AI credits | $24 a month for 10 hours |
+
+A weekly hour-long show is about 260 minutes a month, which is more than OpusClip's Starter allowance. Klap does not count source length, though one source can run up to three hours.
+
+Sam, our own tool, is a different route: you ask Claude Code or Codex for clips and it cuts, captions and crops on your computer. It is strongest with a single speaker on camera. For a two-person wide shot, check the crop yourself or choose another tool.
+
+## Before you post a podcast clip
+
+- The guest agreed to clips, ideally in writing.
+- Names are spelled right in the captions.
+- The clip means what the full answer meant.
+- The full episode is linked where the platform allows it.
+
+If other people clip your show for you, set rules first: which episodes, where, and how they are paid. That is what a [clipping campaign](/blog/clipping-campaigns) is.
+
+## Common questions
+
+### How many clips should I make per episode?
+
+As many as pass the stranger test. For many episodes that is two to five. Padding the number lowers the average and uses up your editing time.
+
+### Do podcast clips need video?
+
+No, but a static cover with captions gives people little to watch. Even one camera on the speaker is better.
+
+### Can I clip someone else's podcast?
+
+Only with permission. A short excerpt is not automatically allowed, and reposting with captions added is unlikely to count as original work.

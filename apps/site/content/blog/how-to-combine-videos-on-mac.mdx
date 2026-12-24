@@ -1,0 +1,117 @@
+export const meta = {
+  title: "How to combine videos on Mac, free and in order",
+  description: "Combine videos on a Mac with QuickTime, iMovie or FFmpeg, and avoid the black bars, stretched timing and missing sound that mixed clips cause.",
+  topic: "editing",
+  keyword: "how to combine videos on mac",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To combine videos on a Mac,** open the first one in QuickTime Player, choose View > Show Clips, then use Edit > Add Clip to End for each other file. Drag the clips into order, click Done, and export with File > Export As. Use iMovie if you want transitions or music.
+</Answer>
+
+## Join clips in QuickTime Player
+
+1. Open the clip that should play first.
+2. Choose **View > Show Clips**.
+3. With nothing selected, choose **Edit > Add Clip to End** and pick the next file. Repeat for each one.
+4. To put a file at the start, hold Option and choose Add Clip to Beginning. To put it after a particular clip, select that clip and choose Insert Clip After Selection.
+5. Drag clips to reorder, then click **Done**.
+6. Choose **File > Export As** and a resolution.
+
+These are the commands in Apple's page on [adding clips in QuickTime Player](https://support.apple.com/guide/quicktime-player/qtp00386594f/mac). The export is a .mov file.
+
+QuickTime suits clips that match: same camera, same orientation. It gives you no control over how a vertical clip sits next to a horizontal one.
+
+## Merge videos in iMovie
+
+1. Click **Create New**, then **Movie**.
+2. Drag your files from Finder onto the timeline, or import them and [add them from the browser](https://support.apple.com/guide/imovie/add-clips-mov42b64e075/mac).
+3. Drag clips into order.
+4. Add a transition between them only if the jump is jarring.
+5. Choose **File > Share > File** and export.
+
+Put your best quality clip on the timeline first. iMovie takes the [project's resolution and frame rate from that first clip](https://support.apple.com/guide/imovie/create-a-new-movie-project-move6ccb3330/mac). A movie project stays horizontal, though: a vertical first clip is fitted inside it.
+
+## Line up the order before you start
+
+Rename files with a number in front, such as `01_arrive.mov` and `02_cook.mov`, and sort by name in Finder. Phone cameras name files by sequence, which breaks as soon as two phones are involved.
+
+If a clip is sideways, fix it before joining: open it in QuickTime and use Edit > Rotate Left or Rotate Right. Then listen across each join. Two recordings made in different rooms often differ a lot in volume, and the jump is more noticeable than the picture cut. [Loudness in LUFS](/blog/lufs) explains how to even them out.
+
+## Check your clips match
+
+Most joining problems come from mixing sources. Select each file in Finder, press Command-I and compare dimensions and codecs.
+
+<Frames
+  caption="A vertical phone clip and a horizontal one can't both fill the same frame. One gets bars or gets cropped."
+  items={[{ label: "Horizontal", w: 1920, h: 1080 }, { label: "Vertical", w: 1080, h: 1920 }]}
+/>
+
+Decide the frame by where the video will be watched, then crop or pad the odd ones. [Turning horizontal video vertical](/blog/convert-horizontal-video-to-vertical) covers the cropping choices.
+
+## What happens if you join mismatched files without re-encoding
+
+FFmpeg can glue files together without re-encoding, which is instant and keeps full quality. It only works when the files match. We broke the rule on purpose to see what happens.
+
+The two files in the first test were silent vertical clips that looked alike in Finder.
+
+**Different frame rates.** We joined an 8.4 second clip at about 24 fps to an 8.4 second clip at 30 fps, both 540x960. No error appeared.
+
+<Bars
+  caption="Length of the joined file, copy versus re-encode."
+  source="our test with FFmpeg 9.0.2, December 2026"
+  unit=" s"
+  rows={[
+    { label: "Expected", value: 16.9 },
+    { label: "Joined by copying", value: 21.6, strong: true },
+    { label: "Joined by re-encoding", value: 16.9 },
+  ]}
+/>
+
+**Different sizes and missing sound.** We joined a silent 540x960 clip to a 1920x1080 clip that had sound, silent one first. FFmpeg wrote the file with no audio track at all, and the picture changed size partway through. It printed one line about a new audio stream and still reported success. In the other order, the sound survived and simply stopped before the silent clip began.
+
+So watch any joined file to the end, with the volume up.
+
+## The FFmpeg command
+
+For matching files choose Copy. For anything mixed choose Re-encode, which fits both into 1920x1080 and 30 fps.
+
+<FfmpegBuilder op="join" />
+
+FFmpeg is free and not part of macOS, so you need to [install it](https://ffmpeg.org/download.html) first. The re-encode version in this builder assumes either both files have sound or you select No.
+
+## If the combined file looks wrong
+
+- **Bars around some clips:** shapes differ. Crop to fill, or accept them.
+- **Sound drifts or a part plays slowly:** the frame rates differ. Re-encode.
+- **A part is silent:** check that the source has sound, then how you joined it.
+- **The file is much larger than the parts:** you exported at a higher resolution or quality than the sources. Pick the size that matches them.
+- **A site won't accept it:** QuickTime gave you a .mov. Export an MP4 from iMovie instead.
+
+Keep the separate clips until you have watched the joined file through. A join is easy to redo while the parts still exist, and impossible to take apart cleanly once they are gone. If you only need to shorten one of them first, see [trimming a video on a Mac](/blog/how-to-trim-a-video-on-mac).
+
+## Which method to use
+
+| Your clips | Use |
+| --- | --- |
+| Same camera, just join them | QuickTime Player |
+| Want transitions, titles or music | iMovie |
+| Many files with identical settings | FFmpeg, copy |
+| Mixed sizes or frame rates | iMovie, or FFmpeg re-encode |
+
+If you are combining takes and also need the mistakes inside them removed, that is an edit, not a join. Our [Mac editing guide](/blog/how-to-edit-videos-on-mac) compares the free editors. You can also describe it to Sam, our tool: ask it to join the clips and cut the pauses. It needs an AI agent and some setup, so for two matching clips QuickTime is far quicker.
+
+## Common questions
+
+### Can I combine videos on a Mac without iMovie?
+
+Yes. QuickTime Player does it, and it is part of macOS.
+
+### Does combining videos reduce quality?
+
+An export from QuickTime or iMovie may re-encode. Choose a resolution no lower than your source. FFmpeg's copy mode keeps the original quality when the files match.
+
+### Why are there black bars on one clip?
+
+Its shape differs from the project's. Crop it to fill the frame, or keep the bars if cropping would cut off something important.

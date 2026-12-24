@@ -1,0 +1,109 @@
+export const meta = {
+  title: "9:16 aspect ratio: resolutions and a calculator",
+  description: "Work out any 9:16 size, see the exact pixel sizes, and crop a 16:9 video to vertical without ending up with stretched pixels.",
+  topic: "specs",
+  keyword: "9:16 aspect ratio",
+  date: "2026-12-24",
+};
+
+<Answer>
+**The 9:16 aspect ratio is a vertical frame, 9 units wide for every 16 tall.** The usual 9:16 resolution is 1080 × 1920 pixels. To get the height from a width, multiply by 16 and divide by 9. It is 16:9 turned on its side, close to the shape of a phone held upright. Many newer phones are a little taller.
+</Answer>
+
+<AspectCalculator ratio="9:16" />
+
+## Common 9:16 resolutions
+
+| Size | Also called | Use it for |
+| --- | --- | --- |
+| 360 × 640 | 360p vertical | Drafts and proxies |
+| 720 × 1280 | 720p vertical | Small files, slow connections |
+| 1080 × 1920 | Full HD vertical | The normal choice for Reels, TikTok and Shorts |
+| 1440 × 2560 | 1440p vertical | Meta recommends it for Reels ads |
+| 2160 × 3840 | 4K vertical | Footage you plan to zoom or crop later |
+
+All five are exact, whole-number versions of the ratio. Meta's [Reels ad guide](https://www.facebook.com/business/ads-guide/update/video/instagram-reels) is where the 1440 × 2560 figure comes from; for ordinary posting, 1080 × 1920 is enough. The per-app rules are in [Instagram reel size](/blog/instagram-reel-size) and [YouTube Shorts dimensions](/blog/youtube-shorts-dimensions).
+
+## 9:16 next to the other shapes
+
+<Frames
+  caption="The same long side, four common shapes."
+  items={[
+    { label: "9:16 vertical", w: 1080, h: 1920 },
+    { label: "4:5 portrait", w: 1080, h: 1350 },
+    { label: "1:1 square", w: 1080, h: 1080 },
+    { label: "16:9 landscape", w: 1920, h: 1080 },
+  ]}
+/>
+
+## Cropping 16:9 to 9:16 keeps less than a third
+
+A full-height 9:16 slice of a 1920 × 1080 frame is 1080 × 9 ÷ 16 = 607.5 pixels wide. You keep about 32% of the picture, and no encoder can write half a pixel.
+
+We ran the common ffmpeg crop on a 1920 × 1080 file to see what comes out:
+
+```bash
+ffmpeg -i wide.mp4 -vf "crop=ih*9/16:ih" tall.mp4
+```
+
+The result was **608 × 1080**, a hair wider than 9:16. Then we scaled a 608 × 1080 crop to 1080 × 1920. The size read correctly, but ffprobe reported a pixel aspect ratio of 1216:1215 and a display ratio of 76:135: ffmpeg had marked the pixels as very slightly non-square to preserve the shape. Nobody can see that, but an upload check that expects square pixels might. Adding `setsar=1` resets it:
+
+```bash
+ffmpeg -i wide.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920,setsar=1" -c:a copy tall.mp4
+```
+
+The crop above takes the middle of the frame. If your subject stands to one side, set the crop's x position, for example `crop=ih*9/16:ih:200:0` to start 200 pixels from the left.
+
+The bigger cost is sharpness. Going from 608 to 1080 pixels wide enlarges the picture about 1.8 times. A 3840 × 2160 source gives a 1215-pixel slice instead, so it needs no enlarging. If you know a shot will become vertical, film it in 4K or film it upright.
+
+## When cropping isn't the answer
+
+Three other ways to get a 9:16 file from wide footage:
+
+- **Fit with a background.** Keep the whole frame in the middle and fill above and below with a blurred copy. Nothing is lost, but the picture is small.
+- **Stack two crops.** Speaker on top, screen or second person below. It suits podcasts and tutorials.
+- **Follow the subject.** Move the crop as the person moves. Some editors do this automatically.
+
+Our guide to [converting horizontal video to vertical](/blog/convert-horizontal-video-to-vertical) covers each. Sam, our editor, can crop to vertical around a face when asked from an agent such as Claude Code; it works best with one person talking to the camera, and it is no help choosing what matters in a wide group shot.
+
+## Using the calculator for other ratios
+
+Choose a preset or type your own two numbers, then give it the side you already know. It rounds both sides to even numbers, so for odd cases the result is the nearest encodable size, not the exact ratio: ask for 9:16 at a height of 1080 and you get 608 × 1080, the same compromise ffmpeg made. The [ffmpeg cheat sheet](/blog/ffmpeg-cheat-sheet) has the commands to apply whatever it gives you.
+
+## Check whether a video is really 9:16
+
+Ask the file instead of trusting the preview:
+
+```bash
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height,sample_aspect_ratio,display_aspect_ratio -of default=noprint_wrappers=1 tall.mp4
+```
+
+| What you see | What it means |
+| --- | --- |
+| 1080 × 1920, sample ratio 1:1 | A clean 9:16 file |
+| 608 × 1080 | A crop from 1080p that has not been scaled up |
+| Sample ratio other than 1:1 | Stretched pixels; add `setsar=1` when you export |
+| 1920 × 1080 on a video that plays upright | A rotation tag; the player is turning it |
+| 1080 × 1920 with black bars in the picture | The shape is right, the content inside is still wide |
+
+The last row is the one a number can't catch. Look at a frame. Upload forms read the size, but a viewer sees a small letterbox in the middle of their phone. YouTube's [resolution help page](https://support.google.com/youtube/answer/6375112) asks you not to add bars or padding at all, since its player adapts to the real shape.
+
+To remove baked-in bars, ffmpeg's `cropdetect` filter prints the crop that would cut them off. Treat its suggestion as a starting point: a dark scene can look like a bar to it.
+
+## Upscaling a small vertical clip
+
+A 540 × 960 or 720 × 1280 file is already 9:16, so it needs no crop. Scaling it to 1080 × 1920 satisfies an upload form that asks for that size. It does not add detail: the new pixels are worked out from the old ones. Do it once, at the final export, and not before editing, so text and graphics you add afterwards are drawn at full resolution. If a form also sets a minimum bitrate, raise the quality setting rather than the size.
+
+## Common questions
+
+### Is 9:16 the same as 1080p?
+
+No. 1080p describes resolution, and 9:16 describes shape. A vertical 1080p video is 1080 × 1920, which is 9:16.
+
+### Is 9:16 or 16:9 better?
+
+It depends on the screen. Use 9:16 for feeds watched on an upright phone, and 16:9 for TVs, computers and ordinary YouTube videos.
+
+### What is 9:16 in inches?
+
+Any size in the same proportion, such as 9 × 16 inches or 4.5 × 8 inches. For video only the pixel count matters.

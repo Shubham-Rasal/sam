@@ -1,0 +1,158 @@
+export const meta = {
+  title: "CapCut alternative: 7 free options by the job you do",
+  description: "Pick a free CapCut alternative by what you edit: phone clips, long videos, talking head shorts. Export limits and prices from each maker's pages.",
+  topic: "tools",
+  keyword: "capcut alternative",
+  date: "2026-12-24",
+};
+
+<Answer>
+**For phone editing, start with Instagram's Edits or VN. On a computer, DaVinci Resolve is the strongest free CapCut alternative, Clipchamp the simplest on Windows, and Kdenlive or Shotcut if you want open source.** All can export without a watermark. None copies CapCut's template library, so choose by the job you do most.
+</Answer>
+
+Most lists rank ten apps from best to worst. That order is useless if you edit on a phone and number one is a desktop program. Start with the reason you are leaving.
+
+## Choose by why you are leaving CapCut
+
+<Picker
+  questions={[
+    { q: "Where do you edit?", options: [
+      { label: "Phone", points: { edits: 3, vn: 2 } },
+      { label: "Mac", points: { resolve: 2, imovie: 2, sam: 1, edits: 1 } },
+      { label: "Windows", points: { clipchamp: 2, resolve: 2 } },
+      { label: "Linux", points: { kden: 4 } },
+    ] },
+    { q: "What do you mostly make?", options: [
+      { label: "Short vertical posts", points: { edits: 2, vn: 2 } },
+      { label: "Long YouTube videos", points: { resolve: 3, kden: 1 } },
+      { label: "Talking to camera", points: { sam: 3, resolve: 1 } },
+      { label: "Family or school videos", points: { imovie: 3, clipchamp: 2 } },
+    ] },
+    { q: "How much are you willing to learn?", options: [
+      { label: "As little as possible", points: { clipchamp: 2, imovie: 2, edits: 1 } },
+      { label: "A weekend or more", points: { resolve: 3, kden: 2 } },
+      { label: "I would sooner type what I want", points: { sam: 4 } },
+    ] },
+  ]}
+  results={{
+    edits: { title: "Edits", body: "Instagram's free editor. Needs an Instagram account." },
+    vn: { title: "VN", body: "Timeline editing on a phone, with an optional Pro tier." },
+    resolve: { title: "DaVinci Resolve", body: "Full desktop editor, free edition. Steep at first." },
+    clipchamp: { title: "Clipchamp", body: "Microsoft's simple editor with free 1080p export." },
+    imovie: { title: "iMovie", body: "Apple's free editor for quick, plain edits." },
+    kden: { title: "Kdenlive", body: "Open source timeline editor that runs on Linux." },
+    sam: { title: "Sam", body: "Our tool. You ask an AI agent for the edit in words.", href: "/" },
+  }}
+/>
+
+The questions weigh three things that decide it in practice: the device, the kind of video and your patience. If two editors tie, pick the one that runs where your footage already is. Moving large files off a phone is the step that makes people give up on a desktop editor.
+
+## The free options side by side
+
+Checked December 2026 on each maker's page.
+
+<DataTable
+  columns={["Editor", "Runs on", "Free export", "Paid extra", "Open source"]}
+  rows={[
+    ["Edits", "iPhone, Android, Apple silicon Mac", "Up to 4K, no watermark", "Edits Plus, $4.99 a month: more storage and AI", false],
+    ["VN", "Phone, iPad, Mac", "No watermark", "VN Pro from $7.99", false],
+    ["DaVinci Resolve", "Mac, Windows, Linux", "Up to Ultra HD 60 fps", "Studio $295 once", false],
+    ["Clipchamp", "Browser, Windows", "1080p, no watermark", "4K with Microsoft 365", false],
+    ["iMovie", "iPhone, iPad, Mac", "Up to 4K", "None", false],
+    ["Kdenlive", "Windows, Mac, Linux", "No watermark", "None", true],
+    ["Shotcut", "Windows, Mac, Linux", "No watermark", "None", true],
+  ]}
+  filterBy="Open source"
+  note="Device support and plan names can change. Check the store page for your device."
+/>
+
+### Edits
+
+The closest match in spirit. It is Instagram's own app, and its [desktop page](https://edits.instagram.com/desktop/) lists free 4K export without a watermark, unlimited automatic captions, keyframes and a multi-track timeline on Apple silicon Macs. There is no Windows version. You sign in with Instagram, which rules it out if you don't want your editor tied to a social account.
+
+### DaVinci Resolve
+
+The free edition is a professional editor with color and audio tools, limited to Ultra HD at 60 fps in 8-bit, according to [Blackmagic](https://www.blackmagicdesign.com/products/davinciresolve). Its AI tools and text-based editing sit in the paid Studio version. Expect to spend real time learning it. The details are in [CapCut vs DaVinci Resolve](/blog/capcut-vs-davinci-resolve).
+
+### Clipchamp and iMovie
+
+Both are for people who want a finished video today. [Clipchamp's pricing page](https://clipchamp.com/en/pricing/) shows watermark-free 1080p on the free plan. iMovie is free from Apple, though its current iPhone version asks for a recent iOS. See [iMovie alternatives](/blog/imovie-alternative) if you have outgrown it.
+
+### VN, Kdenlive and Shotcut
+
+VN gives you layers and keyframes on a phone, with paid add-ons. [Kdenlive](https://kdenlive.org/) and [Shotcut](https://shotcut.org/) are free, open source desktop editors with no account. They look plainer than CapCut and have far fewer ready-made effects.
+
+## If your videos are mostly you talking
+
+Then templates matter less than cutting pauses and adding captions. **Sam is our tool**, so weigh this accordingly. It is free and runs on your computer, but you need an AI coding agent such as Claude Code, which may cost money, plus a few free programs. You ask for the edit in words. It does not give you CapCut's trends, filters or a template feed, and it cannot post for you. It works best with one person facing a camera.
+
+<Flow
+  caption="The talking head job, without dragging clips."
+  steps={[
+    { title: "Point at a file", text: "Name the clip and the length" },
+    { title: "Cut", text: "Pauses and ums come out" },
+    { title: "Caption", text: "Words appear as spoken" },
+    { title: "Watch", text: "Ask for changes, then export" },
+  ]}
+/>
+
+## Make a horizontal clip vertical without an app
+
+If the only thing you used CapCut for was turning a wide video into a 9:16 one, the free tool ffmpeg does it in one line. We ran this on a 9.3 second 1080p clip and got a 1080 by 1920 file:
+
+```bash
+ffmpeg -i input.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920" -c:v libx264 -crf 20 -c:a copy vertical.mp4
+```
+
+It crops the middle of the frame, so it fails when the subject stands to one side. The guide to [converting horizontal video to vertical](/blog/convert-horizontal-video-to-vertical) shows how to handle that. You can change the settings here:
+
+<FfmpegBuilder op="vertical" />
+
+## What you give up by leaving
+
+Be clear about this before you spend an evening installing things. CapCut's draw is the pile of ready material: templates, trend sounds, animated text and one-tap effects. Free desktop editors give you the tools to make those things, and few of the things themselves.
+
+| You use CapCut for | Closest free replacement | What gets harder |
+| --- | --- | --- |
+| Trend templates | Edits or VN | Fewer choices, different trends |
+| Auto captions | Edits, or Clipchamp on Windows | On Linux, you may need a subtitle file |
+| Cutting on the beat | Any timeline editor | You place more cuts by hand |
+| Effects and transitions | Resolve or Kdenlive | Building or finding them |
+| Editing across phone and computer | Edits on phone and Mac | Windows is left out |
+
+Music needs care wherever you go. A sound that was fine to use inside one app may not be licensed for your own export from another. Read the terms of any library before using it in an ad or client work.
+
+## Test the new editor in one sitting
+
+Take a video you have already published and remake it. You know what it should look like, so every gap shows up at once. Time yourself, then check four things on the exported file: no watermark, the resolution you expected, captions that are still readable on a phone, and sound that matches your other posts. If the remake takes twice as long, that is normal for a first try. If something you do in every video is missing, try the next app on the list.
+
+<Checklist
+  title="Trial run for a new editor"
+  items={[
+    "Imported footage straight from my phone without errors",
+    "Made the caption style I normally use",
+    "Exported without a watermark",
+    "Watched the export on a phone",
+    "Saved the project and reopened it",
+  ]}
+/>
+
+## Move over without losing work
+
+Export finished videos from CapCut before you stop paying or delete it, and keep your original footage in your own folders. Plan on rebuilding unfinished projects by hand: we found no official export from CapCut that other editors can open as a timeline. Saved captions, if you can export them as SRT, carry over to most editors.
+
+Not sure you need to leave? [Is CapCut free](/blog/is-capcut-free) shows which parts cost money and why a watermark appears.
+
+## Common questions
+
+### What is the best free CapCut alternative with no watermark?
+
+On a phone, Edits. On a computer, DaVinci Resolve if you will learn it, Clipchamp if you won't.
+
+### Which alternative has templates like CapCut?
+
+Nothing here matches it. Edits, VN and Clipchamp offer some ready-made styles and templates. If templates are the whole point, staying on CapCut may be the right answer.
+
+### Is there a CapCut alternative that doesn't upload my video?
+
+Resolve, Kdenlive and Shotcut work on files on your own computer. With Sam the video is processed locally, but the transcript and still frames go to the AI agent you use.

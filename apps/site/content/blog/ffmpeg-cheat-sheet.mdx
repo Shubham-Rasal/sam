@@ -1,0 +1,234 @@
+export const meta = {
+  title: "FFmpeg cheat sheet: commands tested on FFmpeg 9",
+  description: "Copy-ready FFmpeg commands to trim, crop, resize, join, compress and fix audio, all run on version 9.0.2, with the traps that catch people.",
+  topic: "specs",
+  keyword: "ffmpeg cheat sheet",
+  date: "2026-12-24",
+};
+
+<Answer>
+**This FFmpeg cheat sheet covers the jobs people search for most: trim, crop, resize, join, compress, audio and GIF.** Every command in the code blocks was run on FFmpeg 9.0.2 in December 2026. Replace the file names, keep the order of options, and write to a new file so the original survives.
+</Answer>
+
+Or let the builder write the line:
+
+<FfmpegBuilder op="trim" />
+
+## How a command is put together
+
+<Flow
+  caption="Position matters: an option applies to the file that follows it."
+  steps={[
+    { title: "ffmpeg", text: "Global options such as -y" },
+    { title: "Input options", text: "Before -i, such as -ss" },
+    { title: "-i file", text: "The source" },
+    { title: "Output options", text: "Codecs and filters" },
+    { title: "out.mp4", text: "The result, last" },
+  ]}
+/>
+
+`-c copy` moves the streams without re-encoding: fast, no quality loss, and no filters allowed. Everything with `-vf` or `-af` re-encodes. The [official documentation](https://ffmpeg.org/ffmpeg.html) explains option order.
+
+## The options you will keep reusing
+
+| Option | What it does |
+| --- | --- |
+| `-i` | Names an input file |
+| `-y` / `-n` | Overwrite without asking / never overwrite |
+| `-c:v`, `-c:a` | Video codec, audio codec. `copy` keeps the stream as it is |
+| `-crf` | Quality for H.264. Lower is better and bigger; 18 to 28 is the usual range |
+| `-preset` | Encoding effort. `slow` takes longer and usually makes a smaller file |
+| `-vf`, `-af` | A chain of video or audio filters, separated by commas |
+| `-filter_complex` | Filters that take or make more than one stream |
+| `-map` | Chooses which streams go into the output |
+| `-vn`, `-an` | Leave out video, leave out audio |
+| `-v error` | Print only real problems |
+
+Inside `-vf`, `iw` and `ih` are the input width and height, so `crop=iw/2:ih` means the left-to-right middle half at full height. Quote any filter that contains spaces, brackets or semicolons, or your shell will try to read them itself.
+
+## Inspect and convert
+
+```bash
+# What is in the file
+ffprobe -v error -show_entries format=duration,size:stream=codec_name,width,height,r_frame_rate -of default=nw=1 input.mp4
+
+# Change container only
+ffmpeg -i input.mp4 -c copy output.mov
+
+# Re-encode to H.264 and AAC
+ffmpeg -i input.mov -c:v libx264 -crf 23 -c:a aac output.mp4
+```
+
+## FFmpeg trim video
+
+```bash
+# Exact cut from 2 s to 8 s
+ffmpeg -ss 2 -to 8 -i input.mp4 -c:v libx264 -crf 18 -c:a aac trim.mp4
+
+# Fast cut, no re-encode
+ffmpeg -ss 2 -to 8 -i input.mp4 -c copy trim_copy.mp4
+
+# First 5 seconds, last 3 seconds
+ffmpeg -i input.mp4 -t 5 first5.mp4
+ffmpeg -sseof -3 -i input.mp4 last3.mp4
+```
+
+The fast cut can only start cleanly on a keyframe. Our test file had one every 3.75 seconds. Asking for 2 to 8 seconds, the exact cut held 144 video frames. The copy held 194, because it had to carry footage from the keyframe at zero. Some players hide the extra and some show it.
+
+## Crop, resize and rotate
+
+```bash
+# Centre crop to 9:16 and export 1080x1920
+ffmpeg -i wide.mp4 -vf "crop=ih*9/16:ih,scale=1080:1920,setsar=1" vertical.mp4
+
+# Square from the centre
+ffmpeg -i wide.mp4 -vf "crop=ih:ih" square.mp4
+
+# A 1280x720 window starting at x 320, y 180
+ffmpeg -i wide.mp4 -vf "crop=1280:720:320:180" cropped.mp4
+
+# 720 pixels tall, width to match
+ffmpeg -i wide.mp4 -vf "scale=-2:720" small.mp4
+
+# Fit inside 1280x720 with bars
+ffmpeg -i wide.mp4 -vf "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2" padded.mp4
+
+# Turn 90 degrees clockwise, or mirror
+ffmpeg -i input.mp4 -vf "transpose=1" rotated.mp4
+ffmpeg -i input.mp4 -vf hflip -c:a copy mirrored.mp4
+```
+
+The [filter documentation](https://ffmpeg.org/ffmpeg-filters.html) lists every option these filters take. `-2` means "work it out and keep it even", which H.264 needs. More on the vertical versions is in [converting horizontal video to vertical](/blog/convert-horizontal-video-to-vertical).
+
+## Join, speed and fade
+
+```bash
+# Same codec and size: list.txt holds lines like  file 'part1.mp4'
+ffmpeg -f concat -safe 0 -i list.txt -c copy joined.mp4
+
+# Different sources: scale both, then join
+ffmpeg -i a.mp4 -i b.mp4 -filter_complex "[0:v]scale=1080:1920,setsar=1,fps=30[v0];[1:v]scale=1080:1920,setsar=1,fps=30[v1];[v0][0:a][v1][1:a]concat=n=2:v=1:a=1[v][a]" -map "[v]" -map "[a]" joined.mp4
+
+# 1.5 times faster, picture and sound
+ffmpeg -i input.mp4 -filter_complex "[0:v]setpts=PTS/1.5[v];[0:a]atempo=1.5[a]" -map "[v]" -map "[a]" fast.mp4
+
+# Fade in and out on a 12 s clip
+ffmpeg -i input.mp4 -vf "fade=t=in:d=0.5,fade=t=out:st=11:d=1" -af "afade=t=in:d=0.5,afade=t=out:st=11:d=1" faded.mp4
+
+# Constant 30 frames per second
+ffmpeg -i input.mp4 -vf fps=30 -c:a copy fps30.mp4
+```
+
+## Audio
+
+```bash
+# Extract as MP3, or copy the AAC as it is
+ffmpeg -i input.mp4 -vn -c:a libmp3lame -q:a 2 audio.mp3
+ffmpeg -i input.mp4 -vn -c:a copy audio.m4a
+
+# 16 kHz mono WAV for speech recognition
+ffmpeg -i input.mp4 -vn -ar 16000 -ac 1 -c:a pcm_s16le audio.wav
+
+# Remove sound, or replace it
+ffmpeg -i input.mp4 -c:v copy -an muted.mp4
+ffmpeg -i input.mp4 -i audio.mp3 -map 0:v -map 1:a -c:v copy -c:a aac -shortest newaudio.mp4
+
+# Louder by 6 dB, or normalise to -14 LUFS
+ffmpeg -i input.mp4 -af "volume=6dB" -c:v copy louder.mp4
+ffmpeg -i input.mp4 -af loudnorm=I=-14:TP=-1.5:LRA=11 -ar 48000 -c:v copy -c:a aac norm.mp4
+```
+
+Raising volume can clip the peaks; loudnorm is the safer choice for speech. See [what LUFS means](/blog/lufs).
+
+## Frames, GIFs and overlays
+
+```bash
+# One frame at 3 s, or a contact sheet of one frame a second
+ffmpeg -ss 3 -i input.mp4 -frames:v 1 -q:v 2 frame.jpg
+ffmpeg -i input.mp4 -vf "fps=1,scale=180:-1,tile=4x3" -frames:v 1 sheet.jpg
+
+# A 3 second GIF with a proper palette
+ffmpeg -ss 1 -t 3 -i input.mp4 -vf "fps=12,scale=360:-1:flags=lanczos,split[a][b];[a]palettegen[p];[b][p]paletteuse" -loop 0 out.gif
+
+# Photos to a slideshow, one a second (macOS and Linux)
+ffmpeg -framerate 1 -pattern_type glob -i "photos/*.jpg" -vf "scale=1280:720:force_original_aspect_ratio=decrease,pad=1280:720:(ow-iw)/2:(oh-ih)/2,fps=30" -pix_fmt yuv420p slideshow.mp4
+
+# Logo in the top right
+ffmpeg -i input.mp4 -i logo.png -filter_complex "[1:v]scale=80:-1[logo];[0:v][logo]overlay=W-w-20:20" -c:a copy logo.mp4
+```
+
+GIFs are huge. Our 3 second GIF at 360 pixels wide was 4.6 MB, while the whole 12 second MP4 it came from was 0.8 MB.
+
+## Compress, clean up and subtitle
+
+```bash
+# Smaller file, starts playing before fully downloaded
+ffmpeg -i input.mp4 -c:v libx264 -crf 28 -preset slow -c:a aac -b:a 96k -movflags +faststart smaller.mp4
+
+# Drop metadata
+ffmpeg -i input.mp4 -map_metadata -1 -c copy clean.mp4
+
+# Add a subtitle track
+ffmpeg -i input.mp4 -i captions.srt -c copy -c:s mov_text softsubs.mp4
+```
+
+To hit a size limit, see [compressing video for Discord](/blog/compress-video-for-discord). To draw text onto the picture you need libass, covered in [burning subtitles into video](/blog/burn-subtitles-into-video).
+
+## What the error messages mean
+
+We triggered each of these on 9.0.2 so you can match yours.
+
+| You see | It means | Do this |
+| --- | --- | --- |
+| `height not divisible by 2` | H.264 in the usual pixel format needs even sizes | Use `scale=-2:720`, or an even number |
+| `Filtering and streamcopy cannot be used together` | You asked for a filter and `-c copy` | Remove the copy for that stream |
+| `Output file does not contain any stream` | You removed or never had the stream you wanted, such as audio from a silent clip | Check the input with ffprobe |
+| `File 'out.mp4' already exists. Exiting.` | `-n` is on | Pick a new name, or use `-y` |
+| `matches no streams` | A `-map` or filter label points at audio or video that isn't there | Check the input, or add `?` after the map |
+| `No such filter: 'subtitles'` | This build has no libass | Use a build that includes it |
+
+Read the first error line, not the last. The later lines are usually consequences.
+
+## Picking a CRF
+
+CRF tells x264 to hold a quality level and spend whatever bits that takes, so the file size depends on the footage. A still talking head compresses far better than confetti or grass. Start at 23, the encoder's default. Go down to 18 when the file is a master you will edit again, and up to 28 when it only has to be sent to someone.
+
+Don't judge by the number alone. Encode ten seconds from the busiest part of your video, watch it at full size, then run the whole file:
+
+```bash
+ffmpeg -ss 2 -t 10 -i input.mp4 -c:v libx264 -crf 28 sample.mp4
+```
+
+Every lossy re-encode removes a little more detail. When you have several changes to make, such as a crop, a resize and a volume fix, put them in one command and encode once from the original.
+
+## Check the result
+
+```bash
+ffprobe -v error -show_entries format=duration:stream=codec_name,width,height -of default=nw=1 trim.mp4
+```
+
+Compare the duration and size with what you meant to make, then play the first and last seconds. Cuts that are a few frames off, and audio that ends before the picture, hide at the edges.
+
+## The trap in batch loops
+
+While testing this page we ran the list through a shell loop, and commands arrived with letters missing: `fmpeg: command not found`. FFmpeg reads the keyboard input, so inside `while read` it eats part of the next line. Add `-nostdin`:
+
+```bash
+ls *.mp4 | while read -r f; do ffmpeg -nostdin -i "$f" -t 1 "short-$f"; done
+```
+
+If you would rather describe the edit than assemble flags, an agent can write these for you, or use a tool such as Sam, our editor, which wraps the common steps. For one trim, the line above is quicker.
+
+## Common questions
+
+### Is FFmpeg free?
+
+Yes. It is open source under the LGPL or GPL depending on how it was built.
+
+### Why does my output have no sound in some players?
+
+Check the codec with ffprobe. For the widest support in MP4, use AAC audio and H.264 video with `-pix_fmt yuv420p`.
+
+### How do I crop and trim in one command?
+
+Put `-ss` and `-to` before `-i` and the crop in `-vf`. The video re-encodes once, so there is no extra quality loss from doing both together.

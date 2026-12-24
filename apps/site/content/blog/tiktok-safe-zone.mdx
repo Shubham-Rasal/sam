@@ -1,0 +1,112 @@
+export const meta = {
+  title: "TikTok safe zone: where text stays visible",
+  description: "Approximate TikTok safe zone margins in pixels, a draggable preview, one box that also works for Reels and Shorts, and TikTok video size limits.",
+  topic: "specs",
+  keyword: "tiktok safe zone",
+  date: "2026-12-24",
+};
+
+<Answer>
+**On a 1080 × 1920 video, keep text out of the top 192 pixels, the bottom 538, the right 151 and the left 65.** That leaves about 864 × 1190 pixels. These margins are approximate: TikTok gives advertisers a downloadable template, not a published pixel table, and the covered area changes with your caption.
+</Answer>
+
+<SafeZones platform="tiktok" />
+
+## What covers each edge
+
+A safe zone is simply the part of the frame the app doesn't draw over.
+
+| Edge | Margin | Share of the frame | What sits there |
+| --- | --- | --- | --- |
+| Top | 192 px | 10% | Search and the feed tabs |
+| Bottom | 538 px | 28% | Name, caption, sound title |
+| Right | 151 px | 14% | Profile, like, comment, save and share buttons |
+| Left | 65 px | 6% | Breathing room for device cropping |
+
+The margins here are a [third-party reading](https://admanage.ai/tiktok-safe-zone) of TikTok's ad template. TikTok's [in-feed ad specs](https://ads.tiktok.com/help/article/tiktok-auction-in-feed-ads?lang=en) say the safe area depends on the video's shape, the caption length and any add-ons, and offer separate template files for right-to-left languages and for ads with anchors. They also warn that the preview can differ slightly from the live video.
+
+This is why two "official" TikTok safe zone templates online can disagree. Each froze one caption length on one phone.
+
+## One safe box for TikTok, Reels and Shorts
+
+If the same file goes to all three apps, take the largest margin on every edge from our estimates for each:
+
+| Platform | Top | Bottom | Left | Right |
+| --- | --- | --- | --- | --- |
+| TikTok | 192 | 538 | 65 | 151 |
+| Instagram Reels | 269 | 672 | 65 | 65 |
+| YouTube Shorts | 288 | 672 | 48 | 192 |
+| **All three** | **288** | **672** | **65** | **192** |
+
+The shared box is 823 × 960 pixels, from x 65 to 888 and y 288 to 1248. It is exactly half the frame's height. Faces can fill the whole screen; only the words and logos need to stay inside.
+
+<Frames
+  caption="The full frame next to the box that clears all three apps, by our estimates."
+  items={[
+    { label: "Video", w: 1080, h: 1920 },
+    { label: "Shared text box", w: 823, h: 960 },
+  ]}
+/>
+
+## Draw the safe zone on your own footage
+
+You don't need a template file to check a shot. This ffmpeg command takes one frame and shades the covered areas red. We ran it on a vertical clip of a barista, scaled up to 1080 × 1920:
+
+```bash
+ffmpeg -ss 3 -i clip.mp4 -frames:v 1 -vf "scale=1080:1920,\
+drawbox=x=0:y=0:w=iw:h=192:color=red@0.35:t=fill,\
+drawbox=x=0:y=ih-538:w=iw:h=538:color=red@0.35:t=fill,\
+drawbox=x=0:y=192:w=65:h=ih-730:color=red@0.35:t=fill,\
+drawbox=x=iw-151:y=192:w=151:h=ih-730:color=red@0.35:t=fill" safe.png
+```
+
+In our frame, the speaker's forehead ran into the top strip and the coffee dripper sat mostly under the bottom one. The face is fine, since the eyes and mouth are clear. The dripper would be half hidden behind a caption, which matters if the pour is the point of the shot.
+
+Use it on a 9:16 source only. A wide clip would be squashed by the scale step.
+
+## TikTok video size
+
+Shoot and export at 1080 × 1920. For ads that are not Spark Ads, the [ad specs page](https://ads.tiktok.com/help/article/tiktok-auction-in-feed-ads?lang=en) gave these limits in December 2026:
+
+| | Non-Spark ad |
+| --- | --- |
+| Resolution | 540 × 960 or higher for 9:16 |
+| Length | up to 10 minutes |
+| File size | up to 500 MB |
+| Bitrate | at least 516 kbps |
+| Formats | MP4, MOV, MPEG, 3GP, AVI |
+
+Limits for uploading an ordinary video are different. We couldn't open TikTok's help page for them, so we don't quote numbers here: check what the upload screen shows for your account.
+
+## Placing captions
+
+Start captions around the middle of the frame or a little below, centred slightly left of the true centre to stay clear of the buttons. Two short lines are easier to keep inside the box than one wide one. See [how to edit TikTok videos](/blog/how-to-edit-tiktok-videos) for the rest of the edit, and [animated captions](/blog/animated-captions) for styles that highlight each word.
+
+Sam, which is our editor, can add captions and crop to vertical around the face when you ask it from an agent. It can't see the TikTok interface, so give it the margins from this page in your request and check the draft in the app before posting.
+
+## Check a finished video in two minutes
+
+A still frame tells you about one moment. Captions move, so check the whole clip.
+
+1. Run the drawbox idea on the full video by removing `-frames:v 1` and `-ss 3`, and naming the output `safe.mp4`.
+2. Watch it once, looking only at the red areas. Any word that enters one needs to move.
+3. Upload the clean file as a draft, or post it to yourself with the audience set to private, and look on a small phone. Tall and short screens crop the sides differently.
+4. Write your longest likely description before judging the bottom edge.
+
+Things people forget to check: the price or web address at the end, the name label under a guest, a progress bar drawn along the very bottom, and a logo in the top right corner. All four tend to sit exactly where the app draws.
+
+If you cut many clips a week, fix the positions once in your editor's caption template rather than nudging each one. A template with text centred around 55% to 60% of the height clears every box on this page.
+
+## Common questions
+
+### Does the safe zone change with my caption?
+
+Yes. A longer description takes more of the bottom. If you write long captions, move on-screen text higher than the estimate.
+
+### Is the safe zone different for ads?
+
+It can be. Ads add a call-to-action button, and anchors add more. Download TikTok's template that matches your ad format instead of relying on organic margins.
+
+### Do I need black bars to protect my text?
+
+No. Bars shrink your picture and the app still draws its buttons in the same places. Move the text instead. Pixel sizes for the other platforms are in the [Instagram reel size](/blog/instagram-reel-size) guide.

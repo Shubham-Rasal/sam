@@ -1,0 +1,142 @@
+export const meta = {
+  title: "AI clipping: how it works and where it gets it wrong",
+  description: "AI clipping reads your transcript, scores moments, crops and captions. See each step, a timing error we measured, and how to review the clips.",
+  topic: "clipping",
+  keyword: "ai clipping",
+  date: "2026-12-24",
+};
+
+<Answer>
+**AI clipping is software that cuts short videos out of a long one.** It turns the speech into text with a time on every word, has a model pick passages that stand alone, cuts them, crops them to vertical and adds captions. It is good at finding sentences worth quoting and poor at anything you can only see.
+</Answer>
+
+The word "AI" hides four separate jobs. Each fails in its own way, so it helps to know which one let you down.
+
+<Flow
+  caption="What happens between the upload and the clip list."
+  steps={[
+    { title: "Transcribe", text: "Speech becomes words with times" },
+    { title: "Select", text: "A model ranks passages" },
+    { title: "Cut", text: "Start and end times become a file" },
+    { title: "Reframe", text: "A tall window follows the speaker" },
+    { title: "Caption", text: "Words are drawn on screen" },
+  ]}
+/>
+
+## Step 1: the transcript is what the model reads
+
+For talking video, selection runs mostly on text. OpenShorts, an open source clipper, [documents its pipeline](https://www.openshorts.app/): Whisper for word timings, scene detection, a Google Gemini model to score the transcript, ffmpeg for the cuts and face tracking for the crop. Commercial tools do not all publish this much, but the parts are the same kind of thing.
+
+OpusClip says its ClipAnything model also handles sports, gaming and vlogs, which have little speech. That is their claim; we have not tested it.
+
+## Step 2: choosing the moment
+
+A model reading a transcript looks for passages with a clear start, one idea and an ending. It often scores them. Treat a "virality score" as a sorting aid. No tool can know how your next post will do.
+
+The usual misses:
+
+- A clip that opens on "so that's why" and never says what "that" is.
+- A setup with the punchline cut off.
+- A great visual moment skipped because nobody said anything.
+
+## Step 3: cutting, and a timing error worth knowing about
+
+We ran [whisper.cpp](https://github.com/ggml-org/whisper.cpp) with the large-v3-turbo model on the sound of our own 32.5 second product film. The film has a long wordless opening before a computer voice starts talking. On a Mac with an M4 Pro it took 3.7 seconds. The spoken sentences came out right, but it also added a "Bye." at the end, over what is only a split-second sound. The times were not all right either.
+
+```text
+[00:00:00.190 --> 00:00:20.350]   This
+[00:00:20.350 --> 00:00:20.540]   is
+[00:00:20.540 --> 00:00:20.710]   pour
+[00:00:20.710 --> 00:00:20.940]   over
+[00:00:20.940 --> 00:00:21.480]   coffee.
+```
+
+The word "This" was stretched over 20 seconds, absorbing everything before the voice. A cutter that trusts the first word's start time would hand you a clip with a long dead opening.
+
+<Timeline
+  length={23}
+  caption="The first 23 seconds: what the word time claimed against where the sentence sits."
+  tracks={[
+    { name: "Time for 'This'", clips: [{ from: 0.19, to: 20.35, label: "one word?", tone: "cut" }] },
+    { name: "Rest of line", clips: [{ from: 20.35, to: 21.48, label: "is pour over coffee" }] },
+  ]}
+/>
+
+One file and one model, so do not read it as a rate. The lesson is narrower: check where each clip begins, especially after music, an intro or a long silence.
+
+## Step 4: cropping and captions
+
+A wide frame cannot become tall without losing something. A 9:16 window cut from a 16:9 picture keeps a bit under a third of the width. Face tracking works for one speaker and struggles with two people far apart, slides, or gameplay with a small webcam. The choices are covered in [turning horizontal video vertical](/blog/convert-horizontal-video-to-vertical).
+
+Captions inherit every transcription mistake, so names and jargon need a read-through. [Animated captions](/blog/animated-captions) covers styles that stay readable.
+
+## Try the core idea
+
+Cutting by text is the heart of it. Remove words and watch the clip follow.
+
+<TranscriptCut />
+
+## How to review AI clips in two minutes each
+
+1. Play the first three seconds. Would a stranger know what is being discussed?
+2. Read the last line. Is the thought finished?
+3. Watch for the crop losing a face or a slide.
+4. Read the captions for names and numbers.
+5. Ask whether you have the right to post it at all. A tool cutting a video gives you no rights to it.
+
+That last point has money attached. YouTube's [reused content policy](https://support.google.com/youtube/answer/1311392) asks for a meaningful difference from the source before monetizing, even with the owner's permission.
+
+## What to give it
+
+The result depends more on the recording than on the tool. These help every clipper.
+
+- **Clean speech.** A microphone close to the mouth beats any later fix. Music under the voice confuses transcription.
+- **One voice at a time.** Talking over each other produces tangled captions and cuts that start mid-word.
+- **Complete sentences from the host.** When a guest answers "yes, exactly", the clip is useless unless the question came with it.
+- **A topic hint.** Where a tool lets you say what you want, name the subject rather than asking for "the best bits".
+
+It also helps to tell speakers to restate the question in their answer. It feels stiff for a moment and doubles the number of passages that can stand alone.
+
+## AI clipping or cutting by hand
+
+| Situation | Better choice |
+| --- | --- |
+| Hours of talking, many posts needed | AI first pass, human review |
+| One important launch video | By hand |
+| Comedy that depends on timing | By hand, or AI only to find candidates |
+| Sport, gaming or anything silent | Capture the moment live, or scrub yourself |
+| A back catalogue nobody will rewatch | AI, then pick the few worth posting |
+
+The honest use of these tools is as a fast assistant that reads everything and remembers where things were said. It does not know your audience, your running jokes or what you posted last week.
+
+## Where your footage goes
+
+Cloud clippers need the video on their servers. Before uploading a client call or unreleased material, read how long it is stored and whether it may be used for training. A local setup keeps the file on your machine, but check what the AI part sends out. Text and frames can still travel to a model even when the video does not.
+
+## Which AI clipping tool to use
+
+| You want | Look at | Trade-off |
+| --- | --- | --- |
+| Upload and get a ranked list | [OpusClip](https://www.opus.pro/pricing), [Vizard](https://vizard.ai/pricing) or [Klap](https://klap.app/pricing) | Monthly limits, footage goes to their servers |
+| Run it yourself, open source | [OpenShorts](https://github.com/mutonby/openshorts) | Docker, your own API keys |
+| Ask an agent in plain words | Sam (ours) | Setup, and no moment score or posting |
+
+With Sam, transcription and rendering happen on your computer, while the transcript and still frames go to the model behind your agent. It suits one person talking to a camera. If you mainly want to know what each plan costs, see the [clipping software comparison](/blog/clipping-software). For the business side, start with [what clipping is](/blog/what-is-clipping).
+
+## Common questions
+
+### Does AI clipping work on videos without speech?
+
+Much less well from text alone. Some services say they read the picture and audio too. Test one on your own quiet footage before paying.
+
+### How long does AI clipping take?
+
+It depends on the service, your plan's queue and the source length. The transcription part can be quick on your own hardware, as in our 3.7 second run; rendering many captioned clips takes much longer.
+
+### Can AI clip a livestream while it is live?
+
+Some services offer it. OpusClip has a live clipping feature, and Klap advertises clipping streams as they run.
+
+### Will AI clips get my channel flagged?
+
+Using AI to cut your own video is not the issue platforms name. Uploading other people's footage with little added is.

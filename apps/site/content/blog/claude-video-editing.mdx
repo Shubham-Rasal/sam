@@ -1,0 +1,212 @@
+export const meta = {
+  title: "Claude video editing: the full workflow in Claude Code",
+  description: "Set up Claude Code to edit your footage, write a brief that works, give notes by timestamp and check the export. With real cut timings.",
+  topic: "agents",
+  keyword: "claude video editing",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Claude video editing works best in Claude Code with an editing tool connected.** Add the tool once, open the folder that holds your clip, and ask for the edit in plain words. Claude reads the transcript, picks what stays, runs the cuts on your computer and writes a new file. You watch it and send notes until it's right.
+</Answer>
+
+This page is the working method, step by step. If you only want to know whether Claude can do it at all, read [can Claude edit videos](/blog/can-claude-edit-videos) first.
+
+## What you need before you start
+
+| Piece | What it does | Cost, December 2026 |
+| --- | --- | --- |
+| Claude Code | Runs Claude in your terminal or desktop app, with access to your files | Included from Claude Pro, $20 a month, or $17 a month billed yearly |
+| An editing tool | Gives Claude actions such as transcribe, cut, caption, render | Sam, ours, is free |
+| Sam's local parts | Node 22.12 or newer (22.19 for HyperFrames), ffmpeg, whisper.cpp with a speech model, HyperFrames for graphics | Free |
+
+The plan prices are from [Claude's pricing page](https://claude.com/pricing). The free plan doesn't list Claude Code.
+
+Sam is one option. You can also teach Claude to drive ffmpeg with a skill, and our comparison of [Claude Code skills for video](/blog/claude-code-skills-for-video) covers that route. We use Sam below because it's the one we can show real output from.
+
+## Three ways to edit video with Claude
+
+| Route | How it works | Good when |
+| --- | --- | --- |
+| Claude Code writing ffmpeg commands | No extra tool; Claude composes each command | Trims, joins, format changes |
+| Claude Code with a skill | A folder of instructions plus scripts | You want your own method repeated |
+| Claude Code with an MCP server | Ready-made actions such as transcribe and cut | Talking videos, captions, reels |
+
+A hosted connector in Claude chat is a fourth option: your footage goes to that company and it does the rendering. The rest of this page follows the MCP route, but the brief, the review and the notes work the same in all of them.
+
+## Set it up once
+
+```bash
+claude mcp add sam -s user -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+```
+
+`-s user` makes the server available in every folder. Without it, Claude Code adds it only to the folder you're in, which is the usual reason a tool "disappears" the next day. The three scopes are explained in [Anthropic's MCP docs](https://code.claude.com/docs/en/mcp).
+
+Then start `claude` and ask:
+
+```text
+Run Sam's status check and tell me what is missing.
+```
+
+The check looks for ffmpeg, a speech model and HyperFrames, and returns a fix for anything it can't find. Let Claude run an install only after you've read the command.
+
+## Give each video its own folder
+
+Put the raw footage in a folder, and start Claude Code there. Name files by what they are: `take-2.mp4`, `pour-closeup.mp4`, `lav-audio.wav`. Claude picks b-roll and audio from names and from what it sees in stills, and `IMG_4471.MOV` tells it nothing.
+
+Ask it to keep a project folder. Sam makes one with your sources, working files and numbered exports, so version 3 never overwrites version 2.
+
+## Write a brief Claude can act on
+
+A good brief has four things: the file, the viewer, the length and the rules you care about.
+
+```text
+Use Sam on take-2.mp4. A vertical reel for Instagram, under 30 seconds.
+Open on the line about small circles. Cut ums and dead air.
+Keep my pauses short but not rushed. Captions low on the chin, no emoji.
+Show me a first cut before you add graphics.
+```
+
+That last line saves the most time. Cuts decide the timing of everything else, so approve them before captions and graphics go on top.
+
+<Flow
+  caption="One round of editing. Stay in the last two steps until it's right."
+  steps={[
+    { title: "Transcribe", text: "Words with start and end times" },
+    { title: "Choose", text: "Claude reads and picks ranges" },
+    { title: "Cut", text: "Joined, cropped, levelled" },
+    { title: "Watch", text: "You play the file" },
+    { title: "Note", text: "Say what to change, with times" },
+  ]}
+/>
+
+## What the cut looks like underneath
+
+We ran Sam's tools on a 15.7 second clip to show what happens between your request and the file. The picture is stock footage and the voice is a computer voice we made with ums and gaps in it. We called the tools from a script and picked the ranges from the transcript, the way Claude does.
+
+The transcript came back with 31 words in 2.3 seconds on our Mac. It wrote one "Uh" as "Ah", which is worth remembering: read the transcript before you trust a filler-word pass.
+
+<Timeline
+  length={15.7}
+  caption="The five ranges that were kept from our test take."
+  tracks={[
+    { name: "Source", clips: [
+      { from: 0, to: 0.6, tone: "cut" }, { from: 0.6, to: 2.9, label: "pour" }, { from: 2.9, to: 4.7, tone: "cut" },
+      { from: 4.7, to: 5.9, label: "middle" }, { from: 5.9, to: 6.8, tone: "cut" }, { from: 6.8, to: 7.6, label: "then" },
+      { from: 7.6, to: 8.3, tone: "cut" }, { from: 8.3, to: 9.6, label: "circles" }, { from: 9.6, to: 11.2, tone: "cut" },
+      { from: 11.2, to: 12.4, label: "rush" }, { from: 12.4, to: 15.7, tone: "cut" },
+    ] },
+  ]}
+/>
+
+The result was 6.8 seconds, cut in 3.2 seconds. Three fillers and the sign-off "Thanks for watching" were gone. Loudness moved from -16.8 to -14.4 [LUFS](/blog/lufs), the unit platforms use for volume. Every other range was zoomed to 115%, so the jumps read as a change of shot. Then we transcribed the export again to confirm no word had been clipped: 25 words, all the ones we kept.
+
+Ask Claude to do that last check. It costs a couple of seconds and catches the error you'd otherwise hear after posting.
+
+## How tight should the pauses be?
+
+Sam shortens any pause longer than a setting called `max_pause`. The default is 0.5 seconds. We cut the same take four times, keeping every word:
+
+<Bars
+  caption="Length of the same 15.7 s take at different pause limits."
+  source="our run, December 2026"
+  unit=" s"
+  rows={[
+    { label: "Pauses kept", value: 13.7 },
+    { label: "0.75 s limit", value: 11.3 },
+    { label: "0.5 s limit", value: 10.6, strong: true },
+    { label: "0.3 s limit", value: 9.8 },
+  ]}
+/>
+
+(The 13.7 seconds with pauses kept is still shorter than the source, because the silent tail after the last word was dropped.) Say "natural" for around 0.5 and "snappy" for around 0.3. Try the effect here:
+
+<CutSilence />
+
+For the general technique, see [how to remove silence from a video](/blog/remove-silence-from-video).
+
+## Give notes like an editor
+
+Claude can act on a time and a symptom. It has to guess at a mood.
+
+| Instead of | Say |
+| --- | --- |
+| "It feels off" | "The cut at 0:04 lands mid-breath. Give it a quarter second more." |
+| "Better captions" | "Captions cover the cup from 0:06. Move them up." |
+| "More engaging" | "Nothing changes between 0:10 and 0:18. Add the close-up there." |
+| "Fix the sound" | "The room hum is loud. Use stronger noise reduction." |
+
+Batch your notes. One message with five timestamps means one new render instead of five.
+
+## Add captions, b-roll and sound in a second pass
+
+Once the cut is approved, ask for one layer at a time:
+
+1. **Captions.** Say where they sit and how many words appear at once. Sam builds them from the word times, so they follow the cut.
+2. **B-roll.** Point at your own close-ups first. Sam can also find free stock clips and keeps the credits.
+3. **Sound.** Effects on changes, a quiet music bed if you have the rights, then a level check.
+
+In our recorded session with Claude Code (Sonnet 5.6) and Sam, one request did all of this on a 15.7 second take: it transcribed 35 words, cut 9, removed long pauses, placed a b-roll shot on the words "in small circles", added captions and sound effects, and finished a 7.8 second reel in 2 minutes 25 seconds. The footage was stock and the voice was a computer voice. One b-roll cut failed on the way, because that clip had no sound, and the tool has since been fixed.
+
+<Clip name="demo" caption="That session, turned into a film from its recording." />
+
+## Three briefs to copy
+
+For a podcast moment:
+
+```text
+Use Sam on episode.mp4. Find three moments that make sense without context.
+Tell me the first line and length of each. Don't cut until I pick.
+```
+
+For a tutorial:
+
+```text
+Use Sam on lesson.mp4. Keep it horizontal. Remove false starts and repeated
+sentences, keep the pauses after each instruction. Give me chapter times.
+```
+
+For a product explainer:
+
+```text
+Use Sam on founder.mp4. Under 60 seconds, start with the problem.
+When I name a number, show it on screen. Use our screenshot in assets/.
+```
+
+Each says what to keep, not only what to remove. Claude cuts more safely when it knows which pauses are on purpose.
+
+## Check the export yourself
+
+Claude looks at still frames, so it can miss a blink, a shaky half second or a caption that flashes too fast. Watch the file once with sound and once muted on your phone.
+
+<Checklist
+  title="Before you post a Claude edit"
+  items={[
+    "Played start to finish at normal speed",
+    "No clipped first or last syllable",
+    "Names and numbers in captions are spelled right",
+    "Captions clear of the platform's buttons",
+    "Face stays in frame after the vertical crop",
+    "You have the right to use every clip and sound",
+  ]}
+/>
+
+## Where this workflow stops
+
+It suits talking videos, tutorials, podcast clips and product explainers, where the words carry the edit. It's weak for music videos, sports, weddings and anything where a look or a movement is the point. It won't record for you or publish to your accounts.
+
+Your video file stays on your computer with a local tool. The transcript and the stills Claude looks at are sent to Anthropic as part of the chat.
+
+## Common questions
+
+### Is there a free Claude video editor?
+
+The tools can be free. Claude itself isn't, for this: Claude Code starts with the Pro plan or API credit.
+
+### Does Claude Code video editing work with long recordings?
+
+Transcribing and cutting run on your computer, so length mostly costs time. A long transcript also uses more of your plan's limit. For an hour of footage, ask for chapters first, then edit one at a time.
+
+### Can it edit on a timeline I can open later?
+
+Sam writes finished files and a record of the cuts, not an editor project. If you need a timeline, look at the app-controlling options in [video editing MCP servers](/blog/video-editing-mcp).

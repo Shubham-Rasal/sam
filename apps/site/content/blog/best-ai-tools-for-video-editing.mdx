@@ -1,0 +1,154 @@
+export const meta = {
+  title: "Best AI tools for video editing, picked by job",
+  description: "The best AI tools for video editing sorted by the job you have, with free limits and prices checked in December 2026, and what each one is weak at.",
+  topic: "agents",
+  keyword: "best ai tools for video editing",
+  date: "2026-12-24",
+};
+
+<Answer>
+The best AI tool for video editing depends on the job. **Descript** for editing speech as text, **OpusClip** or **Vizard** for turning long videos into shorts, **Gling** for removing bad takes before a YouTube edit, **DaVinci Resolve** for a full free editor, and an **AI agent with editing tools** if you want to ask in plain words.
+</Answer>
+
+We make one of the tools here, Sam, and it is the only one we have run ourselves for this list. The others are described from their official pages, checked in December 2026. That is why there is no score out of ten.
+
+## Start from your footage
+
+Most lists rank tools against each other, but a podcast clipper and a colour grading suite are not competing. Answer two questions.
+
+<Picker
+  questions={[
+    { q: "What do you start with?", options: [
+      { label: "Me talking to a camera", points: { gling: 2, descript: 2, agent: 1 } },
+      { label: "A long interview, stream or podcast", points: { clip: 4, descript: 1 } },
+      { label: "Lots of shots that need arranging and colour", points: { resolve: 5 } },
+    ] },
+    { q: "How do you want to work?", options: [
+      { label: "Upload and pick from suggestions", points: { clip: 3 } },
+      { label: "Edit the transcript like a document", points: { descript: 3 } },
+      { label: "Hand a rough cut to my editing app", points: { gling: 3, resolve: 1 } },
+      { label: "Tell an assistant what to do", points: { agent: 4 } },
+    ] },
+  ]}
+  results={{
+    descript: { title: "Descript", body: "Edit video by editing its words." },
+    clip: { title: "OpusClip or Vizard", body: "Built to find short clips inside long recordings.", href: "/blog/ai-clipping" },
+    gling: { title: "Gling", body: "Removes bad takes and silences, then exports to your editor.", href: "/blog/gling-ai" },
+    resolve: { title: "DaVinci Resolve", body: "A full editor with a free version.", href: "/blog/davinci-resolve-vs-premiere-pro" },
+    agent: { title: "An agent with editing tools", body: "Claude Code, Codex or similar, plus Sam or FFmpeg.", href: "/blog/agentic-video-editing" },
+  }}
+/>
+
+## Prices and free limits
+
+| Tool | Free | Paid from | Where it runs |
+| --- | --- | --- | --- |
+| [Descript](https://www.descript.com/pricing) | Free plan | $16 a month billed yearly, $24 monthly | App and web |
+| [OpusClip](https://www.opus.pro/pricing) | 60 credits a month, watermarked | $15 a month | Web |
+| [Vizard](https://vizard.ai/pricing) | 60 credits a month, watermarked, 720p | See its pricing page | Web |
+| [Gling](https://www.gling.ai/pricing) | 1 hour of media a month, watermarked video | $20 a month, about half billed yearly | Desktop |
+| [Riverside](https://riverside.com/pricing) | See its pricing page | Pro $24 a month billed yearly, $29 monthly | Web and apps |
+| [DaVinci Resolve](https://www.blackmagicdesign.com/products/davinciresolve) | Full editor | Studio $295 once | Desktop |
+| [Premiere Pro](https://www.adobe.com/products/premiere/plans.html) | See Adobe for a trial | $22.99 a month on an annual plan | Desktop |
+| Sam | Free, no login | Nothing for Sam; you pay for your agent | Your computer |
+
+Prices are US list prices in December 2026 and change often. Follow the link before you decide.
+
+## What to check before you pay
+
+Four things decide whether a tool fits, and marketing pages rarely put them first.
+
+1. **What is metered.** Media hours, credits, minutes and exports are different limits. Turn your month into the tool's unit: how many recordings, how long, how many retakes. A rerun usually costs again.
+2. **What the free export looks like.** A watermark or a 720p cap is fine for judging the edit and useless for publishing.
+3. **How you fix a mistake.** Every tool gets cuts and names wrong. The good ones let you change one caption or move one cut without starting over.
+4. **Where the work ends up.** A finished MP4 is enough for social posts. If an editor will polish it, you need a timeline export such as XML.
+
+## Edit speech as text: Descript
+
+Descript transcribes your recording and lets you delete words to delete footage. It adds filler word removal, audio clean-up and an assistant called Underlord. Its paid plans are metered in media hours and AI credits: the entry plan lists 10 media hours and 400 credits a month with 1080p watermark-free export.
+
+**Weak spot:** the meters. If you record long sessions, work out your monthly hours first. Compare options in [Descript alternatives](/blog/descript-alternative).
+
+## Long video into shorts: OpusClip, Vizard, Riverside
+
+These read a long recording, propose clips, crop them vertically and caption them. OpusClip's $15 plan lists 150 credits a month, with AI clipping, animated captions and posting to the short video platforms. Riverside suits people who also record there, since its clip feature works on the same files.
+
+**Weak spot:** an AI's idea of the best moment is often not yours. Expect to discard suggestions and fix cut points. Clip only footage you own or have permission to use.
+
+## Clean a talking video before editing: Gling
+
+Gling removes bad takes, silences and filler words, can add captions and zooms, and exports an XML timeline to Premiere, Final Cut Pro or Resolve. That last part is the draw: you keep your normal editor and skip the tedious first pass.
+
+Gling also lists multicam editing, AI b-roll and speech clean-up, so the line between it and the transcript editors is thinner than it was. For podcasts cut between cameras in Premiere, see [AutoPod](/blog/autopod).
+
+**Weak spot:** it is built around one job. It is not where you finish a video with layered graphics.
+
+## A full editor with AI parts: DaVinci Resolve, Premiere Pro, CapCut
+
+DaVinci Resolve's free version is a serious editor with colour and audio pages. Many of its AI features, including text based editing and Magic Mask, are in the $295 Studio version, so read the comparison on Blackmagic's page before you assume they are free.
+
+Premiere Pro has [text-based editing](https://helpx.adobe.com/premiere/desktop/edit-projects/edit-video-using-text-based-editing/overview-of-text-based-editing.html) and [captions from a transcript](https://helpx.adobe.com/premiere/desktop/add-text-images/insert-captions/create-captions.html) inside a subscription. CapCut has quick AI captions and effects and is popular for short video; which features need payment changes by region and platform, so check inside the app ([is CapCut free?](/blog/is-capcut-free)).
+
+**Weak spot:** you still do the editing. The AI speeds up steps.
+
+This is also the right group if picture leads your story: travel, weddings, music, anything with several cameras and no script. Transcript tools have little to hold on to there.
+
+## Ask in plain words: an agent plus tools
+
+A coding agent such as Claude Code or Codex can run editing programs on your computer. Sam is our tool for that: it gives the agent actions for transcribing, cutting on whole words, tightening pauses, cropping around a face, captions, b-roll and export.
+
+In one recorded test with stock footage and a computer voice, it turned a 15.7 s take into a 7.8 s vertical reel in 2 min 25 s.
+
+<Bars
+  caption="One recorded job with Claude Code and Sam."
+  source="our test, December 2026"
+  unit=" s"
+  rows={[
+    { label: "Raw take", value: 15.7 },
+    { label: "Finished reel", value: 7.8, strong: true },
+  ]}
+/>
+
+<TrySam title="Try it on a short clip">Add Sam to your agent and ask it to cut the pauses and add captions.</TrySam>
+
+**Weak spot:** there is setup, it needs FFmpeg and a speech model, it works best with one person talking, we tested on a Mac, and it does not post for you. The agent is the paid part.
+
+## Other AI tools for content creators
+
+Editing is one step. These are the neighbours worth knowing:
+
+- **Motion graphics from code:** [HyperFrames](/blog/hyperframes) turns web pages into video, and agents can write them.
+- **Transcripts and subtitles:** [whisper.cpp](/blog/whisper-cpp) runs speech recognition on your own machine for free.
+- **Silence removal from the command line:** [Auto-Editor](https://github.com/WyattBlue/auto-editor) is free and focused.
+
+## How to try one without wasting a week
+
+<Flow
+  caption="The same clip through each candidate."
+  steps={[
+    { title: "Pick a real clip", text: "A few minutes, with mistakes in it" },
+    { title: "Run it free", text: "On two tools at most" },
+    { title: "Count fixes", text: "Cuts and captions you corrected" },
+    { title: "Check export", text: "Watermark, resolution, limits" },
+  ]}
+/>
+
+The count of fixes matters more than the demo. A tool that is quick to run and slow to correct is slow. Also read where your files go: web tools upload your footage, so client work may rule them out. See [local AI video editors](/blog/local-ai-video-editor).
+
+## Common questions
+
+### Is there a free AI video editor?
+
+Several have free tiers, usually with a watermark or a monthly cap. DaVinci Resolve has a free full editor, though many AI features need Studio. Sam is free, but the agent that drives it usually is not.
+
+### Can AI edit a whole video by itself?
+
+It can produce a finished file from simple footage. You should still watch it before it goes out.
+
+### Which is best for YouTube?
+
+For talking videos, a transcript editor or a rough cut tool saves the most time. For anything built from many shots, a full editor.
+
+### Which should a beginner start with?
+
+Start with the job you do this week, not the biggest tool. For captions on short clips, CapCut is a gentle start. For talking videos, a transcript editor is easy to understand, because you already know how to delete a sentence.

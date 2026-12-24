@@ -1,0 +1,127 @@
+export const meta = {
+  title: "How to edit videos for free, and what each free tool limits",
+  description: "The free video editors worth your time, where each one stops being free, and a two minute test that shows a watermark or paywall before you start.",
+  topic: "editing",
+  keyword: "how to edit videos for free",
+  date: "2026-12-24",
+};
+
+<Answer>
+**To edit videos for free, pick by device.** On a computer, DaVinci Resolve, Shotcut or Kdenlive. On a Mac, iMovie is the easy one. On Windows or in a browser, Clipchamp. On a phone, YouTube Create or Edits. All have a free way to export, but each has a limit, so test an export before you edit a whole project.
+</Answer>
+
+"Free" means different things from one editor to the next. Some are free to the end. Some are free until you touch a paid effect, and then the export button asks for money after you have done the work.
+
+## Free video editors and where they stop
+
+<DataTable
+  columns={["Editor", "Runs on", "Where the free part stops", "No paid tier"]}
+  rows={[
+    ["DaVinci Resolve", "Mac, Windows, Linux", "Up to 3840x2160 at 60 fps, 8-bit. Some AI tools need Studio ($295)", false],
+    ["Shotcut", "Mac, Windows, Linux", "Open source", true],
+    ["Kdenlive", "Mac, Windows, Linux, BSD", "Open source", true],
+    ["iMovie", "Mac, iPhone, iPad", "Free from Apple. Current Mac version needs macOS 26.6 or later", true],
+    ["Clipchamp", "Browser, Windows", "1080p without watermark. 4K and premium stock are paid", false],
+    ["YouTube Create", "Android, iPhone", "Free, no ads. Needs a Google sign-in and a listed country", true],
+    ["Edits (Meta)", "Phone, Mac", "Watermark-free export. Edits Plus ($4.99 a month) adds cloud storage and higher AI limits", false],
+    ["CapCut", "Phone, computer, web", "Free editor, with some features reserved for paid plans", false],
+  ]}
+  filterBy="No paid tier"
+  note="Checked December 2026 on each maker's pages, linked below."
+/>
+
+The sources: [Blackmagic's DaVinci Resolve page](https://www.blackmagicdesign.com/products/davinciresolve), [Shotcut](https://www.shotcut.org/), [Kdenlive](https://kdenlive.org/), [iMovie in the App Store](https://apps.apple.com/us/app/imovie/id408981434), [Clipchamp's pricing](https://clipchamp.com/en/pricing/), [YouTube Create help](https://support.google.com/youtube/answer/13521392), [Meta's Edits announcement](https://creators.instagram.com/blog/edits-video-creation-app) and [TechCrunch on Edits Plus](https://techcrunch.com/2026/12/10/meta-adds-paid-plan-to-edits-with-more-storage-and-higher-ai-limits/). CapCut's free and paid features move around, so we keep the details in [is CapCut free](/blog/is-capcut-free).
+
+## Which one to pick
+
+**You have an older or modest computer.** Try Shotcut or Kdenlive first. Resolve is the most capable free editor in the list, and it asks the most of your graphics card.
+
+**You want to learn one editor and keep it for years.** DaVinci Resolve. The free version covers cutting, color and sound. One thing it lacks is editing by transcript, which Blackmagic lists as a Studio feature.
+
+**You want a finished video tonight.** iMovie on a Mac or Clipchamp on Windows. Fewer controls means fewer places to get lost.
+
+**Everything is on your phone.** YouTube Create handles both long videos and Shorts, though it is only offered in some countries. Edits is built around reels.
+
+<Note title="Who free editors are not for">
+If you deliver 10-bit footage to a client, or above 4K, the free version of Resolve will stop you at export. Shooting in normal 8-bit 1080p or 4K, you are unlikely to notice.
+</Note>
+
+## Free setups that cover a whole video
+
+An editor is only one part. You also need sound, words and somewhere to keep files.
+
+**A talking video on a laptop.** Record with the camera you have, cut in Shotcut or Resolve, take music from the YouTube Audio Library and export an MP4. The library is inside YouTube Studio, and YouTube calls its [music and sound effects copyright-safe](https://support.google.com/youtube/answer/3376882). Some tracks carry a Creative Commons license and need a credit in your description.
+
+**A screen tutorial on a Mac.** Press Shift, Command and 5 to [record the screen](https://support.apple.com/102618), then trim and title it in iMovie. Nothing to download but iMovie.
+
+**A short vertical video on a phone.** Film it, cut and caption it in Edits or YouTube Create, and post. Keep the original clips, because a phone app's project is hard to move elsewhere later.
+
+**Subtitles for something long.** Speech recognition can run free on your own computer. See [how to transcribe a video](/blog/how-to-transcribe-a-video), then correct the names by hand.
+
+## Costs that are not on the price tag
+
+- **Disk space.** Video is large, and editors add caches and previews on top of your footage.
+- **Learning time.** A full editor such as Resolve takes longer to get comfortable with than iMovie. If you make one video a year, the simple one is cheaper.
+- **Lock-in.** A project file from one editor does not open in another. Export a finished master of anything you care about.
+- **Uploads.** An online editor needs your footage on its server. For a private or client video, edit on your own machine.
+- **Trial traps.** A free trial is not a free editor. It ends, and your project may be stuck inside it.
+
+None of these is a reason to pay. They are reasons to choose once, with the whole job in view.
+
+## Test the export before you edit
+
+The expensive mistake with a free video editor is finding the watermark at the end. Spend two minutes first.
+
+<Flow
+  caption="A short test that shows the limits before they cost you an evening."
+  steps={[
+    { title: "Import", text: "Ten seconds of your own footage" },
+    { title: "Add", text: "Every effect, font and caption style you plan to use" },
+    { title: "Export", text: "At the size you need" },
+    { title: "Inspect", text: "Watermark, resolution, upgrade prompts" },
+  ]}
+/>
+
+Add the extras on purpose. In Clipchamp, a project that contains premium stock or effects [can't be exported on the free plan](https://support.microsoft.com/en-us/clipchamp/exporting-and-saving-a-video-in-clipchamp) until you upgrade or remove them.
+
+Then open the exported file and check its real size. A "1080p" menu item is a promise, and the file's info panel is the proof.
+
+## The free route with no editor at all
+
+For one job, such as trimming, joining or shrinking a file, a command line tool is faster than learning an editor. [FFmpeg](https://ffmpeg.org/) is free and adds no watermark. Fill in the file name and times, and copy the command.
+
+<FfmpegBuilder op="compress" />
+
+We ran the trim version on a 32.5 second 1080p clip of ours, keeping seconds 3 to 9. The exact cut came out at 6.0 seconds. The "fast copy" option showed about 6 seconds too, but the file still held the first 3 seconds, hidden from the player. If you trim to remove something private, re-encode. Our [FFmpeg cheat sheet](/blog/ffmpeg-cheat-sheet) has more commands.
+
+## Free AI help, and what it costs
+
+Sam is our tool, a video editor you talk to. It is free, needs no login and runs on your computer. You ask it to cut pauses, add captions or make a vertical version. The catch is that you use it through an AI agent such as Claude Code, Codex or Antigravity, and you pay whatever that agent costs you. It also needs a few programs installed, including ffmpeg. If you want a single free app with a timeline and nothing to set up, pick one from the table instead.
+
+For browser tools that cut a long video into short ones, see [free AI clipping tools](/blog/free-ai-clipping-tool), where the free limits are usually counted in minutes.
+
+## What to do in your first free edit
+
+Keep it small, whichever editor you chose:
+
+1. Cut the dead start and end.
+2. Remove the mistakes and long pauses.
+3. Set the voice level before adding music.
+4. Add captions if people will watch muted.
+5. Export, then watch the whole file once.
+
+If the steps are new to you, [video editing for beginners](/blog/video-editing-for-beginners) puts them in a learning order.
+
+## Common questions
+
+### Which free video editor has no watermark?
+
+DaVinci Resolve, Shotcut, Kdenlive and iMovie export clean files. Clipchamp states its free exports are watermark-free up to 1080p, and Meta says the same of Edits.
+
+### Is there a free video editor that runs online?
+
+Clipchamp runs in the browser. Canva and others do too. Check the export on the free plan with the test above, because online editors change their plans often.
+
+### Can I edit 4K video for free?
+
+Yes, in DaVinci Resolve up to 3840x2160 at 60 fps. Clipchamp's free plan stops at 1080p.

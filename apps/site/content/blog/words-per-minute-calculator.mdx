@@ -1,0 +1,135 @@
+export const meta = {
+  title: "Words per minute calculator: script to speaking time",
+  description: "Paste a script or type a word count to get speaking time. Includes sourced speaking and reading rates and tables for common lengths.",
+  topic: "growth",
+  keyword: "words per minute calculator",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Words per minute is the number of words divided by the minutes they took.** For a script, turn it round: divide the word count by your pace. At 150 words per minute, a comfortable speaking pace to plan with, 500 words takes 3 minutes 20 seconds. Paste your script below to get your own time.
+</Answer>
+
+<ScriptTimer wpm={150} />
+
+The default of 150 is a planning figure, not a law. Change it to your own pace once you have measured it.
+
+## How to calculate your words per minute
+
+1. Pick a passage of a few hundred words in the style you will use.
+2. Record yourself reading it the way you would for real, pauses included.
+3. Count the words and note the length of the recording in seconds.
+4. Divide words by seconds, then multiply by 60.
+
+For example, 320 words in 2 minutes 5 seconds is 320 ÷ 125 × 60 = 154 words per minute.
+
+<Flow
+  caption="One recording gives you a number you can reuse."
+  steps={[
+    { title: "Record", text: "Read at your normal pace" },
+    { title: "Count", text: "Words and seconds" },
+    { title: "Divide", text: "words ÷ seconds × 60" },
+    { title: "Plan", text: "Put your number in the calculator" },
+  ]}
+/>
+
+To check reading fluency in a school setting, you usually want words correct per minute: subtract the errors before dividing. To check typing speed, the convention is to count five characters as a word. This page is about speaking and reading.
+
+## Average speaking and reading rates
+
+| Activity | Words per minute | Source |
+| --- | --- | --- |
+| Silent reading, English non-fiction | 238 | [Brysbaert 2019](https://doi.org/10.1016/j.jml.2019.104047), 190 studies |
+| Silent reading, fiction | 260 | Same review |
+| Reading aloud | 183 | Same review, 77 studies |
+| Phone conversation, English | 196 | [Yuan, Liberman and Cieri 2006](https://www.ldc.upenn.edu/sites/default/files/interspeech2006-towards-integrated-understanding.pdf) |
+| Audiobook narration (estimate) | about 155 | [ACX](https://www.acx.com/mp/blog/money-talks-paying-and-getting-paid-for-your-audiobook): about 9,300 words per finished hour |
+
+<Bars
+  caption="The same language at different jobs."
+  source="Brysbaert 2019, Yuan et al. 2006, ACX estimate"
+  unit=" wpm"
+  rows={[
+    { label: "Audiobook", value: 155 },
+    { label: "Reading aloud", value: 183 },
+    { label: "Phone conversation", value: 196 },
+    { label: "Silent reading", value: 238, strong: true },
+  ]}
+/>
+
+Averages hide wide spread. The conversation study saw individual calls range from about 110 to about 290 words per minute. Reading rates are lower for children, older adults and people reading in a second language, according to the same review.
+
+That is why 150 is a sensible planning pace for a presentation or a video script: slower than chat, with room to breathe. It is our recommendation, not a measured average.
+
+## How long is a 500 word speech?
+
+| Words | At 130 wpm | At 150 wpm | At 180 wpm |
+| --- | --- | --- | --- |
+| 100 | 0:46 | 0:40 | 0:33 |
+| 250 | 1:55 | 1:40 | 1:23 |
+| 500 | 3:51 | 3:20 | 2:47 |
+| 750 | 5:46 | 5:00 | 4:10 |
+| 1,000 | 7:42 | 6:40 | 5:33 |
+| 1,500 | 11:32 | 10:00 | 8:20 |
+
+The other direction, for when you have a time slot:
+
+| Time | Words at 150 wpm |
+| --- | --- |
+| 15 seconds | about 38 |
+| 30 seconds | 75 |
+| 60 seconds | 150 |
+| 3 minutes | 450 |
+| 5 minutes | 750 |
+| 10 minutes | 1,500 |
+
+## Reading time and speaking time are different
+
+A blog post and a script with the same word count take different lengths of time. Silent reading at 238 words per minute gets through 1,000 words in about 4 minutes 12 seconds. Speaking them at 150 takes 6 minutes 40 seconds. If you are turning an article into a voiceover, expect it to run more than half again as long as its reading time, and cut before you record.
+
+Written sentences also tend to be harder to say than to read. Long clauses, lists and brackets make you slow down or stumble. Read the draft aloud once and break anything you could not say in one breath.
+
+## Fit a script to a time slot
+
+Start from the slot, not the draft. Multiply the minutes by your pace to get a word budget, then keep a tenth back for pauses and slips. A 3 minute talk at 150 words per minute allows 450 words, so write about 405.
+
+If you are over, cut whole points before trimming adjectives. Dropping one example saves more time than polishing ten sentences, and the talk gets clearer. If you are under, add a concrete example where the listener is most likely to be lost, not another introduction.
+
+Mark the places where you will stop on purpose: after a question, before a number, at a change of subject. Those silences are part of the length. A speech with a demonstration or audience replies should be timed in a rehearsal, because no formula knows how long people will laugh.
+
+Finally, time yourself again when the setting changes. Reading to a camera alone often comes out faster than speaking to a room, and a second language or an unfamiliar topic slows most people down. One measurement per setting is enough to plan with.
+
+## Video scripts: your edit changes the number
+
+The pace of a recording and the pace of the finished video are different. In a recorded test with our editor, a raw take held 35 words in 15.7 seconds, about 134 words per minute. After 9 words and the long pauses were cut, the 26 that remained ran in 7.8 seconds, which is 200 words per minute. The voice was a computer voice, so treat it as an illustration.
+
+<Timeline
+  length={16}
+  caption="Cutting pauses and filler raises the pace without speaking faster."
+  tracks={[
+    { name: "Raw", clips: [{ from: 0, to: 15.7, label: "35 words, 15.7 s", tone: "soft" }] },
+    { name: "Edited", clips: [{ from: 0, to: 7.8, label: "26 words, 7.8 s" }] },
+  ]}
+/>
+
+So if you plan to cut tightly, you can write more words than the raw pace suggests, or you will finish short. For a short video, write to the finished pace and leave time for anything that is shown without words, such as a title or a product shot.
+
+Once it is recorded, you can [remove filler words](/blog/remove-filler-words) and [cut the silences](/blog/remove-silence-from-video). Before you record, the first line deserves more care than the word count: see these [hook examples](/blog/hook-examples). For filming yourself, our [talking head video guide](/blog/talking-head-video) covers framing and delivery.
+
+## Common questions
+
+### What is a good words per minute for a presentation?
+
+Somewhere around 130 to 160 gives listeners time, especially with slides or unfamiliar terms. Slow down for numbers and names.
+
+### Is 200 words per minute too fast?
+
+It is normal in conversation and in tightly edited short video. For teaching something new it is a lot to take in.
+
+### Why is my speech longer than the calculator says?
+
+Pauses, laughter, slide changes and demos add time that a word count can't see. Rehearse once with a timer and use your real pace.
+
+### Do numbers count as one word?
+
+The calculator counts them as one, but "1,250" takes five words to say. Write figures out if your script is full of them.

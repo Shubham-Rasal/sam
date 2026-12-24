@@ -1,0 +1,115 @@
+export const meta = {
+  title: "Open source AI video editor: 2026 picks by licence",
+  description: "Open source AI video editors and tools with licence, what the AI part does, and whether you need a paid key or a cloud model to use it.",
+  topic: "agents",
+  keyword: "open source ai video editor",
+  date: "2026-12-24",
+};
+
+<Answer>
+For an open source AI video editor you can use like a normal app, try **Concat** (AGPL 3.0, captions and cutouts on your machine). For agent-driven editing, look at **video-use**, **OpenChatCut** or **FableCut**. Open source code does not mean free to run: some need a paid API key or a cloud model for the AI part.
+</Answer>
+
+## The table
+
+Sort by any column. Licences come from each repository, checked December 24, 2026. "Needs outside AI" is what you must supply for the clever part to work.
+
+<DataTable
+  columns={["Project", "What it is", "Licence", "Needs outside AI"]}
+  filterBy="What it is"
+  rows={[
+    ["Concat", "Editor app", "AGPL 3.0", "No; optional agent"],
+    ["OpenChatCut", "Editor app", "AGPL 3.0", "An agent for chat edits"],
+    ["FableCut", "Editor app", "MIT", "An agent for AI edits"],
+    ["Pireel", "Building block for developers", "AGPL 3.0", "Yes, you supply the services"],
+    ["video-use", "Agent skill", "MIT", "An agent and an ElevenLabs key"],
+    ["HyperFrames", "Video from code", "Apache 2.0", "An agent, if you want one"],
+    ["LTX Desktop", "Video generation", "Apache 2.0", "No; large GPU or Mac"],
+    ["auto-editor", "Command line", "Unlicense", "No"],
+    ["whisper.cpp", "Command line", "MIT", "No"],
+    ["Kdenlive", "Traditional editor", "GPL 3.0", "No"],
+    ["Shotcut", "Traditional editor", "GPL 3.0", "No"],
+    ["OpenShot", "Traditional editor", "GPL 3.0", "No"],
+  ]}
+  note="LTX model weights have their own terms, separate from the app's licence."
+/>
+
+## Open source is not the same as free or private
+
+Three questions sort these projects better than star counts.
+
+<Flow
+  caption="Ask in this order."
+  steps={[
+    { title: "Licence", text: "What may you change and ship?" },
+    { title: "Keys", text: "What account or payment does it need?" },
+    { title: "Data", text: "Where do transcript and frames go?" },
+    { title: "Upkeep", text: "Is anyone still committing?" },
+  ]}
+/>
+
+**Licence.** MIT and Apache 2.0 let you build closed products on top. GPL requires you to share source when you distribute a changed version. AGPL extends that to software offered over a network. For just editing your own videos, none of these limits what you make.
+
+**Keys.** [video-use](https://github.com/browser-use/video-use) is MIT licensed, and its setup asks for an ElevenLabs API key for transcription, plus a coding agent. Both can cost money.
+
+## The ones worth a closer look
+
+**[Concat](https://github.com/jub0t/Concat)** is the most complete app here for someone who wants to click: multi-track timeline, auto captions, voice isolation, background removal, no watermark and no account. It also ships an MCP server inside the app (`concat --mcp`), so an agent can edit the same way you do. Its version number is still 0.2, so expect rough edges.
+
+**[OpenChatCut](https://github.com/0xsline/OpenChatCut)** keeps local projects with a multi-track timeline that agents can edit over MCP, including cuts from the transcript. There is also a paid desktop edition from the same project; the repository version stays free.
+
+**[FableCut](https://github.com/ronak-create/FableCut)** runs in your browser from one Node command, with the timeline stored as a single JSON file. Easy to understand, easy to script.
+
+**[video-use](https://github.com/browser-use/video-use)** is not an app. It teaches Claude Code or Codex to cut filler, grade, burn subtitles and check its own cuts.
+
+**Kdenlive, Shotcut and OpenShot** are the long-standing free editors. Choose one if "AI" mattered less to you than a dependable timeline. Pair it with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) for subtitles.
+
+One you will see recommended: **OpenCut**. Its repository says it is being rewritten from the ground up, with an agent server listed as coming, and the classic version's repository is archived, though opencut.app still runs that version. Wait for the rewrite before building habits on it.
+
+We read these projects' pages and did not install or run them, so this is a map, not a ranking from testing.
+
+## Open source AI video tools that do one job
+
+You may not need an editor. Small tools often solve the actual problem.
+
+- **[auto-editor](https://github.com/WyattBlue/auto-editor)** cuts quiet stretches from a recording with one command, with padding around speech that you can adjust. Loudness is its default test, so it knows nothing about meaning.
+- **[whisper.cpp](https://github.com/ggml-org/whisper.cpp)** turns speech into text and subtitle files on your own processor or graphics chip. You download a model once.
+- **[LosslessCut](https://github.com/mifi/lossless-cut)** (GPL 2.0) is not an AI tool, but it is the quickest open way to rough out long footage without re-encoding, and it can split on detected silence or scenes.
+- **[LTX Desktop](https://github.com/Lightricks/LTX-Desktop)** makes and extends footage. It is in beta, and its local mode wants a large graphics card or a Mac with plenty of memory.
+- **[HyperFrames](https://github.com/heygen-com/hyperframes)** renders web pages to MP4, which suits titles, charts and explainers that an agent can write.
+
+## How to tell a living project from a demo
+
+This field moves fast and many repositories are a few weeks of excitement. Before you depend on one, look at four things: the date of the last commit, whether recent issues get answers, whether there are tagged releases you can download, and whether installation is written down for your system. A large star count shows attention, not that the export button works on your machine.
+
+Then check the dependencies. A project can carry a permissive licence and still rely on a model, a codec or a font with its own rules. If you plan to ship it inside a product, read those too.
+
+## A starting stack that costs nothing but time
+
+If you want to avoid paid services entirely, a workable set is Shotcut or Kdenlive for the timeline, whisper.cpp for subtitles and auto-editor for a first pass on silence. None of the three needs an account. The work you keep is choosing what to say and what to drop, which is the part an agent would have guessed at anyway.
+
+Add an agent later if the repetitive steps start to bore you. Because these tools read and write ordinary video and subtitle files, you can swap one out without rebuilding the rest.
+
+## Where Sam sits
+
+Sam, our tool, is free to use through its [MCP package](https://sam.shubhamrasal.com/sam-mcp.tgz) and uses open tools underneath, such as FFmpeg and whisper.cpp. We are not listing it in the table: this page is about projects whose source and licence you can inspect in a public repository, and we don't want to stretch that for ourselves. If you only want a finished short from a talking clip, it may still suit you. It needs Node, FFmpeg, a whisper model and an agent.
+
+## How to choose in ten minutes
+
+Pick two from the table. Give each the same one-minute clip and the same job: remove the pauses, add captions, export vertical. Note what you had to install, what asked for a key, and how long it took to fix the captions. That last number matters most over a month.
+
+Running a local server from a repository means running a stranger's code, so read the install script first. Related guides: [what stays offline](/blog/local-ai-video-editor) in a local setup, [HyperFrames](/blog/hyperframes) for video made from code, and [agentic video editing](/blog/agentic-video-editing) for how these agents work.
+
+## Common questions
+
+### Is there a fully free open source AI video editor?
+
+Concat, auto-editor and whisper.cpp need no paid service. Agent-based tools usually need a model subscription or your own local model.
+
+### Can I use these videos commercially?
+
+The licence covers the software, not your videos. Check separately the terms for any music, stock footage, fonts and generated material you include.
+
+### Which is best for beginners?
+
+Concat or a traditional editor like Shotcut. Command line tools and agent skills assume you can install things from a terminal.

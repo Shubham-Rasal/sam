@@ -1,0 +1,135 @@
+export const meta = {
+  title: "AutoPod: price, requirements and alternatives",
+  description: "What AutoPod does in Premiere Pro, the separate-mic rule that trips people up, a mic bleed test, and alternatives for video podcasts.",
+  topic: "tools",
+  keyword: "autopod",
+  date: "2026-12-24",
+};
+
+<Answer>
+**AutoPod is a paid plug-in that edits video podcasts inside Adobe Premiere Pro, with a DaVinci Resolve version too.** It switches cameras based on who is talking, makes jump cuts from silence, and builds social clips. It costs $29 a month with a 30 day trial. It needs several cameras and a separate audio track for each mic.
+</Answer>
+
+## What AutoPod does
+
+[AutoPod](https://www.autopod.fm/) is three tools:
+
+- **Multi-Camera Editor** cuts between angles. It handles up to 10 cameras and 10 microphones, with solo, two, three and wide shots.
+- **Social Clip Creator** takes an in and out point and makes 1920x1080, 1080x1350 or 1080x1920 versions.
+- **Jump Cut Editor** removes quiet stretches below a level you set in decibels.
+
+The first one is why people buy it. Switching cameras by hand on a one hour conversation is slow, dull work.
+
+## AutoPod price and requirements
+
+As of December 2026, the [pricing page](https://www.autopod.fm/pricing) shows $29 a month per license with a 30 day free trial on monthly billing. The [checkout page](https://autopod.lemonsqueezy.com/) lists annual billing at $313.20.
+
+Check these before you start the trial:
+
+- Premiere Pro 2023 or newer, or the separate DaVinci Resolve download. No Final Cut Pro or Avid version is planned.
+- One license runs on one computer. You can move it through their site.
+- The camera editor needs multiple cameras **and** multiple separate audio tracks. It will not work from a single mixed track or a single speaker.
+
+Premiere itself is $22.99 a month on an annual plan, so for someone who has neither, the pair is about $52 a month.
+
+## Why the separate tracks matter
+
+The idea behind speaker switching is plain: whoever's mic is loudest is probably talking, so show that camera.
+
+<Timeline
+  length={13}
+  caption="Loudness on each mic decides the angle."
+  tracks={[
+    { name: "Mic A", clips: [{ from: 0, to: 3.5, label: "talks" }, { from: 7, to: 9, label: "talks" }] },
+    { name: "Mic B", clips: [{ from: 3.5, to: 7, label: "talks" }, { from: 9, to: 13, label: "talks" }] },
+    { name: "Picture", clips: [{ from: 0, to: 3.5, label: "Cam A" }, { from: 3.5, to: 7, label: "Cam B" }, { from: 7, to: 9, label: "Cam A" }, { from: 9, to: 13, label: "Cam B" }] },
+  ]}
+/>
+
+We wrote a tiny script that does only this, to show how much the recording matters. It is **not** AutoPod's method, which also weighs camera layout and editing habits. We made two "microphones" from two computer voices, each leaking into the other's track, then ran it:
+
+```python
+import sys, wave, array, math
+
+def levels(path, window=0.5):
+    w = wave.open(path)  # 16-bit mono WAV
+    out = []
+    while frames := w.readframes(int(w.getframerate() * window)):
+        s = array.array("h", frames)
+        rms = math.sqrt(sum(x * x for x in s) / len(s))
+        out.append(20 * math.log10(max(rms, 1) / 32768))
+    return out
+
+cam, last = "wide", None
+for i, (a, b) in enumerate(zip(levels(sys.argv[1]), levels(sys.argv[2]))):
+    if max(a, b) > -35:  # someone is talking
+        cam = "wide" if abs(a - b) <= 6 else "cam A" if a > b else "cam B"
+    if cam != last:
+        print(f"{i * 0.5:5.1f}s  {cam}")
+        last = cam
+```
+
+| Bleed into the other mic | What the script did |
+| --- | --- |
+| About 12 dB quieter | Switched A, B, A, B at the right places |
+| About 3 dB quieter | Stayed on the wide shot the whole time |
+
+With heavy bleed the two tracks look alike and there is nothing to decide on. Real tools are cleverer than 20 lines, but the lesson holds for all of them: close mics, one track each, and people sitting far enough apart. Get that right and any auto-switcher has an easier job.
+
+## Setting up a recording that switches well
+
+- Give every person their own mic, recorded to its own track. Check the file before you leave the room.
+- Keep mics close to mouths and point each one away from the other speakers.
+- Frame one camera per person, plus a wide shot for crosstalk.
+- Record a few seconds of a clap on all cameras, so syncing is easy.
+
+To see what a recording actually contains, FFmpeg's companion tool lists the audio streams:
+
+```bash
+ffprobe -v error -select_streams a -show_entries stream=index,channels -of csv=p=0 episode.mov
+```
+
+Two lines, or one line with 2 channels, can mean two separate mics, or one mix copied twice. Listen to each on its own to be sure. Identical tracks gave our script nothing to work with: it stayed wide from start to finish.
+
+## The jump cut tool
+
+The third plug-in is silence removal. The threshold matters: too high and quiet word endings vanish, too low and room noise counts as speech. This shows what cutting does to a shot:
+
+<JumpCut />
+
+On a podcast, go gently. Listeners expect a conversation to breathe, and [jump cuts](/blog/jump-cut) on every pause sound rushed.
+
+## Is $29 a month worth it?
+
+Divide by episodes. A weekly show is about four a month, so roughly $7 an episode. If switching by hand takes you an hour, that is easy to justify. A show that records once a month should compare it with simply paying for one month when needed, or with an editor that already has switching built in.
+
+Use the 30 days on your messiest real episode, not a tidy test: laughing over each other, a cough, someone leaning off mic. Count the switches you had to fix. The maker says it sets the edit up with cuts, multicam or enabled and disabled clips, so you can correct it in the timeline.
+
+## AutoPod alternatives
+
+| Option | What it does | Cost | Needs |
+| --- | --- | --- | --- |
+| [DaVinci Resolve Studio](https://apps.apple.com/us/app/davinci-resolve/id571213070) | Multicam SmartSwitch and IntelliCut silence removal, built in | [$295 once](https://www.blackmagicdesign.com/products/davinciresolve) | Studio, not the free version |
+| [Recut](https://getrecut.com/) | Cuts pauses and syncs cameras; you pick the angles (automatic switching is listed as coming soon) | $149 once or $19 a month | Mac, Windows or Linux |
+| [TimeBolt](https://www.timebolt.io/pricing) | Silence cuts, with multitrack speaker following | $97 a year or $347 once | Mac or Windows |
+| Premiere's multicam, by hand | You pick each angle with number keys | Included | Your time |
+
+Prices are in US dollars, December 2026. We have not run these against each other, so try your own episode in each before paying.
+
+**Resolve Studio** is the obvious one if you are not tied to Premiere: at $295 it costs about ten months of AutoPod. **Recut** is worth a look if you want to pay once and keep finishing in Premiere.
+
+Where does Sam, our tool, fit? Not here for switching: it does not do multicam editing, and it works best with one person facing a camera. It can help afterwards, turning a finished episode into captioned vertical clips. For the whole episode, read [how to edit a podcast](/blog/how-to-edit-a-podcast), and for the shorts, [podcast clips](/blog/podcast-clips).
+
+## Common questions
+
+### Is AutoPod free?
+
+No. It has a 30 day trial on monthly billing, then $29 a month.
+
+### Does AutoPod work with DaVinci Resolve?
+
+Yes. The maker says you buy the key through the usual page and download a separate Resolve installer.
+
+### Can AutoPod edit a one-person video?
+
+Not with the camera editor, which needs several cameras and several audio tracks. For solo videos, a silence cutter is enough: see [removing silence from video](/blog/remove-silence-from-video).

@@ -1,0 +1,119 @@
+export const meta = {
+  title: "Local AI video editor: what really stays offline",
+  description: "What an offline AI video editor can do on your own machine, what it needs, which tools still send data out, and our transcription timing.",
+  topic: "agents",
+  keyword: "local ai video editor",
+  date: "2026-12-24",
+};
+
+<Answer>
+A local AI video editor runs its models on your computer. **Transcription, captions, silence removal and cutting work well offline on an ordinary modern laptop.** Generating new footage locally needs serious hardware. And "local" often covers only the video file: if a cloud chat model picks the cuts, your transcript still leaves the machine.
+</Answer>
+
+## "Local" has three levels
+
+<Layers
+  caption="Ask where each layer runs before you call a setup private."
+  items={[
+    { title: "The footage", text: "Is the video file uploaded?" },
+    { title: "The listening", text: "Where is speech turned into text?" },
+    { title: "The deciding", text: "Which model reads that text and picks cuts?" },
+    { title: "The extras", text: "Stock search, voices, analytics" },
+  ]}
+/>
+
+For private video editing, all four need checking. Many products keep the first two on your computer and send the third to a cloud model. That is fine for a cooking clip and not fine for a patient interview.
+
+## What runs offline today
+
+| Job | Offline? | Typical tool |
+| --- | --- | --- |
+| Cutting, joining, converting | Yes | FFmpeg, any desktop editor |
+| Removing silence | Yes | auto-editor, FFmpeg |
+| Transcription and captions | Yes, after a model download | whisper.cpp, Concat |
+| Choosing highlights from meaning | Only with a local language model | Your own setup |
+| Generating new video | Yes, on high-end hardware | LTX Desktop |
+
+Silence removal needs no language model at all. It measures loudness and drops the quiet parts:
+
+<CutSilence />
+
+[auto-editor](https://github.com/WyattBlue/auto-editor) does this from the command line. Its weakness is that it can't tell a thinking pause from a mistake, or wind noise from speech.
+
+## How fast is local transcription?
+
+We timed one run on an Apple M4 Pro laptop with 24 GB of memory: a 32.5 second clip, whisper.cpp with the large-v3-turbo model in its compressed form (a 574 MB file).
+
+<Bars
+  caption="Time to transcribe a 32.5 second clip, compared with its length."
+  source="our test, Apple M4 Pro, December 2026"
+  unit=" s"
+  rows={[
+    { label: "Clip length", value: 32.5 },
+    { label: "Transcription", value: 3.4, strong: true },
+  ]}
+/>
+
+Two runs took 2.7 and 3.4 seconds, and an earlier one that asked for word times took 3.5 with a peak of under 1 GB of memory. An older machine without a capable graphics chip will be much slower, so time your own before planning a long batch. Setup is in our [whisper.cpp guide](/blog/whisper-cpp).
+
+The transcript still needs reading. In the same test a silent ending produced a word nobody said.
+
+## A fully offline workflow
+
+With FFmpeg and whisper.cpp installed and a model downloaded, a captioned cut needs no connection. Extract the sound, then ask for subtitles:
+
+```bash
+ffmpeg -i talk.mp4 -vn -ar 16000 -ac 1 talk.wav
+whisper-cli -m ggml-large-v3-turbo-q5_0.bin -f talk.wav -osrt
+```
+
+That writes an SRT file next to the audio. Read it, fix names, note the times of anything to drop, cut those with FFmpeg or in your editor, and transcribe the cut version again for captions whose times match.
+
+The part you lose without a cloud model is the judgement step: "find the three best moments". A local language model can read a transcript and suggest them. It needs more memory than transcription does, and you should expect to check its picks, so for many people reading their own transcript is quicker.
+
+Budget disk space as well. Speech models run from tens of megabytes to a few gigabytes, video generation models are far larger, and your renders add up beside them. Keep models in one folder so two apps can share a file where they allow it.
+
+Updates are the quiet catch with an offline AI video editor. Nothing changes under you, which is good for a confidential job, and nothing gets fixed until you fetch it. Download new versions on a schedule you choose, and keep the old installer until a test job passes on the new one.
+
+## Generation is the heavy part
+
+[LTX Desktop](https://github.com/Lightricks/LTX-Desktop) is an open source app for making video with LTX models, and it is honest about hardware. As of December 2026 its README recommends an NVIDIA card with 24 GB of video memory or more on Windows and Linux. On a Mac it needs macOS 26 for local generation, advertises 32 GB as the minimum and calls for 48 GB to run every local job. It is in beta, and anonymous usage analytics are on until you switch them off.
+
+That is generating clips. It is a different task from editing the footage you shot, which needs far less.
+
+## Offline AI video editor options
+
+- **Concat.** A free desktop editor for Mac, Windows, Linux and Android. Its [README](https://github.com/jub0t/Concat) says captions, voice isolation and background removal run on your machine after a one-time model download, with no account. The closest thing here to a normal editor.
+- **LTX Desktop.** For local generation, on the hardware above. Its optional cloud features send prompts or media out.
+- **FFmpeg plus whisper.cpp.** Free, fully offline, and you write the commands.
+- **Sam.** Ours. Transcribing and rendering happen on your computer, but the agent you connect (Claude Code, Codex and so on) receives the transcript and still frames. So it is local processing with cloud decisions, not an offline editor. Stock b-roll and web page capture also use the network.
+
+We checked the first two from their documentation and did not install them.
+
+## Choosing for your machine
+
+On an older laptop, keep to cutting, silence removal and a small speech model, and let long jobs run overnight. On a recent Apple Silicon Mac or a PC with a mid-range graphics card, larger speech models and desktop editors with AI captions are comfortable. Only a high-memory Mac or a large NVIDIA card makes local video generation worth attempting.
+
+Start with the smallest setup that does your job. Adding a local language model or a generator later is easy. Debugging five new installs at once, on the day a video is due, is not.
+
+## Test it yourself
+
+Don't take a badge on a website as proof. Download the models, turn off Wi-Fi, then run a whole job: import, transcribe, edit, export. Anything that stops working was not local. A firewall that shows outgoing connections tells you what tries to phone home.
+
+## Who should not bother
+
+If your videos are going on a public platform anyway and you want the fastest path to a clip, a hosted service is simpler. Local setups cost you disk space, installs and updates. They pay off for confidential material, poor internet, or hours of footage that would take forever to upload. For projects whose source you can inspect, see [open source AI video editors](/blog/open-source-ai-video-editor). To have an agent run local tools, see [video editing MCP servers](/blog/video-editing-mcp).
+
+## Common questions
+
+### Can I use an AI video editor with no internet?
+
+Yes, for cutting, transcription and captions, once the tools and models are downloaded. A cloud-based agent or chat model will not work offline.
+
+### Do I need a graphics card?
+
+Not for cutting or for short transcription jobs on a recent machine. You do for local video generation.
+
+### Are free local editors safe for client work?
+
+The file staying put helps. Check the other layers above, turn off analytics where offered, and confirm what your contract allows.

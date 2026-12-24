@@ -49,7 +49,7 @@ licence or copyright: clipping someone else's video needs permission.
 ## What is true about Sam (don't go beyond this)
 
 - Sam is a video editor you talk to, in two forms. **MCP:** added to Claude Code, Codex, Cursor, Antigravity or OpenCode with
-  `npx -y https://sam.shubhamrasal.com/sam-mcp.tgz`. Free, no login, runs on your computer. Needs Node 22.12+,
+  `npx -y https://sam.shubhamrasal.com/sam-mcp.tgz`. Free, no login, runs on your computer. Needs Node 22.19+,
   ffmpeg, whisper.cpp with a model, and HyperFrames for graphics; its `sam_status` tool checks them. You pay only for the agent you use.
 - It can: transcribe with word timings, cut ranges on whole words, tighten pauses, punch in, crop to vertical around the face, grade,
   denoise and level the voice to -14 LUFS, add captions, graphics and sound effects, find stock b-roll, screenshot web pages

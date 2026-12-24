@@ -1,0 +1,176 @@
+export const meta = {
+  title: "Cursor MCP setup, now that Cursor is Grok Build",
+  description: "Where mcp.json goes after the rename to Grok Build, how to add a server, build a one-click link, and test it from the command line.",
+  topic: "agents",
+  keyword: "cursor mcp",
+  date: "2026-12-24",
+};
+
+<Answer>
+**Cursor MCP servers still live in `mcp.json`: `.cursor/mcp.json` for one project, `~/.cursor/mcp.json` for all of them.** Add a `command` for a local server or a `url` for a hosted one, then approve it. Cursor's desktop app is now called Grok Build, but the file names and folders are unchanged.
+</Answer>
+
+## What the rename changed
+
+On [November 30, 2026](https://grok.com/news/cursor-is-now-grok-build), Cursor became the Grok Build desktop app. The company says the editor, your agent sessions and third-party models work as before, and the existing terminal tool called Grok Build is now its companion. Many guides and buttons still say "Cursor", and the official [MCP page](https://cursor.com/docs/mcp) now calls the app "Grok Build". They mean the same app.
+
+## Add MCP server to Cursor with mcp.json
+
+Create the file and paste a server entry. This one adds Sam, our video editor:
+
+```json
+{
+  "mcpServers": {
+    "sam": {
+      "command": "npx",
+      "args": ["-y", "https://sam.shubhamrasal.com/sam-mcp.tgz"]
+    }
+  }
+}
+```
+
+A hosted server uses an address instead:
+
+```json
+{ "mcpServers": { "figma": { "url": "https://mcp.figma.com/mcp" } } }
+```
+
+If the file already has servers, add yours inside the existing `mcpServers` object. A second object or a stray comma breaks the whole file. When we gave the same name to a project and a global server, the command line tool used the project one.
+
+The tool below writes the same config. Choose Cursor to see it:
+
+<McpConfig agent="cursor" name="sam" command="npx" args={["-y", "https://sam.shubhamrasal.com/sam-mcp.tgz"]} />
+
+For keys, don't paste them into a project file you commit. `mcp.json` accepts `${env:NAME}` to read a variable, and local servers can load an `envFile`.
+
+## Share a server with your team
+
+Commit `.cursor/mcp.json` and teammates get the same tools. Keep machine paths out of it. `${workspaceFolder}` stands for the folder that holds `.cursor/mcp.json`, and `${userHome}` for your home folder, so a local script can be referenced like this:
+
+```json
+{
+  "mcpServers": {
+    "house-tools": {
+      "command": "node",
+      "args": ["${workspaceFolder}/tools/server.js"],
+      "env": { "API_KEY": "${env:HOUSE_API_KEY}" }
+    }
+  }
+}
+```
+
+`house-tools` and its script are placeholders for your own server. A new server waits for approval, as our command line test below shows. Read it before you say yes, the same as any script in a repository.
+
+## Which file is read where
+
+<Sides
+  caption="The same repository can behave differently on another surface."
+  items={[
+    { title: "Desktop app", points: ["Global and project mcp.json", "Manage servers under Customize"], pick: true },
+    { title: "Terminal (grok)", points: ["Its own config.toml", "Also reads .cursor/mcp.json"] },
+    { title: "Hosted cloud agents", points: ["Do not read your ~/.cursor/mcp.json", "Use servers set on the web or by your team"] },
+  ]}
+/>
+
+That third column explains a common surprise: a server works on your laptop and is missing in a cloud run. The [terminal tool's page](https://docs.grok.com/build/features/mcp-servers) covers its `grok mcp` commands, which we haven't tested.
+
+## One-click installs and install links
+
+The Marketplace under **Customize** installs listed servers with a button. To share your own, build a link: take the single server's JSON, base64 encode it, URL encode that, and put it in this shape.
+
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=NAME&config=ENCODED
+```
+
+For Sam it comes out as:
+
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=sam&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImh0dHBzOi8vc2FtLnNodWJoYW1yYXNhbC5jb20vc2FtLW1jcC50Z3oiXX0%3D
+```
+
+We generated that string from the [documented format](https://cursor.com/docs/mcp/install-links) but didn't click it in the app. Anyone opening a link like this should decode it first: it can run any command.
+
+## Test it from the command line
+
+The `cursor-agent` command, which the docs now call the legacy CLI, can list, approve and inspect servers without opening the app. We ran these against a project file that starts Sam, with an empty home folder:
+
+```bash
+cursor-agent mcp list
+cursor-agent mcp enable sam
+cursor-agent mcp list-tools sam
+```
+
+<Flow
+  caption="What we saw, in order."
+  steps={[
+    { title: "list", text: "sam: not loaded (needs approval)" },
+    { title: "enable", text: "Enabled and approved" },
+    { title: "list", text: "sam: ready" },
+    { title: "list-tools", text: "20 tools with their arguments" },
+  ]}
+/>
+
+That "needs approval" state is worth knowing. A correct file is not enough: a new server waits for your yes. `list-tools` is the fastest proof that the server started, because it has to run to answer.
+
+To check an install link before opening it, copy the part after `config=`, turn `%3D` back into `=`, and decode it. Ours returns exactly this:
+
+```bash
+echo 'eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImh0dHBzOi8vc2FtLnNodWJoYW1yYXNhbC5jb20vc2FtLW1jcC50Z3oiXX0=' | base64 -d
+```
+
+```json
+{"command":"npx","args":["-y","https://sam.shubhamrasal.com/sam-mcp.tgz"]}
+```
+
+If the decoded text runs something you don't recognise, don't install it.
+
+## Fix a server that won't load
+
+| Symptom | Check |
+| --- | --- |
+| Not listed at all | JSON is valid, and the file is in the folder you opened |
+| Needs approval | Enable it under Customize, or with `mcp enable` |
+| Fails to start | Run the command from `mcp.json` in a terminal and read the error |
+| Command not found | Put the full path from `which npx` in `command` |
+| Tools exist but aren't used | Name the server and tool in your request |
+
+In the app, open the Output panel with `Cmd+Shift+U` and pick **MCP Logs**. Tool calls ask for approval by default, and follow the same run modes as terminal commands.
+
+## Ask for the tool by what it does
+
+Once a server shows as ready, the agent picks its tools when they fit. A clear request helps it choose:
+
+```text
+Use the sam server. First run its status check, then transcribe
+demo.mp4 and tell me which sentences you would cut.
+```
+
+Approve the first few calls one at a time and read the arguments. Once you trust a tool that only reads, you can allow it through your run mode. Keep approval on for anything that deletes, sends or spends money.
+
+## Turn a server off without losing it
+
+You don't need to delete an entry to quiet it. In the app, open **Customize**, find the server and switch its toggle off. From a terminal, `cursor-agent mcp disable NAME` stops it being loaded or prompted for. This is the quickest way to find out which server is causing trouble: turn all but one off, test, then add them back.
+
+To update a server that runs through `npx`, the official page suggests removing it, clearing the npm cache and adding it again, so an old download isn't reused.
+
+## Which servers are worth adding
+
+Start with one you have a job for today. Each server adds tool descriptions and runs code with your permissions. Our list of [MCP servers for creators](/blog/best-mcp-servers-for-creators) covers video, audio and design. For editing footage specifically, see [video editing MCP servers](/blog/video-editing-mcp).
+
+Sam needs a few local programs: Node 22.12 or newer (22.19 for HyperFrames), ffmpeg, whisper.cpp with a speech model and HyperFrames for graphics. Ask the agent to run its status check before the first edit. It works best on one person talking to a camera.
+
+If you also use OpenAI's agent, the setup differs: see [Codex MCP](/blog/codex-mcp).
+
+## Common questions
+
+### Where is the Cursor MCP config file?
+
+`~/.cursor/mcp.json` for every project, or `.cursor/mcp.json` inside one project. On Windows the first is in your user profile folder.
+
+### Do I have to reinstall my servers after the rename?
+
+The documented paths are the same, and the company says the editor, your agent sessions and third-party models work as before.
+
+### Can one mcp.json serve Cursor and the Grok Build terminal?
+
+Yes. The terminal tool also loads `.cursor/mcp.json`, though its own `config.toml` takes priority when both name a server.

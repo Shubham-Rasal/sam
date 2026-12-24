@@ -1,0 +1,110 @@
+export const meta = {
+  title: "Text based video editing: how it works, where it slips",
+  description: "Edit video by editing text: try it on the page, see which editors do it, and what our test found about cutting sentences versus single words.",
+  topic: "agents",
+  keyword: "text based video editing",
+  date: "2026-12-24",
+};
+
+<Answer>
+Text based video editing means **you edit the transcript and the video follows.** Software turns speech into words with start and end times, so deleting a sentence removes that stretch of picture and sound. It is fast for interviews, courses and talking to camera. It is close to useless for footage where nobody speaks.
+</Answer>
+
+## Try it: delete words, watch the cut
+
+<TranscriptCut />
+
+The timeline above is the whole idea. Each word owns a slice of time. Remove the word and the slice goes; the pieces on each side close up.
+
+<Timeline
+  length={9.6}
+  caption="Deleting the second sentence of our test clip leaves two pieces."
+  tracks={[
+    { name: "Source", clips: [{ from: 0, to: 1.68, label: "Intro" }, { from: 1.68, to: 3.68, label: "Deleted", tone: "cut" }, { from: 3.68, to: 9.6, label: "Rest" }] },
+    { name: "Result", clips: [{ from: 0, to: 1.68, label: "Intro" }, { from: 1.68, to: 7.6, label: "Rest" }] },
+  ]}
+/>
+
+## We tested two cuts on a real clip
+
+We took 9.6 seconds of spoken instructions from our demo film (the voice is a computer voice, so this is an easy case). We transcribed it with [whisper.cpp](https://github.com/ggml-org/whisper.cpp) and its large-v3-turbo model, cut with FFmpeg using the word times, then transcribed each result again to see what a listener might hear.
+
+```bash
+whisper-cli -m ggml-large-v3-turbo-q5_0.bin -f seg.wav -ml 1 -sow
+```
+
+| What we deleted | What the new transcript said | Verdict |
+| --- | --- | --- |
+| A whole sentence, "First you rinse the filter with hot water." | "This is pour over coffee, then pour slowly, in small circles." | Clean |
+| One word, "slowly," from the middle of a phrase | "...then pours in small circles." | A leftover sound stuck to "pour" |
+
+One clip proves little, and a transcriber is not an ear. But the pattern matches how speech works. Sentences have gaps around them. Words inside a phrase run into each other, so the cut lands on a sound that belongs to both.
+
+We saw a second problem when we transcribed the whole 32 second film, which starts with other sounds before the speech. The first word, "This", was given a span from 0.19 to 20.35 seconds. Delete that one word and you would have lost twenty seconds. A silent tail also produced a "Bye" nobody had written. Trimming the clip to the speech first fixed the timings.
+
+## Habits that keep the cuts clean
+
+- **Cut at sentence or breath boundaries** when you can.
+- **Play every join.** Text hides clipped consonants and jumps in the picture.
+- **Watch for jump cuts.** A removed sentence makes the head snap to a new position. Cover it with b-roll or a small zoom, or accept it as a style ([what a jump cut is](/blog/jump-cut)).
+- **Check odd timings.** A word that lasts several seconds is a transcription error.
+- **Keep the original.** A transcript edit should never change your source file.
+
+## From recording to finished cut
+
+The order matters more than the tool.
+
+1. **Record with pauses.** Stop for a beat before restarting a fluffed line. It gives the cut somewhere to land.
+2. **Transcribe** and fix names and terms before you edit, while the audio is fresh in your head.
+3. **Cut whole takes first.** Keep the best version of each repeated line and delete the others.
+4. **Then cut tangents.** Read the transcript as a reader would. A paragraph that drags on the page drags on screen.
+5. **Tighten pauses last**, and leave some. Speech with every gap removed sounds rushed.
+6. **Watch it through once** without looking at the text.
+7. **Make captions from the final cut**, so their times match what you export.
+
+Step 6 is the one people skip. A transcript can read perfectly while the picture jumps, a hand teleports or a laugh is chopped in half.
+
+## Why word times are sometimes wrong
+
+Speech models are built to get words right. Their timing is an estimate laid on top, so it is usually close and now and then badly off. Trouble tends to show up around music, long silences, laughter and two voices at once. A good editor snaps cuts to nearby quiet; if yours lets you nudge an edge by a few frames, use it on any join that clicks. If you script it yourself, compare each cut point with a silence detector and move the cut into the nearest gap.
+
+## Which editors edit video by editing text
+
+| Tool | What to know (December 2026) |
+| --- | --- |
+| [Descript](https://www.descript.com/pricing) | Built around the transcript. Free plan lists 60 media minutes a month and 720p export; paid plans from $16 per person a month billed yearly |
+| [Premiere Pro](https://helpx.adobe.com/premiere/desktop/edit-projects/edit-video-using-text-based-editing/overview-of-text-based-editing.html) | Transcript panel inside a full editor, with bulk delete for pauses and filler words |
+| [DaVinci Resolve](https://www.blackmagicdesign.com/products/davinciresolve) | Blackmagic lists text based editing under the paid Studio edition ($295 once) |
+| An AI agent with editing tools | You ask in words, it edits from the transcript |
+
+If you already own one of the editors, start there. Price and fit for Descript are covered in [Descript pricing](/blog/descript-pricing).
+
+## Editing by asking instead of selecting
+
+An agent changes the job from "highlight and delete" to "remove the part about rinsing". Sam, which is ours, works this way: it transcribes with word timings, cuts on whole words and tightens pauses, inside Claude Code, Codex or another MCP client. It does not give you a clickable transcript page like Descript, and it can't edit a Premiere or Resolve project. There is also a [Mac app](/blog/how-to-edit-videos-on-mac) with a timeline and chat.
+
+Choose by how you like to correct mistakes. Clicking a word is quicker than describing it. Describing is quicker when the change is spread across a long recording, such as every place a product name is repeated.
+
+## Keep a record of what you cut
+
+A transcript edit is easy to revisit if you keep the pieces. Save the original transcript with its times next to the source file, and keep your cut list as text. When a client asks for the deleted anecdote back, you can find the sentence, read its start and end, and restore that range without scrubbing through an hour of footage. It also lets you make a second, shorter version later from the same material instead of starting again.
+
+Search is the other quiet benefit. Once footage has a transcript, finding every mention of a product or a name takes seconds, which is useful even when you do the cutting on a normal timeline.
+
+## Where text editing fails
+
+Music videos, sport, B-roll montages and anything driven by picture have no useful transcript. Two people talking over each other produce tangled text. Heavy accents, names and jargon come out wrong, and a wrong word can still have roughly the right time, so read before you cut. For cleanup only, see how to [remove filler words](/blog/remove-filler-words).
+
+## Common questions
+
+### Is text based video editing free?
+
+Some of it. Descript has a free plan with limited minutes, and whisper.cpp plus FFmpeg costs nothing if you are comfortable with commands.
+
+### Does it change my original video?
+
+It shouldn't. These tools store a list of which parts to keep and render a new file.
+
+### How accurate is the transcript?
+
+Good on clear speech, weaker with noise, crosstalk and unusual names. Correct the words before you make captions from them.

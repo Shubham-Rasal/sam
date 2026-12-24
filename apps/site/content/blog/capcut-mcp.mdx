@@ -1,0 +1,115 @@
+export const meta = {
+  title: "CapCut MCP: official plugin and community options",
+  description: "Can Claude edit videos on CapCut? What CapCut's official ChatGPT plugin covers, how community CapCut MCP servers write drafts, and where they break.",
+  topic: "agents",
+  keyword: "capcut mcp",
+  date: "2026-12-24",
+};
+
+<Answer>
+**CapCut's official connection is for ChatGPT's desktop app and Codex, not Claude.** For Claude Code or Claude Desktop, the CapCut MCP servers you can find are community projects that write CapCut's local draft files. You then open the draft in CapCut and export it yourself. None of them is made by CapCut.
+</Answer>
+
+So the answer to "can Claude edit videos on CapCut" is: partly, and indirectly. Claude can prepare or change a project on your disk. It does not click around inside the app, and nothing here gives it CapCut's own AI features.
+
+## The official route: CapCut in ChatGPT and Codex
+
+CapCut has a [CapCut and ChatGPT page](https://www.capcut.com/tools/capcut-x-codex) for its official plugin. As of December 2026 the steps on it are:
+
+1. Open the ChatGPT desktop app on your computer and switch to Codex mode.
+2. Copy the install prompt from CapCut's page and paste it in.
+3. Approve the installation and sign in to your CapCut account.
+4. Describe the video, or give it your footage, and review the draft.
+
+The page describes generating clips and images, building an editable draft, shortening and reordering scenes, adjusting captions and effects, and opening the CapCut editor for finer changes. It also says the plugin is in the ChatGPT plugin store in the US only, that access and limits can depend on your account and region, and it does not publish a price list.
+
+Step 2 deserves a pause. An install prompt asks your agent to fetch instructions and act on them on your machine. Read what it says it will run before you approve it.
+
+## What community CapCut MCP servers really do
+
+CapCut keeps each project as a folder of files, with the timeline described in JSON. A community server reads or writes that folder. There is no public CapCut editing API underneath, so this is the only door.
+
+<Flow
+  caption="The draft-file route. You still do the last step by hand."
+  steps={[
+    { title: "Ask", text: "You describe the edit to Claude" },
+    { title: "Write", text: "The server changes draft files" },
+    { title: "Open", text: "CapCut loads the draft" },
+    { title: "Export", text: "You check it and render" },
+  ]}
+/>
+
+Here are the projects we read on December 24, 2026. We did not install or run any of them.
+
+| Project | What it does | Licence | Last commit |
+| --- | --- | --- | --- |
+| [VectCutAPI](https://github.com/sun-guannan/VectCutAPI) | Builds new drafts with video, audio, text, subtitles, effects and keyframes. 11 MCP tools | Apache 2.0 | December 2026 |
+| [capcut-mcp by JmsLdrn](https://github.com/JmsLdrn/capcut-mcp) | Reads and edits existing drafts: move, trim, split, add text and media | MIT | August 2026 |
+| [capcut-mcp-server by Atx-Guy](https://github.com/Atx-Guy/capcut-mcp-server) | 11 tools that pass calls on to a running VectCutAPI | README says MIT | January 2026 |
+
+**VectCutAPI** is the most used, with about 2,400 stars. It needs Python 3.10 or newer and FFmpeg, and you clone it and run it yourself. Its README also advertises cloud editing and rendering from the same company, so check which calls stay local. Open reports include back-to-back clips overlapping by a rounding error.
+
+**JmsLdrn's server** needs Node 18 or newer and is the one to look at if you already have a draft and want changes to it. Its README is candid about two traps. CapCut must be closed while it writes, because autosave overwrites changes. And adding text needs an existing draft with a text layer to copy from, with a default name that is the author's own, so you have to set it to one of yours.
+
+## The part that breaks: draft formats
+
+CapCut's draft format is undocumented and changes between versions. A server that worked last month can write a project your updated app ignores or reports as damaged.
+
+The Chinese edition, JianYing, goes further. The developer of another draft tool records that [recent JianYing builds encrypt drafts](https://github.com/renezander030/capcut-cli/blob/master/docs/version-support.md) when they save, after which third-party tools can't read them. That report is about JianYing, not the international CapCut, but it shows which way this can go.
+
+<Checklist
+  title="Before an agent writes to a CapCut draft"
+  items={[
+    "Copied the whole draft folder somewhere safe",
+    "Noted the CapCut version that works",
+    "Closed CapCut",
+    "Tried the server on a throwaway project first",
+    "Read what the server installs and where it connects",
+  ]}
+/>
+
+<Note title="Community servers are unreviewed code">
+Running one locally gives it the same access to your files as you have. Download it from the repository you checked, not from a copy, and read the [MCP security guidance](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices) if this is your first one.
+</Note>
+
+## Which route fits which person
+
+**You already use ChatGPT on your computer.** Try the official plugin first. It is the only route where CapCut itself stands behind the result, and the one most likely to keep up with app updates.
+
+**You work in Claude Code and want a head start on a draft.** VectCutAPI fits when you are generating many similar drafts from scripts and assets: a title, a background, clips at known times, subtitles. It asks more of you at setup, with a Python environment and a configuration file.
+
+**You have one project that needs repetitive changes.** A server that edits existing drafts fits better, for example splitting on a list of times or nudging every text layer. Work on a clone, which JmsLdrn's server can make for you.
+
+**You want the edit to happen on your phone.** None of these help. The community servers write to the desktop app's draft folder, and CapCut's page sends you to the ChatGPT desktop app.
+
+## A sensible first test
+
+Make a draft in CapCut with one video clip and one text layer, close the app, and ask the agent only to read it:
+
+```text
+Read the timeline of my draft "test". Report the canvas size, frame rate, and every segment with its start and length. Do not save.
+```
+
+If the numbers match what you see in CapCut, ask for one move or trim, save, reopen and look. If CapCut shows the draft as damaged or ignores the change, your version and the server disagree, and no amount of rewording the prompt will fix it. Restore your copy and stop there.
+
+When a community server does work, note the CapCut version and the server's commit. Updating either one can change the answer, so run the same small test again after any update.
+
+## Do you need CapCut in the loop at all?
+
+Ask what you want CapCut for. If it is the templates and effects, stay with CapCut and let an agent prepare the draft, or use the official plugin. If you only want pauses gone, captions on and a vertical file at the end, an agent can do that without a draft format in the middle.
+
+Sam is our tool for the second case. It is an MCP server for Claude Code and similar agents that cuts on whole words, adds captions and exports a finished file. It does not open, write or read CapCut projects, and it has no template library. Our [CapCut alternatives](/blog/capcut-alternative) page covers ordinary editors, and [is CapCut free](/blog/is-capcut-free) covers what you pay for. If you are choosing between server types, start with [video editing MCP servers](/blog/video-editing-mcp).
+
+## Common questions
+
+### Is there an official CapCut MCP server for Claude?
+
+Not that we could find as of December 2026. CapCut's page names the ChatGPT desktop app and Codex, and says its plugin store listing is US only. Claude users have community projects only.
+
+### Can Claude add captions to my CapCut project?
+
+A community server can add text layers to a draft. It does not run CapCut's own auto captions. You would need a transcript with times from somewhere else, then check the styling in the app.
+
+### Is using a CapCut MCP server free?
+
+The community code listed above is free to run. Your AI app may need a paid plan, and some CapCut effects or exports need a paid CapCut account. Compare the two costs before you build a routine on it.

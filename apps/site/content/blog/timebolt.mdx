@@ -1,0 +1,106 @@
+export const meta = {
+  title: "TimeBolt: pricing, silence settings, alternatives",
+  description: "What TimeBolt's free and paid plans include, why silence thresholds fail on noisy audio (with our test), and alternatives worth trying.",
+  topic: "tools",
+  keyword: "timebolt",
+  date: "2026-12-24",
+};
+
+<Answer>
+**TimeBolt is a Mac and Windows app that cuts silence, filler words and retakes from recordings on your computer.** The free version handles video and adds a watermark. Pro is $17 a month, $97 a year or $347 once. It suits long talking recordings; you set how quiet and how long a pause must be before it goes.
+</Answer>
+
+## TimeBolt pricing
+
+From [TimeBolt's pricing page](https://www.timebolt.io/pricing), December 2026:
+
+| | Free | Pro |
+| --- | --- | --- |
+| Price | $0 | $17 monthly, $97 yearly, $347 once |
+| Watermark | Yes | No |
+| Files | Video only | Video and audio |
+| Save projects | No | Yes |
+| XML export to editors | No | Yes |
+| Transcription on your computer | Yes | Yes |
+
+There is a 30 day money-back guarantee, and one license covers two computers. The yearly price is less than six months of monthly billing. The lifetime plan equals a little over three and a half years of paying yearly, and its Banger video sharing is shorter and watermarked.
+
+For podcasters: the free version will not take audio-only files. For editors: without XML you cannot send cuts to Premiere, Final Cut or Resolve.
+
+## The two settings that decide your result
+
+Silence removal asks two questions. How quiet counts as silence, and how long must it last? Move them and watch:
+
+<CutSilence />
+
+We measured the effect with [FFmpeg's silencedetect filter](https://ffmpeg.org/ffmpeg-filters.html#silencedetect), which uses the same kind of rule. It is not TimeBolt. The clip was 16.9 seconds of computer voice with pauses we put in, then the same clip with pink noise added to imitate a noisy room.
+
+```bash
+ffmpeg -i talk.wav -af silencedetect=noise=-40dB:d=0.5 -f null -
+```
+
+| Threshold, minimum 0.5 s | Clean audio | With room noise |
+| --- | --- | --- |
+| -50 dB | 4 pauses, 5.60 s | none found |
+| -40 dB | 4 pauses, 5.64 s | none found |
+| -30 dB | 5 pauses, 6.27 s | 5 pauses, 6.24 s |
+
+On clean audio the threshold hardly mattered. With noise, two of the three settings found **nothing at all**, because the room never got quieter than the line. On the clean file, the minimum length made the bigger difference: at -40 dB, 0.25 seconds found 6 pauses (6.50 s) and 1 second found 3 (4.91 s).
+
+So if a silence cutter seems broken, raise the threshold before blaming the app, or reduce the noise first. If it clips the ends of words, the line is too high.
+
+<Flow
+  caption="A safe order for a first pass."
+  steps={[
+    { title: "Listen", text: "Find the noisiest quiet moment" },
+    { title: "Threshold", text: "Set it just above that" },
+    { title: "Length", text: "Start long, then shorten" },
+    { title: "Check", text: "Play ten cuts before exporting" },
+  ]}
+/>
+
+### Cleaning the noise first
+
+We then filtered the noisy clip with FFmpeg and measured again:
+
+```bash
+ffmpeg -i noisy.wav -af "highpass=f=100,afftdn=nr=30:nf=-30" clean.wav
+```
+
+After filtering, -50, -40 and -30 dB all found 5 pauses, between 6.23 and 6.38 seconds. The filter removes low rumble and then steady hiss. That strength would be heavy handed on a voice you publish, so use the filtered copy only to find the pauses and judge the sound separately. The timings match, so cuts found on the copy apply to the original.
+
+Our noise was steady and synthetic. A passing truck or a second person talking will not filter away like that.
+
+## What TimeBolt is like to use
+
+Going by its own site and FAQ, it works from the waveform more than from the text, with keyboard-driven review, filler and retake detection from a transcript, captions, and an optional connection to AI assistants. Your files stay on your computer when you use local editing and offline transcription; optional cloud transcription and video sharing upload data. We have not used it hands-on, so how fast it feels and how good its retake detection is are things to judge in the free version.
+
+## Which plan fits
+
+Try the free version on your longest, messiest recording. The watermark doesn't matter for judging cuts. Pay monthly if you have one batch of material to clear, yearly if you publish every week, and lifetime only if you expect to still be using it in four years. If your end product is a finished file and nothing else, you may never need the XML export; if you finish in an editor, that is the feature you are paying for.
+
+## TimeBolt alternatives
+
+**[Recut](https://getrecut.com/)** is the closest in spirit: $149 once or $19 a month, Mac, Windows and Linux, with three free full edits and timeline export. It is cheaper than TimeBolt's lifetime license.
+
+**[auto-editor](https://github.com/WyattBlue/auto-editor)** is free and open source, run from the command line. Its documentation shows exports for Premiere, Resolve, Final Cut, Shotcut and Kdenlive. We did not run it for this page.
+
+**[Gling](https://www.gling.ai/pricing)** leans on the transcript and is priced by footage hours. See [what Gling allows per plan](/blog/gling-ai).
+
+**Your editor** may already do it. Resolve Studio has IntelliCut, and Premiere can delete pauses from a transcript.
+
+**Sam** is ours. You ask an agent such as Claude Code or Codex to tighten the pauses, and it cuts on whole words using word timings, then can caption and export. It's free apart from the agent. It gives you no waveform to drag inside the agent and no XML for your editor, so TimeBolt is the better tool if fine hand control is the point. How the methods differ is covered in [removing silence from video](/blog/remove-silence-from-video), and words like "um" in [removing filler words](/blog/remove-filler-words).
+
+## Common questions
+
+### Is TimeBolt free?
+
+There is a free version with no time limit on the offer. Exports are watermarked, it takes video only, and it cannot save projects or export XML.
+
+### Does TimeBolt upload my video?
+
+Not for local editing with offline transcription, according to its FAQ. Cloud transcription and its sharing service do upload.
+
+### Is TimeBolt a full video editor?
+
+It is built to shorten recordings. For titles, colour and layered work, send the cuts to an editor. Our [video editing workflow](/blog/video-editing-workflow) guide shows where the rough cut fits.

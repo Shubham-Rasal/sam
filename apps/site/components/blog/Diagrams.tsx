@@ -32,28 +32,41 @@ export function Flow({ steps, caption }: { steps: { title: string; text?: string
 }
 
 /** An editing timeline. Each clip starts and ends in seconds. */
-export function Timeline({ tracks, length, caption }: {
+export function Timeline({ tracks, length, caption, unit = " s" }: {
   tracks: { name: string; clips: { from: number; to: number; label?: string; tone?: "main" | "soft" | "dark" | "cut" }[] }[];
   length: number;
   caption?: string;
+  /** What the ruler counts, " s" by default. */
+  unit?: string;
 }) {
+  // A label that can't fit its clip becomes a number, explained under the timeline.
+  const key: string[] = [];
+  const text = (c: { from: number; to: number; label?: string }) => {
+    if (!c.label || ((c.to - c.from) / length) * 520 >= c.label.length * 7 + 14) return c.label;
+    if (!key.includes(c.label)) key.push(c.label);
+    return key.indexOf(c.label) + 1;
+  };
+  const rows = tracks.map((t) => (
+    <div className="b-track" key={t.name}>
+      <span>{t.name}</span>
+      <ul>
+        {t.clips.map((c, i) => (
+          <li key={i} data-tone={c.tone ?? "main"} title={c.label} style={{ left: `${(c.from / length) * 100}%`, width: `${((c.to - c.from) / length) * 100}%` }}>
+            {text(c)}
+          </li>
+        ))}
+      </ul>
+    </div>
+  ));
   return (
     <Figure className="b-timeline" caption={caption}>
-      <div>
-        {tracks.map((t) => (
-          <div className="b-track" key={t.name}>
-            <span>{t.name}</span>
-            <ul>
-              {t.clips.map((c, i) => (
-                <li key={i} data-tone={c.tone ?? "main"} style={{ left: `${(c.from / length) * 100}%`, width: `${((c.to - c.from) / length) * 100}%` }}>
-                  {c.label}
-                </li>
-              ))}
-            </ul>
-          </div>
-        ))}
-        <div className="b-ruler" aria-hidden><span>0 s</span><span>{length / 2} s</span><span>{length} s</span></div>
+      <div tabIndex={0} role="region" aria-label="Timeline">
+        <div>
+          {rows}
+          <div className="b-ruler" aria-hidden><span>0{unit}</span><span>{length / 2}{unit}</span><span>{length}{unit}</span></div>
+        </div>
       </div>
+      {key.length > 0 && <ol className="b-key">{key.map((k) => <li key={k}>{k}</li>)}</ol>}
     </Figure>
   );
 }

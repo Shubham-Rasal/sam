@@ -1,0 +1,111 @@
+export const meta = {
+  title: "YouTube Shorts dimensions, length and safe zone",
+  description: "Shorts size, what makes YouTube count a video as a Short, the 3-minute limit and its copyright catch, upload settings and a safe zone preview.",
+  topic: "specs",
+  keyword: "youtube shorts dimensions",
+  date: "2026-12-24",
+};
+
+<Answer>
+**The best YouTube Shorts dimensions are 1080 × 1920 pixels, a 9:16 vertical frame.** A square video also counts. A Short can be up to 3 minutes long, but one over 1 minute with any active copyright claim is blocked worldwide, so check your music before you go long.
+</Answer>
+
+<SafeZones platform="shorts" />
+
+## What makes a video a Short
+
+You don't pick "Short" from a menu. YouTube decides from the file. According to its [three-minute Shorts help page](https://support.google.com/youtube/answer/15424877), a video uploaded after October 15, 2024 is categorised as a Short when it is square or vertical and no longer than three minutes.
+
+<Flow
+  caption="How an upload gets sorted, as YouTube describes it."
+  steps={[
+    { title: "Shape", text: "Square or taller than wide" },
+    { title: "Length", text: "Three minutes or less" },
+    { title: "Claims", text: "Over one minute, any active claim blocks it" },
+    { title: "Short", text: "Listed and eligible for the Shorts feed" },
+  ]}
+/>
+
+The same page gives the way out: if you don't want a video treated as a Short, export it wider, for example at 16:9.
+
+## YouTube Shorts length
+
+The maximum is 3 minutes. Two details are easy to miss.
+
+**Claims.** YouTube says any Short over one minute with an active copyright claim of any type, manual ones included, is blocked globally. It can't be watched, recommended or monetised until the claim is resolved. There is no channel penalty. Under one minute, this rule doesn't apply.
+
+**Library music.** Most songs from the Shorts audio library can be used for up to 90 seconds of a longer Short, and some only for 60 or 30. Royalty-free tracks from the YouTube Audio Library don't receive Content ID claims.
+
+## Upload settings
+
+YouTube's [recommended encoding settings](https://support.google.com/youtube/answer/1722171) aren't specific to Shorts, and they apply to vertical files too.
+
+| Setting | Value |
+| --- | --- |
+| Container | MP4, with the index at the front ("fast start") |
+| Video | H.264, High profile, 4:2:0 |
+| Audio | AAC-LC or Opus, 48 kHz |
+| Frame rate | The rate you filmed at |
+| 1080p bitrate, 24 to 30 fps | 8 Mbps |
+| 1080p bitrate, 48 to 60 fps | 12 Mbps |
+
+The bitrates are upload suggestions, not caps. An export that hits them:
+
+```bash
+ffmpeg -i in.mp4 -c:v libx264 -profile:v high -b:v 8M -pix_fmt yuv420p -c:a aac -ar 48000 -b:a 192k -movflags +faststart short.mp4
+```
+
+It keeps the input's size and frame rate, so start from a vertical file. Our note on [30fps vs 60fps](/blog/30fps-vs-60fps) explains when the higher rate is worth its extra bits.
+
+Don't add black bars to reach 9:16. YouTube's [resolution help page](https://support.google.com/youtube/answer/6375112) asks you not to, because the player adapts to your video's shape and padding gets in the way.
+
+## YouTube Shorts safe zone
+
+The title, channel name, subscribe button and the column of icons sit on top of your video. We estimate the covered margins on a 1080 × 1920 frame as 288 pixels at the top, 672 at the bottom, 48 on the left and 192 on the right. That leaves a box of 840 × 960 pixels.
+
+These are approximate. Google shows its vertical ad overlay [as an image](https://support.google.com/google-ads/answer/13547298?hl=en), and the figures are a [third-party reading](https://adkit.so/tools/safe-zones/youtube) of it, built for ads. An ordinary Short may show less at the bottom. Staying inside the box costs you little, while a title hidden under the channel name costs you the hook.
+
+The wide right margin is the one that differs most from other apps. Text centred on the frame can be about 690 pixels wide before it reaches x 888, where the margin begins. Anything wider starts to slide under the icons. If you cross-post, the [TikTok safe zone guide](/blog/tiktok-safe-zone) has a single box for all three.
+
+## Making a Short from a wide video
+
+A 16:9 recording needs a crop. From a 1920 × 1080 file, a full-height vertical slice is only about 608 pixels wide, so it has to be scaled up to reach 1080 × 1920. Film in 4K if you know you'll crop. The steps are in [turning YouTube videos into Shorts](/blog/turn-youtube-videos-into-shorts), and only do this with videos you own or have permission to clip.
+
+Sam, our editor, can cut a range on whole words, crop around the face, caption it and export for the platform. It doesn't upload to YouTube, and it can't know whether your music will be claimed.
+
+## Export from 16:9, 4:3 or a phone
+
+| Source | What to do | What you get |
+| --- | --- | --- |
+| Phone held upright, 1080 × 1920 | Export as it is | A Short with no scaling |
+| 4K wide, 3840 × 2160 | Crop a 1215-pixel slice, scale to 1080 wide | Sharp |
+| 1080p wide, 1920 × 1080 | Crop 608 wide, enlarge about 1.8 times | Noticeably softer |
+| Square, 1080 × 1080 | Upload it square | Counts as a Short, with space above and below |
+
+Check a file before you upload it:
+
+```bash
+ffprobe -v error -select_streams v:0 -show_entries stream=width,height:format=duration -of default=noprint_wrappers=1 short.mp4
+```
+
+The height should be at least the width, and the duration 180 seconds or less. If it reads 181, YouTube's rule says three minutes or less, so trim a second rather than find out after processing.
+
+One trap: some phones store a vertical video as 1920 × 1080 with a rotation tag. Players turn it upright, and ffprobe's width and height look swapped. Re-exporting it writes the frames the right way round.
+
+## Frame the hook for the small screen
+
+Put the first line of text in the upper half of the safe box, where it reads before the viewer's thumb moves. Six to eight words on two lines is about what fits at a size you can read on a phone. Check the first frame with the sound off; if it doesn't say what the video is about, change the frame or the words before you change the export settings.
+
+## Common questions
+
+### Can a Short be square?
+
+Yes. YouTube's help page names square and vertical. A square Short leaves empty space above and below on a phone.
+
+### Is 1920 × 1080 a Short?
+
+No. That is wider than tall, so it uploads as a regular video. Shorts need the sides the other way round: 1080 wide, 1920 tall.
+
+### Do older vertical videos become Shorts?
+
+No. Videos uploaded before October 15, 2024 stay as they were. For Official Artist Channels the cut-off is December 8, 2025.

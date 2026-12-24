@@ -1,0 +1,111 @@
+export const meta = {
+  title: "Jump cut: what it is, when to use it, how to hide it",
+  description: "Why a jump cut jumps, where the technique came from, and four ways to hide one, with an ffmpeg punch-in command.",
+  topic: "editing",
+  keyword: "jump cut",
+  date: "2026-12-24",
+};
+
+<Answer>
+**A jump cut is a cut within one continuous shot, with a piece removed from the middle.** The camera stays put, so the subject appears to snap to a new position. Use it openly when you want pace. Hide it with a punch-in, a cutaway or a second camera angle when you want the viewer to miss it.
+</Answer>
+
+Play the same join three ways.
+
+<JumpCut />
+
+## Why it jumps
+
+Your eye accepts a cut when the new picture is clearly new. After a jump cut it is almost the old picture: same background, same size, but the head is two inches to the left. That small difference reads as a glitch in the person, not a change of viewpoint.
+
+Film schools teach this as the [30-degree rule](https://en.wikipedia.org/wiki/30-degree_rule): between two shots of the same subject, move the camera at least 30 degrees. A related idea is to change the framing enough, for instance from a medium shot to a close-up.
+
+<Timeline
+  length={10}
+  caption="One take, with the middle thrown away. The join is the jump cut."
+  tracks={[
+    { name: "Recorded", clips: [{ from: 0, to: 4, label: "good" }, { from: 4, to: 6.5, label: "mistake", tone: "cut" }, { from: 6.5, to: 10, label: "good" }] },
+    { name: "Edited", clips: [{ from: 0, to: 4, label: "good" }, { from: 4, to: 7.5, label: "good", tone: "dark" }] },
+  ]}
+/>
+
+## A short history
+
+The effect is as old as trick films. Wikipedia's [article on the jump cut](https://en.wikipedia.org/wiki/Jump_cut) points to The Tempest (1908), where a spirit vanishes and reappears, and to Dziga Vertov's Man with a Movie Camera (1929).
+
+The film that made it famous is Jean-Luc Godard's [Breathless (1960)](https://en.wikipedia.org/wiki/Breathless_(1960_film)). In the best known stretch, Jean Seberg rides in a convertible while [the shots skip forward](https://openlab.citytech.cuny.edu/chengarth1112sp2015/?p=467), and the gaps are meant to be noticed. Today the same move is normal in videos where one person talks to the camera.
+
+## When to leave it visible
+
+- **The viewer knows you edit.** Short social videos and vlogs use it openly.
+- **You want to show time passing.** Three quick cuts of a shelf going up say "this took a while".
+- **The jump is the joke.** A cut from "this will be easy" to you surrounded by parts needs no hiding.
+
+Avoid it in interviews that must be trusted, in drama, and in anything where a viewer might wonder what was removed. A hidden cut can mislead too, so don't use one to change what someone meant.
+
+## Four ways to hide a jump cut
+
+| Fix | What you need | Watch out for |
+| --- | --- | --- |
+| Punch in | Spare resolution | Softness, cropped forehead |
+| Cutaway | Footage of what is being discussed | Pictures unrelated to the words |
+| Second angle | Two cameras | Eyes looking at the wrong lens |
+| Morph transition | A still speaker and background | Warping hands and mouths |
+
+The cutaway is usually the strongest, because it gives the viewer something new. See [what b-roll is](/blog/what-is-b-roll). Premiere Pro has a transition called Morph Cut for the last row.
+
+## How far to punch in
+
+The new framing has to look deliberate. A 3 percent change looks like a mistake of its own. The demo above uses 25 percent; 15 to 30 percent is a sensible starting range.
+
+It costs sharpness. At 120 percent on a 1080p file you keep only 900 of the 1,080 lines and stretch them back. Record in 4K and export 1080p, and you can punch in up to 200 percent with no upscaling at all.
+
+This command shows a 120 percent punch from 3 seconds to 6 seconds, then returns to wide. We ran it on a test file with ffmpeg 9.0:
+
+```bash
+ffmpeg -i talk.mp4 -filter_complex \
+"[0:v]split[a][b];[b]scale=iw*1.2:-2,crop=iw/1.2:ih/1.2:(iw-ow)/2:(ih-oh)*0.3[z];[a][z]overlay=enable='between(t,3,6)'" \
+-c:a copy punched.mp4
+```
+
+The `0.3` keeps the crop toward the top, where the face usually is. Change both times to match your cuts. Alternate wide and close on each join, so two neighbouring pieces never share a size.
+
+In Sam, our editor, you can ask for punch-ins on the cuts and check the still frames it shows you. It cannot tell whether a gesture was cut in half, so watch the export.
+
+## Fix a jump cut in footage you already have
+
+Try these in order, from least to most visible.
+
+1. **Move the cut.** Look a few frames either side for a moment when the head is in a similar position at the end of one piece and the start of the next. A blink or a turn of the head is a good place to hide a change.
+2. **Cut while something moves.** A join in the middle of a gesture draws less notice than a join between two still poses.
+3. **Punch in on one side.** Twenty percent or so.
+4. **Cover it.** Start the cutaway about half a second before the join and hold it for at least a second after, so the eye has settled on the new picture before you return.
+5. **Put a title card there** if the topic changes at that point anyway.
+
+Sound needs its own check. Two pieces of one take can click or change room tone at the join. A fade of a few frames on the audio fixes most of that. Do not reach for a crossfade on the picture: dissolving between two nearly identical shots produces a ghostly double face, which is worse than the jump.
+
+## Shoot so you have a way out
+
+A few habits at recording time give you options later. Film at a higher resolution than you deliver. Leave space around your head so a crop has somewhere to go. Run a second phone at an angle of at least 30 degrees to the first. After the take, spend two minutes filming your hands, your desk and the thing you talked about. Pause and hold still for a beat before restarting a flubbed line, which makes the good take easy to find and the join easier to place.
+
+## Jump cuts in films and in videos are read differently
+
+In a drama, the audience expects time to flow without gaps, so a jump cut says something: agitation, boredom, a mind skipping. Editors use it on purpose for that. In a talking video, viewers know a person recorded several tries, and a jump cut mostly says "I removed the waste". Neither reading is wrong. Decide which one you are asking for, and keep it consistent: a single jump cut in an otherwise smooth video looks like the accident.
+
+## Jump cuts and their neighbours
+
+A [match cut](/blog/match-cut) is the opposite idea: it lines two shots up so the change feels intended. A [J-cut or L-cut](/blog/j-cut-vs-l-cut) moves the sound edit away from the picture edit, which smooths the voice but does nothing for a head that moves. And many jump cuts are created by [automatic silence removal](/blog/remove-silence-from-video), so review those before exporting.
+
+## Common questions
+
+### Are jump cuts bad?
+
+No. An accidental one is a flaw; a planned one is a style. The test is whether the viewer's attention stays on what you are saying.
+
+### How do I avoid needing jump cuts?
+
+Record in short takes and reframe between them. Step closer for the key point, or move the camera. Then each join already looks like a new shot.
+
+### What is a jump cut on YouTube?
+
+The same thing: a talking video with the pauses and mistakes removed, so the speaker snaps from one position to the next.

@@ -1,0 +1,132 @@
+export const meta = {
+  title: "Descript alternative: free and paid ways to cut by text",
+  description: "Descript alternatives for editing by transcript, with December 2026 prices, a free local route we timed, and what each one gives up.",
+  topic: "tools",
+  keyword: "descript alternative",
+  date: "2026-12-24",
+};
+
+<Answer>
+**The best Descript alternative depends on what you use it for.** For free transcript editing on your own computer, try the open source Rescript. For a full editor, Premiere Pro includes text-based editing, and DaVinci Resolve Studio does too for a one-time $295. For remote interviews, look at Riverside. For talking head clips you want cut on request, Sam.
+</Answer>
+
+People usually leave Descript over one of two things: the free plan's watermark and limits, or metering. Paid plans count media hours and AI credits, and both reset monthly. Before switching, check whether a different plan would fix it: our [Descript pricing](/blog/descript-pricing) page works out the cost per hour.
+
+## What you would be replacing
+
+Descript is several tools in one. Name the parts you use, because no single alternative copies all of them.
+
+<Layers
+  caption="The parts of Descript, and the question each one raises."
+  items={[
+    { title: "Edit by transcript", text: "Delete words, the video is cut" },
+    { title: "Cleanup", text: "Filler words, word gaps, Studio Sound" },
+    { title: "Recording", text: "Remote guests and screen" },
+    { title: "Publishing and teamwork", text: "Share pages, comments, seats" },
+  ]}
+/>
+
+## Alternatives compared
+
+Prices checked December 2026.
+
+<DataTable
+  columns={["Tool", "Price", "Cuts by text", "Runs locally", "Records guests"]}
+  rows={[
+    ["Rescript", "Free, open source", true, true, false],
+    ["Premiere Pro", "US$22.99/mo, annual plan", true, true, false],
+    ["DaVinci Resolve Studio", "$295 once", true, true, false],
+    ["DaVinci Resolve free", "Free", false, true, false],
+    ["Riverside Pro", "$24/mo billed yearly", true, false, true],
+    ["Sam (ours)", "Free, plus your AI agent", true, true, false],
+  ]}
+  filterBy="Cuts by text"
+  note="Runs locally means the video is processed on your computer. Some of these still send text or account data online."
+/>
+
+- **[Rescript](https://github.com/wassgha/rescript)** is the closest free match for the core idea. Its project page describes local transcription with word timings and speaker labels, filler and silence removal, and export to video or to editor timelines. It runs in a browser or as a desktop app. It is a young project, so expect rough edges.
+- **Premiere Pro** [transcribes on your device](https://helpx.adobe.com/premiere/desktop/edit-projects/edit-video-using-text-based-editing/overview-of-text-based-editing.html) and can remove filler words and pauses. See the [plans page](https://www.adobe.com/products/premiere/plans.html). It's more program than a podcaster may want.
+- **DaVinci Resolve** is a strong free editor, but [Blackmagic](https://www.blackmagicdesign.com/products/davinciresolve) lists text-based editing under the paid Studio version.
+- **[Riverside](https://riverside.com/pricing)** is built around remote recording, with transcripts. Its Pro plan lists a monthly allowance of separate-track download hours, so read that line.
+
+## A free route we ran
+
+You can get the core of Descript from two free programs: whisper.cpp to transcribe and ffmpeg to cut. We ran both on a 32.5 second film with a voiceover, using the `large-v3-turbo` model (quantized) on an Apple M4 Pro.
+
+```bash
+ffmpeg -i demo.mp4 -vn -ar 16000 -ac 1 demo.wav
+whisper-cli -m ggml-large-v3-turbo-q5_0.bin -f demo.wav -ml 1 -sow -oj -of words
+ffmpeg -ss 20 -to 29.3 -i demo.mp4 -c:v libx264 -crf 20 -c:a aac cut.mp4
+```
+
+<Bars
+  caption="Wall-clock time for each step on our 32.5 second file."
+  source="one run each, December 2026, Apple M4 Pro"
+  unit=" s"
+  rows={[
+    { label: "Transcribe 32.5 s of audio", value: 4.2 },
+    { label: "Cut and re-encode 9.3 s of 1080p", value: 8.4, strong: true },
+  ]}
+/>
+
+It heard the 26 spoken words. It also got two things wrong, and both matter if you build on this:
+
+- It added a "Bye." in the quiet at the end that nobody said.
+- It stretched the first word, "This", from 0.19 to 20.35 seconds, although speech starts around the 20 second mark. A cut made from that timestamp would keep the whole silent opening.
+
+So listen to your cuts. Editors with a waveform let you drag a boundary back; the commands above don't. You also choose the times by hand, which gets tiring past a few cuts. Setup steps are in our [whisper.cpp guide](/blog/whisper-cpp).
+
+## Try editing by text
+
+If you have never done it, this is the idea every tool above shares:
+
+<TranscriptCut />
+
+## Choose by the recording you have
+
+**A solo video to camera.** Any transcript editor works. The difference is where you want to fix things: in a text panel (Rescript, Premiere, Resolve Studio) or by telling an assistant.
+
+**A two-person interview.** Check speaker labels and how each tool handles two audio tracks. Cutting "um" from one voice while the other is talking will clip words in any tool, so review every cut where people overlap.
+
+**A remote show.** The recording is the hard part. Separate local tracks per guest matter more than the editor, so pick the recorder first and edit wherever you like.
+
+**Sensitive material.** Choose a tool that transcribes on your machine, and check what else leaves it. An on-device transcript is private; sending that transcript to a cloud assistant is a different decision.
+
+## What to test on day one
+
+Take five minutes of your own audio, with your accent, your microphone and your room. Transcription quality varies far more with those than the marketing pages suggest. Count the wrong words, delete three sentences from the transcript and listen to each join. A tool that transcribes well but leaves clipped joins will cost you more time than it saves. If your voice level jumps around, check that too; our [LUFS guide](/blog/lufs) explains the target to aim for.
+
+## Where Sam fits
+
+Sam is our tool. It adds those two programs and more to an AI agent such as Claude Code, so you ask for "cut the ums and the long pauses, add captions" and it does the timestamps. It is free, runs on your computer, and can level the voice to -14 LUFS.
+
+It is not a Descript clone. There is no document you type in while the video follows, no remote recording, and no team workspace. It works best with one person talking to camera, needs some setup, and the agent you connect may cost money. The transcript and still frames go to that agent. More on the approach in [text-based video editing](/blog/text-based-video-editing).
+
+## How to switch without losing work
+
+<Checklist
+  title="Leaving Descript"
+  items={[
+    "Download finished exports",
+    "Export transcripts and subtitle files",
+    "Keep a copy of every original recording",
+    "Export a timeline for your next editor if your plan offers it",
+    "Run one real episode through the new tool before cancelling",
+  ]}
+/>
+
+Descript's pricing table lists timeline export to Premiere, Final Cut Pro and audio programs among its features. Check what your plan includes before you cancel it.
+
+## Common questions
+
+### Is there a completely free Descript alternative?
+
+Yes: Rescript, or whisper.cpp with ffmpeg if you are comfortable in a terminal. Neither has Descript's collaboration or recording.
+
+### Is CapCut an alternative to Descript?
+
+For short social clips, partly. For long spoken recordings, usually not. See [Descript vs CapCut](/blog/descript-vs-capcut).
+
+### Which alternative is best for podcasts?
+
+If you record guests remotely, Riverside. If you already have the files, any of the local editors, then fix levels as described in [how to edit a podcast](/blog/how-to-edit-a-podcast).

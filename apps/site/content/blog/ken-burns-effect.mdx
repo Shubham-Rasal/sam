@@ -1,0 +1,126 @@
+export const meta = {
+  title: "Ken Burns effect: how to add it without the jitter",
+  description: "Make a smooth zoom and pan on a photo: a live preview, iMovie steps, and an ffmpeg command whose wobble we measured.",
+  topic: "editing",
+  keyword: "ken burns effect",
+  date: "2026-12-24",
+};
+
+<Answer>
+**The Ken Burns effect is a slow zoom or pan across a still photo, so it feels filmed.** In iMovie, select the photo, open Cropping, choose Ken Burns, then set the Start and End frames. Keep the move gentle, end on what matters, and use a photo with more pixels than your video needs.
+</Answer>
+
+Set the two frames and press play. The tool also writes the ffmpeg or CSS for your move.
+
+<KenBurns />
+
+## Where the name comes from
+
+Ken Burns is an American documentary maker who built films around old photographs, moving across them while a narrator speaks. He did not invent the move. According to [Wikipedia's account](https://en.wikipedia.org/wiki/Ken_Burns_effect), he has pointed to City of Gold, a 1957 National Film Board of Canada documentary that panned and zoomed over Klondike Gold Rush photos. The same account says Steve Jobs asked Burns for permission to use his name for the feature in iMovie.
+
+## Add it in iMovie on Mac
+
+Apple's [iMovie guide](https://support.apple.com/guide/imovie/movc6e02f503/mac) gives these steps:
+
+1. Select the photo or clip in the timeline.
+2. Click the Cropping button.
+3. Click Ken Burns. Two frames appear, Start and End.
+4. Drag and resize the Start frame to set the opening view.
+5. Do the same with the End frame.
+6. Click Apply.
+
+In Final Cut Pro and Premiere Pro the same move is made with a crop control or with keyframes on scale and position: one keyframe at the start, one at the end. More Mac options are in [editing videos on a Mac](/blog/how-to-edit-videos-on-mac).
+
+## Plan the move
+
+<Flow
+  caption="Choose the ending first and work backwards."
+  steps={[
+    { title: "End", text: "What should the viewer be looking at?" },
+    { title: "Start", text: "A wider view that sets the scene" },
+    { title: "Time it", text: "Arrive as the narration names it" },
+    { title: "Hold", text: "A short rest before the cut" },
+  ]}
+/>
+
+- **Zoom in** to pick something out: one face in a team photo.
+- **Zoom out** to reveal context: the face, then the crowd around it.
+- **Pan** for wide pictures and rows of people.
+- **Alternate** directions across a series, so ten photos don't all drift the same way.
+
+As rules of thumb, give a move 4 to 8 seconds and keep the zoom between 1.1 and 1.5 times. Faster reads as a punch, not a drift.
+
+## Do you have enough pixels?
+
+Zooming crops. To stay sharp at the closest point, the photo needs at least the output width multiplied by the zoom. For a 1920 wide video:
+
+| End zoom | Photo width needed |
+| --- | --- |
+| 1.2× | 2304 px |
+| 1.5× | 2880 px |
+| 2× | 3840 px |
+
+Phone photos usually pass. Old scans and images saved from chat apps often don't, so rescan at a higher setting if you can.
+
+## Why ffmpeg's zoom shakes, and the fix
+
+ffmpeg's [zoompan filter](https://ffmpeg.org/ffmpeg-filters.html#zoompan) moves the crop window in whole pixels. During a slow zoom that rounding shows up as a tremble. The usual fix is to scale the picture up first, so each step is smaller.
+
+We measured it. We drew one white dot on black, ran a 5 second zoom from 1× to 1.3× at 1920×1080 and 30 frames a second, and tracked the dot in all 150 frames. Wobble here means how far the dot strays from its smooth path between one frame and the next.
+
+<Bars
+  caption="Average frame to frame wobble. Lower is smoother."
+  source="our test with ffmpeg 9.0, December 2026"
+  unit=" px"
+  rows={[
+    { label: "No upscale", value: 0.55 },
+    { label: "Scale to 3840 first", value: 0.3 },
+    { label: "Scale to 7680 first", value: 0.13, strong: true },
+  ]}
+/>
+
+The worst single step fell from 1.23 to 0.32 pixels. The price is time: on an M4 Pro Mac, the same move on a 1600×900 photo took about two to three times as long to render at 7680 as without upscaling.
+
+```bash
+ffmpeg -loop 1 -framerate 30 -i photo.jpg -vf \
+"scale=7680:-2,zoompan=z='1+0.3*on/149':x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=1920x1080:fps=30" \
+-frames:v 150 -pix_fmt yuv420p zoom.mp4
+```
+
+`150` frames is 5 seconds, and `149` is one less. Change both together. Use a 16:9 photo, or it will be stretched.
+
+## A photo sequence, worked through
+
+Suppose you have three old photos and twenty seconds of narration about a family shop. Give each about six or seven seconds.
+
+- **The shopfront.** Start tight on the painted sign, then pull back to show the whole street. The viewer reads the name first and learns the place second.
+- **The staff lined up outside.** Start wide, then move in on the one person the story is about, arriving as their name is spoken.
+- **The inside.** Pan slowly from the door to the counter, the way a customer's eye would travel.
+
+Cut between them with a straight cut or a short dissolve. Don't let two photos in a row zoom toward the same corner. If a face sits near an edge, check both frames: the crop can slice off the top of a head at the end of a move even when the start looked right.
+
+## Easing and timing
+
+A move that starts and stops instantly can look mechanical, especially if it begins right on a cut. Editors with easing controls let the motion start gently and settle. The command below moves at a constant speed, which is fine for a slow drift that is already under way when the photo appears. What matters more is that the move does not finish early and freeze, or get cut off while still travelling to the interesting part. Time the duration to the narration for that photo.
+
+## The zoom in effect on video footage
+
+The same idea works on moving footage, often called a push in. Scale a clip from 100 to about 108 percent over a sentence and a static shot gains some life. Keep it smaller than on photos, because the footage is already moving. A sudden zoom, with no travel time, is a different tool: it is the punch-in used to [hide a jump cut](/blog/jump-cut).
+
+## When to skip it
+
+Skip it on charts, screenshots and anything with small text, where movement makes reading harder. Skip it if the video is already busy. And if a [b-roll clip](/blog/what-is-b-roll) shows the same thing moving, use that instead. Editing with ffmpeg often? Keep the [command cheat sheet](/blog/ffmpeg-cheat-sheet) handy.
+
+## Common questions
+
+### How do I turn the Ken Burns effect off in iMovie?
+
+Open the cropping controls for that photo and pick a different option, such as Fit. Apple's guide also offers a Reset button for all crop changes.
+
+### Can I use it on a vertical video?
+
+Yes. Set the output to 1080×1920 and use a tall photo, or crop a wide one to 9:16 first. Pans left to right cover a wide photo well in a tall frame.
+
+### Is it called something else?
+
+Editors often call it pan and zoom. Animation and documentary crews did it with a camera over a table, on what is called a rostrum camera.
