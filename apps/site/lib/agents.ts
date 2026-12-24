@@ -21,10 +21,15 @@ export const AGENTS: Agent[] = [
     id: "cursor",
     name: "Cursor",
     code: json({ mcpServers: { sam: server } }),
-    where: "Add this to ~/.cursor/mcp.json",
+    where: "Add this to ~/.cursor/mcp.json. Cursor is now called Grok Build.",
     href: `cursor://anysphere.cursor-deeplink/mcp/install?name=sam&config=${encodeURIComponent(cursorConfig)}`,
   },
-  { id: "gemini-cli", name: "Gemini CLI", code: `gemini mcp add -s user sam npx -- -y ${MCP_URL}` },
+  {
+    id: "antigravity",
+    name: "Antigravity",
+    code: json({ mcpServers: { sam: server } }),
+    where: "Add this to ~/.gemini/config/mcp_config.json. Antigravity replaced Gemini CLI for personal accounts.",
+  },
   {
     id: "opencode",
     name: "OpenCode",
@@ -38,10 +43,10 @@ export const AGENTS: Agent[] = [
     where: "Add this to ~/.copilot/mcp-config.json. VS Code and Copilot CLI both read it.",
   },
   {
-    id: "windsurf",
-    name: "Windsurf",
+    id: "devin",
+    name: "Devin",
     code: json({ mcpServers: { sam: server } }),
-    where: "In Cascade’s MCP menu, choose Open MCP config file and add this",
+    where: "Add this to ~/.config/devin/mcp_config.json. Devin Desktop used to be Windsurf.",
   },
   { id: "cline", name: "Cline", code: `cline mcp add sam --yes -- ${run}` },
   {

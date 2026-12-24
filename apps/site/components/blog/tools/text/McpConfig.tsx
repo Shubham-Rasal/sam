@@ -7,8 +7,8 @@ import { Card, Copy } from "./shared";
 const AGENTS = [
   ["claude-code", "Claude Code", "Run in your terminal."],
   ["codex", "Codex", "Run in your terminal."],
-  ["cursor", "Cursor", "Add to ~/.cursor/mcp.json."],
-  ["gemini-cli", "Gemini CLI", "Run in your terminal."],
+  ["cursor", "Cursor", "Add to ~/.cursor/mcp.json. Cursor is now called Grok Build."],
+  ["antigravity", "Antigravity", "Add to ~/.gemini/config/mcp_config.json."],
   ["opencode", "OpenCode", "Add to opencode.json."],
 ] as const;
 type Id = (typeof AGENTS)[number][0];
@@ -25,8 +25,7 @@ function config(id: Id, name: string, command: string, args: string[], env: Reco
       return `claude mcp add ${server} -s user ${flags("-e")}-- ${run}`;
     case "codex":
       return `codex mcp add ${server} ${flags("--env")}-- ${run}`;
-    case "gemini-cli":
-      return `gemini mcp add -s user ${flags("-e")}${server} ${quote(command)}${args.length ? ` -- ${args.map(quote).join(" ")}` : ""}`;
+    case "antigravity":
     case "cursor":
       return JSON.stringify({ mcpServers: { [name]: { command, args, ...(pairs.length ? { env } : {}) } } }, null, 2);
     case "opencode":
@@ -34,8 +33,8 @@ function config(id: Id, name: string, command: string, args: string[], env: Reco
   }
 }
 
-export function McpConfig({ name, command, args, env = {} }: { name: string; command: string; args: string[]; env?: Record<string, string> }) {
-  const [id, setId] = useState<Id>("claude-code");
+export function McpConfig({ name, command, args, env = {}, agent: first = "claude-code" }: { name: string; command: string; args: string[]; env?: Record<string, string>; agent?: Id }) {
+  const [id, setId] = useState<Id>(first);
   const [, label, where] = AGENTS.find((a) => a[0] === id)!;
   const code = config(id, name, command, args, env);
   return (

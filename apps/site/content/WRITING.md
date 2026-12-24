@@ -48,14 +48,14 @@ licence or copyright: clipping someone else's video needs permission.
 
 ## What is true about Sam (don't go beyond this)
 
-- Sam is a video editor you talk to, in two forms. **MCP:** added to Claude Code, Codex, Cursor, Gemini CLI or OpenCode with
+- Sam is a video editor you talk to, in two forms. **MCP:** added to Claude Code, Codex, Cursor, Antigravity or OpenCode with
   `npx -y https://sam.shubhamrasal.com/sam-mcp.tgz`. Free, no login, runs on your computer. Needs Node 22.12+,
   ffmpeg, whisper.cpp with a model, and HyperFrames for graphics; its `sam_status` tool checks them. You pay only for the agent you use.
 - It can: transcribe with word timings, cut ranges on whole words, tighten pauses, punch in, crop to vertical around the face, grade,
   denoise and level the voice to -14 LUFS, add captions, graphics and sound effects, find stock b-roll, screenshot web pages
   with a line marked, remove a background, put text behind a person, make motion graphics films, make thumbnails, and
   export per platform with an optional size limit.
-- It can't: judge taste for you, record video, publish to social accounts, or work inside ChatGPT, claude.ai chat, CapCut,
+- It can't: judge taste for you, record video, publish to social accounts, or work inside the ChatGPT website or phone app, claude.ai chat, CapCut,
   Premiere Pro or DaVinci Resolve. It works best with one person talking to a camera. We tested on a Mac.
 - The AI model sees the transcript and still frames, through the agent you chose. Transcribing and rendering are local.
 - **Mac app:** timeline plus chat, Apple silicon, macOS 14+, free download. Its chat needs Claude Code, Codex or OpenCode installed.
@@ -73,6 +73,7 @@ licence or copyright: clipping someone else's video needs permission.
 <Flow caption="…" steps={[{ title: "Transcribe", text: "Words with times" }, { title: "Cut" }]} />            {/* 3 to 6 steps */}
 <Timeline length={10} caption="…" tracks={[{ name: "Video", clips: [{ from: 0, to: 4, label: "Wide" }, { from: 4, to: 5, label: "pause", tone: "cut" }] }]} />
 <Bars caption="…" source="our test, December 2026" unit=" MB" rows={[{ label: "H.264", value: 12.1 }, { label: "H.265", value: 7.4, strong: true }]} />
+{/* money: prefix="$" and no unit */}
 <Sides caption="…" items={[{ title: "MP4", points: ["…"], pick: true }, { title: "MOV", points: ["…"] }]} />     {/* 2 or 3 */}
 <Layers caption="…" items={[{ title: "You", text: "…" }, { title: "Agent" }, { title: "Tools" }]} />
 <Frames caption="…" items={[{ label: "Reel", w: 1080, h: 1920 }]} />

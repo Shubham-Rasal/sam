@@ -59,7 +59,7 @@ export function Timeline({ tracks, length, caption }: {
 }
 
 /** A bar chart. Say where the numbers come from in `source`. */
-export function Bars({ rows, unit = "", caption, source }: { rows: { label: string; value: number; strong?: boolean }[]; unit?: string; caption: string; source?: string }) {
+export function Bars({ rows, prefix = "", unit = "", caption, source }: { rows: { label: string; value: number; strong?: boolean }[]; prefix?: string; unit?: string; caption: string; source?: string }) {
   const max = Math.max(...rows.map((r) => r.value));
   return (
     <Figure className="b-bars" caption={source ? `${caption} Source: ${source}` : caption}>
@@ -67,7 +67,7 @@ export function Bars({ rows, unit = "", caption, source }: { rows: { label: stri
         {rows.map((r) => (
           <div key={r.label} data-strong={r.strong}>
             <dt>{r.label}</dt>
-            <dd><i style={{ width: `${(r.value / max) * 100}%` }} /><span>{r.value.toLocaleString("en-US")}{unit}</span></dd>
+            <dd><i style={{ width: `${(r.value / max) * 100}%` }} /><span>{prefix}{r.value.toLocaleString("en-US")}{unit}</span></dd>
           </div>
         ))}
       </dl>
