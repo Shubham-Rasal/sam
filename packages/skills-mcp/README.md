@@ -7,8 +7,8 @@ renders on your machine. Nothing is uploaded.
 It uses two MCP extensions:
 
 - **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `talking-cut`,
-  `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `motion-film`, `sound`,
-  `packaging`) is served by the server itself, so
+  `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `motion-film`,
+  `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
   installing the server installs the skills. In Claude Code they appear as `sam:<skill>`.
 - **Tasks** (`io.modelcontextprotocol/tasks`): transcribing, cutting, checking and rendering return a task
   right away and run in the background; Claude Code polls them and shows progress in `/tasks`. Clients
@@ -48,7 +48,7 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 | `read_skill` | Reads a skill as text, for agents that don't support skills over MCP |
 | `sam_status` | Checks ffmpeg, whisper, model, HyperFrames, Chrome; prints install commands |
 | `set_clips_folder`, `list_footage`, `probe_media` | Find and inspect footage |
-| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit |
+| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit; `template: "known-face-reel"` adds the Remotion reel |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
 | `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, crops that find the face; writes an edit map on the export clock |
@@ -72,6 +72,13 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 
 Because everything is keyed to phrases, re-cutting and re-running the build script re-times all of it.
 
+## Reels about a known face
+
+The `known-face-reel` skill makes a narrated 73-second documentary reel from nothing but a name. It ships a Remotion
+project (33 scenes, captions, a sound kit, an editorial check) in `skills/known-face-reel/templates/reel`. The voice,
+music and raw effect layers are made with the person's own ElevenLabs account, or recorded, and kept on their computer.
+It needs Node 22.18+; Remotion is free for individuals and companies of up to three people.
+
 ## Develop
 
 To run it from a checkout:
@@ -85,7 +92,7 @@ claude mcp add sam -s user -- node "$PWD/packages/skills-mcp/dist/index.js"
 ```
 
 `pnpm --filter @sam/skills-mcp pack:site` builds the public download, `apps/site/public/sam-mcp.tgz`. Everything in
-`dist/` and `skills/` becomes public with it.
+`dist/` and `skills/` becomes public with it, so never put generated sound layers, photos or voices in a template.
 
 ```bash
 pnpm --filter @sam/skills-mcp test

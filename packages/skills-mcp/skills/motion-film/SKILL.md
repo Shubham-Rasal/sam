@@ -5,7 +5,8 @@ description: Make a motion-graphics film from scratch - a product demo, launch o
 
 # Motion film
 
-For graphics on top of a talking clip use `explainer-graphics`. This is for a film that is all graphics.
+For graphics on top of a talking clip use `explainer-graphics`. For a narrated reel about a famous person or company use
+`known-face-reel`. This is for a film that is all graphics.
 
 ## Plan from real material
 

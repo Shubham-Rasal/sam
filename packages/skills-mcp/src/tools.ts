@@ -1,5 +1,5 @@
 /** Sam's tools. Everything runs on this computer; long work answers with an MCP task. */
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, mkdtempSync, rmSync, copyFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, mkdtempSync, rmSync, copyFileSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/server';
@@ -12,7 +12,10 @@ import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, VIDEO_EX
 import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
 import { errorResult, runJob, type CallToolResult } from './tasks.js';
 
-const OVERLAY_KIT = join(process.env.SAM_SKILLS ?? join(import.meta.dirname, '..', 'skills'), 'explainer-graphics', 'templates', 'overlay_kit.py');
+const SKILLS = process.env.SAM_SKILLS ?? join(import.meta.dirname, '..', 'skills');
+const OVERLAY_KIT = join(SKILLS, 'explainer-graphics', 'templates', 'overlay_kit.py');
+/** Whole starter projects that new_project can put in work/: template name -> folder it becomes. */
+const TEMPLATES = { 'known-face-reel': 'reel' } as const;
 
 const text = (t: string, structured?: Record<string, unknown>): CallToolResult => ({
   content: [{ type: 'text', text: t }],
@@ -186,13 +189,14 @@ export function registerTools(mcp: McpServer) {
         'Create a project folder that keeps everything for one video together: source/ (links to the original clips, never copies), work/ (transcripts, cuts, composition), exports/ (finished renders). Keep this folder and the sources with every finished render.',
       inputSchema: z.object({
         name: z.string().regex(/^[\w .-]+$/).describe('Short folder name, e.g. "rsa-explainer"'),
-        sources: z.array(z.string()).min(1).describe('The clips this video is made from'),
-        root: z.string().optional().describe('Where to create it. Default: a sam/ folder next to the first source.'),
+        sources: z.array(z.string()).default([]).describe('The clips this video is made from. Leave out for a film made from scratch (motion-film).'),
+        root: z.string().optional().describe('Where to create it. Default: a sam/ folder next to the first source, or ~/Movies/sam when there is no source.'),
+        template: z.enum(Object.keys(TEMPLATES) as [keyof typeof TEMPLATES]).optional().describe('Start from a ready-made project: "known-face-reel" puts the Remotion reel in work/reel (read that skill first). An existing copy is left alone.'),
       }),
     },
-    async ({ name, sources, root }) => {
+    async ({ name, sources, root, template }) => {
       const srcs = sources.map(exists);
-      const base = root ? expand(root) : join(dirname(srcs[0]), 'sam');
+      const base = root ? expand(root) : srcs.length ? join(dirname(srcs[0]), 'sam') : expand('~/Movies/sam');
       const dir = join(base, name);
       for (const d of ['source', 'work', 'exports']) mkdirSync(join(dir, d), { recursive: true });
       const linked = srcs.map((s) => {
@@ -206,7 +210,17 @@ export function registerTools(mcp: McpServer) {
       // The graphics kit goes in with the project, so a build script can import it without anyone retyping it.
       const kit = join(dir, 'work', 'overlay_kit.py');
       if (!existsSync(kit)) copyFileSync(OVERLAY_KIT, kit);
-      return text(`Project at ${dir}\nsources: ${linked.join(', ')}\ngraphics kit: ${kit}\nPut transcripts and cuts in work/, finished videos in exports/ (v1.mp4, v2.mp4, ...).`, { dir, sources: linked });
+      let started = '';
+      if (template) {
+        const to = join(dir, 'work', TEMPLATES[template as keyof typeof TEMPLATES]);
+        const fresh = !existsSync(to);
+        if (fresh) {
+          cpSync(join(SKILLS, template, 'templates', basename(to)), to, { recursive: true });
+          writeFileSync(join(to, '.gitignore'), 'node_modules\nout\nmodels\n.DS_Store\n');
+        }
+        started = `\n${template}: ${to}${fresh ? '' : ' (already there, not changed)'}. Read its README.md, then npm install there.`;
+      }
+      return text(`Project at ${dir}\nsources: ${linked.join(', ') || 'none (made from scratch)'}\ngraphics kit: ${kit}${started}\nPut transcripts and cuts in work/, finished videos in exports/ (v1.mp4, v2.mp4, ...).`, { dir, sources: linked });
     },
   );
 

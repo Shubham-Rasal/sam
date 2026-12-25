@@ -1,0 +1,37 @@
+{
+  "name": "known-face-reel-template",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "studio": "remotion studio src/index.ts",
+    "new": "node scripts/new-subject.mjs",
+    "assets": "node scripts/build-assets.mjs",
+    "sfx": "node scripts/build-sfx.mjs",
+    "sfx:generate": "node scripts/generate-sfx.mjs",
+    "voice": "node scripts/generate-audio.mjs",
+    "audio": "node scripts/build-sound.mjs",
+    "check": "node scripts/check.mjs",
+    "stills": "node scripts/stills.mjs",
+    "render": "node scripts/render.mjs",
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@remotion/bundler": "4.0.459",
+    "@remotion/cli": "4.0.459",
+    "@remotion/google-fonts": "4.0.459",
+    "@remotion/renderer": "4.0.459",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3",
+    "remotion": "4.0.459"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.2.7",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.18"
+  }
+}

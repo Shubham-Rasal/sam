@@ -1,0 +1,220 @@
+{
+  "images": {
+    "portrait-main": {
+      "commons": "Jeff Bezos Unveils Blue Origin Lunar Lander (cropped).jpg",
+      "width": 1500,
+      "cutout": true,
+      "role": "Hero portrait: hard light on black"
+    },
+    "portrait-warm": {
+      "commons": "Jeff Bezos-171025-F-PP655-236 (39479699761) (cropped).jpg",
+      "width": 1399,
+      "cutout": true,
+      "role": "Second portrait, close, mid-sentence"
+    },
+    "portrait-talk": {
+      "commons": "Jeff Bezos talking.jpg",
+      "width": 1500,
+      "cutout": true,
+      "role": "Speaking, seated"
+    },
+    "portrait-laugh": {
+      "commons": "Jeff Bezos' iconic laugh.jpg",
+      "width": 1500,
+      "role": "The laugh"
+    },
+    "portrait-2005": {
+      "commons": "Jeff Bezos 2005.jpg",
+      "width": 981,
+      "role": "Before the bet paid off",
+      "cutout": true
+    },
+    "handshake": {
+      "commons": "Jeff Bezos-171025-F-PP655-233 (39479713921).jpg",
+      "width": 1920,
+      "role": "On stage with the US Air Force, 2017"
+    },
+    "cia": {
+      "commons": "Aerial view of CIA headquarters, langley, virginia 14271a.tif",
+      "width": 2200,
+      "role": "CIA headquarters"
+    },
+    "cia-wide": {
+      "commons": "Aerial view of CIA headquarters, langley, virginia 14359a.tif",
+      "width": 1920,
+      "role": "CIA headquarters, further out"
+    },
+    "ashburn": {
+      "commons": "Data centers in Ashburn.jpg",
+      "width": 2200,
+      "role": "Northern Virginia data centers from the air"
+    },
+    "racks": {
+      "commons": "Datacenter Server Racks (22370909788).jpg",
+      "width": 1920,
+      "role": "Rack row"
+    },
+    "rack-close": {
+      "commons": "Rear of rack at NERSC data center - closeup.jpg",
+      "width": 1500,
+      "role": "One rack, vertical"
+    },
+    "rack-tech": {
+      "commons": "Technician with laptop working on server rack at NERSC.jpg",
+      "width": 1920,
+      "role": "Technician on the floor"
+    },
+    "nasdaq": {
+      "commons": "NASDAQ Market Site 201506.jpg",
+      "width": 1920,
+      "role": "Nasdaq studio wall"
+    },
+    "bookstore": {
+      "commons": "Bookstore, Haifa (23306600434).jpg",
+      "width": 2000,
+      "role": "A bookstore"
+    },
+    "webvan": {
+      "commons": "Webvan.jpg",
+      "width": 800,
+      "role": "Webvan truck"
+    },
+    "floor-tall": {
+      "commons": "Trading floor, New York Stock Exchange, New York, New York LCCN2011630168.tif",
+      "width": 1800,
+      "role": "Trading floor, vertical"
+    },
+    "floor-wide": {
+      "commons": "New York Stock Exchange trading floor on Wall Street, New York, New York LCCN2011634218.tif",
+      "width": 1920,
+      "role": "Trading floor, wide"
+    },
+    "floor-bw": {
+      "commons": "NY stock exchange traders floor LC-U9-10548-6.jpg",
+      "width": 1920,
+      "role": "Traders shouting, 1963"
+    },
+    "wall-st-sign": {
+      "commons": "Monochrome wall street sign (Unsplash).jpg",
+      "width": 1920,
+      "role": "Street sign"
+    },
+    "earth": {
+      "commons": "Blue Marble transparent.png",
+      "width": 1200,
+      "role": "Earth"
+    },
+    "portrait-wide": {
+      "commons": "Jeff Bezos at Amazon Spheres Grand Opening in Seattle - 2018 (39074799225) (cropped2).jpg",
+      "width": 2000,
+      "role": "At the podium, arm out"
+    },
+    "vault": {
+      "commons": "Porta caveau banca - Bank vault door - 1967.png",
+      "width": 1500,
+      "role": "Vault door"
+    },
+    "phone-night": {
+      "commons": "Taking night photo on phone (Unsplash).jpg",
+      "width": 1920,
+      "role": "Phone at night"
+    },
+    "control-room": {
+      "commons": "Technician monitoring room at NERSC data center.jpg",
+      "width": 1920,
+      "role": "Operator watching the machines"
+    }
+  },
+  "clips": {
+    "bill-details": {
+      "mixkit": "fast-sequence-of-detailed-photos-of-banknote-parts-18261",
+      "start": 1,
+      "dur": 4
+    },
+    "bills-burn": {
+      "mixkit": "tower-of-100-dollars-being-burned-with-a-flame-18303",
+      "start": 3,
+      "dur": 4
+    },
+    "bills-fall": {
+      "mixkit": "banknotes-falling-on-a-dark-background-18305",
+      "start": 2.2,
+      "dur": 4
+    },
+    "bill-counter": {
+      "mixkit": "hands-flipping-through-a-wad-of-dollars-seen-very-close-18304",
+      "start": 1,
+      "dur": 4
+    },
+    "smoke-man": {
+      "mixkit": "depressed-guy-smoking-in-the-dark-3925",
+      "start": 0.5,
+      "dur": 7
+    },
+    "station": {
+      "mixkit": "commuters-at-new-yorks-grand-central-station-4180",
+      "start": 1,
+      "dur": 4
+    },
+    "ticker": {
+      "mixkit": "electronic-ticker-in-the-street-4128",
+      "start": 5,
+      "dur": 4
+    },
+    "crossing": {
+      "mixkit": "crowds-of-people-cross-a-street-junction-4401",
+      "start": 8,
+      "dur": 5
+    },
+    "code": {
+      "mixkit": "computer-screens-display-green-text-and-matrix-like-scrolling-50748",
+      "start": 5,
+      "dur": 5
+    },
+    "dominoes": {
+      "mixkit": "domino-effect-on-dark-background-5253",
+      "start": 2,
+      "dur": 5
+    },
+    "office-party": {
+      "mixkit": "office-workers-partying-and-dancing-4612",
+      "start": 5,
+      "dur": 4
+    },
+    "book-hand": {
+      "mixkit": "a-hand-runs-through-the-book-spines-in-the-library-50726",
+      "start": 1,
+      "dur": 4
+    },
+    "party": {
+      "mixkit": "excited-young-people-partying-with-party-hats-4608",
+      "start": 2,
+      "dur": 4
+    },
+    "dj": {
+      "mixkit": "dj-playing-music-at-a-nightclub-831",
+      "start": 1,
+      "dur": 4
+    },
+    "night-city": {
+      "mixkit": "big-city-at-night-from-an-aerial-shot-49878",
+      "start": 1,
+      "dur": 4
+    },
+    "screens4": {
+      "mixkit": "script-code-running-on-four-screens-in-front-of-a-50736",
+      "start": 1,
+      "dur": 4
+    },
+    "monitors": {
+      "mixkit": "a-young-man-is-watching-several-monitors-with-code-patterns-50810",
+      "start": 1,
+      "dur": 4
+    },
+    "inventory": {
+      "mixkit": "young-worker-doing-inventory-4705",
+      "start": 2,
+      "dur": 4
+    }
+  }
+}

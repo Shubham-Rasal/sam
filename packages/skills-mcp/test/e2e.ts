@@ -153,6 +153,22 @@ const sheet: any = await rpc('tools/call', { name: 'view_frames', arguments: { p
 ok(sheet.result?.content?.filter((x: any) => x.type === 'image').length >= 1, 'view_frames every -> contact sheet');
 const np: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'p', root: OUT, sources: [clip] } });
 ok(!np.result?.isError && existsSync(join(OUT, 'p', 'work', 'overlay_kit.py')), 'new_project includes the graphics kit');
+const np0: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'scratch', root: OUT } });
+ok(!np0.result?.isError && existsSync(join(OUT, 'scratch', 'project.json')), 'new_project works with no sources');
+const reel = join(OUT, 'reel', 'work', 'reel');
+const npr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'reel', root: OUT, template: 'known-face-reel' } });
+ok(!npr.result?.isError && existsSync(join(reel, 'src', 'Root.tsx')) && existsSync(join(reel, 'public', 'fx', 'grain.png')), 'new_project copies the reel template');
+writeFileSync(join(reel, 'mine.txt'), 'x');
+await rpc('tools/call', { name: 'new_project', arguments: { name: 'reel', root: OUT, template: 'known-face-reel' } });
+ok(existsSync(join(reel, 'mine.txt')), 'new_project leaves a started reel alone');
+const made = execFileSync('node', ['scripts/new-subject.mjs', 'ada-lovelace', 'Ada Lovelace'], { cwd: reel, encoding: 'utf8' });
+ok(made.includes('Created src/subjects/ada-lovelace.ts') && readFileSync(join(reel, 'src/subjects/index.ts'), 'utf8').includes('ada-lovelace'), 'the reel template makes a new subject');
+let gate = '';
+try { execFileSync('node', ['scripts/check.mjs', 'ada-lovelace'], { cwd: reel, encoding: 'utf8', stdio: 'pipe' }); } catch (e: any) { gate = e.stdout; }
+ok(/FAIL +preflight\.stakes/.test(gate), 'the reel check refuses an unanswered story');
+const rs: any = await rpc('tools/call', { name: 'read_skill', arguments: { name: 'known-face-reel' } });
+const rt: string = rs.result?.content?.[0]?.text ?? '';
+ok(rt.includes('templates/reel/') && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
 
 // cancel: start an export and cancel it at once
 const ex = await rpc('tools/call', { name: 'export_for', arguments: { path: cutOut, platform: 'youtube', out: join(OUT, 'yt.mp4') } });

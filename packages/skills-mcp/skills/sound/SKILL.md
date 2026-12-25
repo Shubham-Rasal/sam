@@ -20,6 +20,9 @@ Ask before downloading. Keep them in `<project>/work/sfx/` and list each in `CRE
 most explainers: `whoosh-short`, `whoosh-long`, `pop`, `click-soft`, `impact-bass`, `typing`, `riser`,
 `glitch`.
 
+For a reel where effects carry the edit, those five sounds are too plain: `known-face-reel` comes with a kit of 27
+layered effects and how to place them.
+
 ## Placement
 
 | Moment | Sound | Volume (0-1) |
