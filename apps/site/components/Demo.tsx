@@ -29,7 +29,7 @@ export function Demo() {
         ref={video}
         src="/media/demo.mp4"
         poster="/media/demo.webp"
-        aria-label="Demo: an agent uses Sam to turn a raw clip into a finished video"
+        aria-label="Demo: one request at a time, Sam cuts a podcast into clips, then makes a chart, a map, a 3D phone, a title, a thumbnail and sound effects"
         muted={!sound}
         controls={sound}
         loop

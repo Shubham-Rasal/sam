@@ -5,7 +5,9 @@ import { Connect } from "@/components/Connect";
 import { Demo } from "@/components/Demo";
 import { Playground } from "@/components/Playground";
 import { Reel } from "@/components/Reel";
+import { Samples } from "@/components/Samples";
 import { AGENTS, SETUP_PROMPT } from "@/lib/agents";
+import { ALL_SAMPLES } from "@/lib/samples";
 
 const FAQ = [
   [
@@ -26,7 +28,7 @@ const FAQ = [
   ],
   [
     "What can Sam do to a video?",
-    "In your agent, Sam can cut pauses and mistakes, add captions, b-roll, graphics and sound, put big words behind the speaker, show web pages with the important line marked, and export for each platform. The Mac app does cuts, captions, b-roll, titles and sound. Both work best with someone talking to a camera.",
+    "In your agent, Sam can cut pauses and mistakes, add captions, b-roll, graphics and sound, put big words behind the speaker, show web pages with the important line marked, and export for each platform. It can also make motion graphics from scratch, like charts, maps and titles, and thumbnails. The Mac app does cuts, captions, b-roll, titles and sound. Both work best with someone talking to a camera.",
   ],
 ];
 
@@ -52,6 +54,13 @@ export default function Home() {
           <h2>Try asking</h2>
           <p className="lead">Pick a request and watch the clip change.</p>
           <Playground />
+        </section>
+
+        <section className="wall" id="samples">
+          <h2>Any kind of video</h2>
+          <p className="lead">Podcasts, UGC, cooking, gaming. Each one started as a plain clip.</p>
+          <Samples ids={ALL_SAMPLES} />
+          <p className="note">Edited with Sam from stock footage by Pexels creators. The words are examples, not what the people said.</p>
         </section>
 
         <section className="ways" id="get">

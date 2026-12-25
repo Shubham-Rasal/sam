@@ -109,6 +109,8 @@
 .b-try > div { max-width: 34em; font-size: 1.05rem; line-height: 1.55; }
 .b-try .btn { margin-top: 8px; }
 .post-body > .b-try { margin-top: 56px; }
+.post-samples { width: 100%; max-width: 1180px; margin: 40px auto 0; text-align: center; }
+.post-samples .samples ul { justify-content: safe center; }
 .post-more { width: 100%; max-width: 1180px; margin: 24px auto 40px; }
 
 @media (max-width: 1240px) {

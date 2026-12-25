@@ -7,6 +7,13 @@ import { arrows, Card, clamp, drag, Segmented } from "./ui";
 
 const W = 1080;
 const H = 1920;
+const SHOTS = {
+  barista: { name: "Barista", src: "/blog/tv-pour.webp", alt: "A barista pouring coffee, filmed vertically" },
+  coach: { name: "Coach", src: "/samples/clean-coach.webp", alt: "A gym coach with folded arms, filmed vertically" },
+  ugc: { name: "UGC", src: "/samples/clean-routine.webp", alt: "A man holding up a bottle in a bathroom, filmed vertically" },
+  podcast: { name: "Podcast", src: "/samples/clean-podcast.webp", alt: "A man speaking into a podcast microphone, filmed vertically" },
+};
+type Shot = keyof typeof SHOTS;
 /** Half the caption's size, as a share of the frame. */
 const HALF = { x: 0.27, y: 0.035 };
 const pc = (n: number) => `${n * 100}%`;
@@ -14,6 +21,7 @@ const pc = (n: number) => `${n * 100}%`;
 export function SafeZones({ platform = "tiktok", caption = "wait thirty seconds" }: { platform?: Platform; caption?: string }) {
   const [app, setApp] = useState<Platform>(platform);
   const [at, setAt] = useState({ x: 0.45, y: 0.62 });
+  const [shot, setShot] = useState<Shot>("barista");
   const zone = SAFE_ZONES[app];
   const move = (x: number, y: number) => setAt({ x: clamp(x, HALF.x, 1 - HALF.x), y: clamp(y, HALF.y, 1 - HALF.y) });
   const covered = [
@@ -26,9 +34,10 @@ export function SafeZones({ platform = "tiktok", caption = "wait thirty seconds"
   return (
     <Card title="Safe zones" hint="Drag the caption, or focus it and use the arrow keys.">
       <Segmented label="Platform" value={app} onChange={setApp} options={[["tiktok", "TikTok"], ["reels", "Reels"], ["shorts", "Shorts"]]} />
+      <Segmented label="Footage" value={shot} onChange={setShot} options={(Object.keys(SHOTS) as Shot[]).map((id) => [id, SHOTS[id].name] as const)} />
       <div className="tv-split">
         <div className="tv-phone">
-          <Image className="tv-fill" src="/blog/tv-pour.webp" alt="A barista pouring coffee, filmed vertically" width={540} height={960} />
+          <Image className="tv-fill" src={SHOTS[shot].src} alt={SHOTS[shot].alt} width={540} height={960} />
           <div className="tv-zone" style={{ inset: `0 0 ${pc(1 - zone.top / H)} 0` }} />
           <div className="tv-zone" style={{ inset: `${pc(1 - zone.bottom / H)} 0 0 0` }} />
           <div className="tv-zone" style={{ inset: `${pc(zone.top / H)} ${pc(1 - zone.left / W)} ${pc(zone.bottom / H)} 0` }} />

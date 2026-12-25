@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Closing, Nav } from "@/components/Chrome";
+import { Samples } from "@/components/Samples";
 import { TrySam } from "@/components/blog/TrySam";
 import { SITE_URL } from "@/lib/links";
 import { getPost, getPosts, TOPICS } from "@/lib/posts";
+import { TOPIC_SAMPLES } from "@/lib/samples";
 import { slugs } from "@/lib/slugs";
 import "../blog.css";
 
@@ -78,6 +80,11 @@ export default async function PostPage({ params }: Props) {
             <TrySam title="Try it on your own video" />
           </div>
         </article>
+        <section className="post-samples">
+          <h2>Made with Sam</h2>
+          <Samples ids={TOPIC_SAMPLES[post.topic]} />
+          <p className="note">Stock footage by Pexels creators. The words are examples, not what the people said.</p>
+        </section>
         {related.length > 0 && <section className="post-more">
           <h2>Keep reading</h2>
           <ul className="post-cards">
