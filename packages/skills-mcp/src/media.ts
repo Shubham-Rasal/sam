@@ -1,7 +1,7 @@
 /** Thin wrappers over the local tools Sam edits with: ffmpeg, ffprobe, whisper-cli, hyperframes. */
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { constants, homedir, setPriority } from 'node:os';
 import { join, resolve } from 'node:path';
 
 export const HOME = homedir();
@@ -17,6 +17,15 @@ export interface RunResult {
   stderr: string;
 }
 
+/** Give way to the person's own apps; whatever the process starts inherits it. */
+export function giveWay(pid: number | undefined) {
+  try {
+    if (pid) setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch {
+    /* it already ended */
+  }
+}
+
 /** Run a program (never through a shell). Rejects on a non-zero exit unless `allowFail`. */
 export function run(
   cmd: string,
@@ -26,6 +35,7 @@ export function run(
   return new Promise((res, rej) => {
     if (opts.signal?.aborted) return rej(new Error(`${cmd}: cancelled`));
     const p = spawn(cmd, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    giveWay(p.pid);
     let stdout = '';
     let stderr = '';
     p.stdout.on('data', (d) => (stdout += d));

@@ -6,6 +6,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { capturePage, renderStill } from './browser.js';
 import { cut } from './cut.js';
+import { SLOTS } from './heavy.js';
 import { makeSfx } from './sfx.js';
 import { EFFECTS, makeScore } from './score.js';
 import { analyze, stillsSheet } from './analyze.js';
@@ -90,6 +91,7 @@ export function registerTools(mcp: McpServer) {
         hyperframes: { path: bins.hyperframes(), version: await ver(bins.hyperframes(), ['--version'], /(\d+\.\d+\.\d+)/) },
         clips: clipsFolder(),
         samHome: SAM_HOME,
+        heavy: { command: `node ${join(import.meta.dirname, 'heavy.js')}`, use: 'put before a long ffmpeg, whisper-cli, hyperframes or remotion command', atOnce: SLOTS },
       };
       const fixes: string[] = [];
       if (!s.ffmpeg.path || !s.ffprobe.path) fixes.push('brew install ffmpeg');

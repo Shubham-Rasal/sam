@@ -205,6 +205,16 @@ if (ex.result?.resultType === 'task') {
 const unk = await rpc('tasks/get', { taskId: 'nope' });
 ok(unk.error?.code === -32602, 'unknown task id -> -32602');
 
+// two sessions share one place: the second waits, says so, then runs
+const slow = spawn('node', ['dist/heavy.js', 'sleep', '3'], { env: { ...process.env, SAM_HEAVY_SLOTS: '1' }, stdio: 'ignore' });
+await new Promise((s) => setTimeout(s, 700));
+const second = spawn('node', ['dist/heavy.js', 'echo', 'my turn'], { env: { ...process.env, SAM_HEAVY_SLOTS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+let said = '';
+second.stdout.on('data', (d) => (said += d));
+second.stderr.on('data', (d) => (said += d));
+await new Promise((s) => second.on('close', s));
+ok(/waiting, 1 job\(s\) ahead[\s\S]*my turn/.test(said) && slow.exitCode === 0, 'sam-heavy waits for another session');
+
 // the session ends in the middle of an export: the encode stops with it
 const long = join(OUT, 'long.mp4');
 const longOut = join(OUT, 'abandoned.mp4');
