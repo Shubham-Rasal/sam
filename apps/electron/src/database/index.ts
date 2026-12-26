@@ -1395,8 +1395,8 @@ export function searchAssets(query: string, limit = 50): SearchResult[] {
     return [];
   }
 
-  // Escape special FTS characters and prepare query
-  const ftsQuery = query.trim().split(/\s+/).map(term => `"${term}"*`).join(' OR ');
+  // Each word is a quoted FTS string, in which a quote is written twice.
+  const ftsQuery = query.trim().split(/\s+/).map(term => `"${term.replace(/"/g, '""')}"*`).join(' OR ');
 
   try {
     const results = database.prepare(`

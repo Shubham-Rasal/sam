@@ -366,7 +366,8 @@ export async function transcribeAudioLocal(
     const params: WhisperOptions = {
       fname_inp: audioPath,
       model: modelPath,
-      language: language === 'auto' ? 'en' : language,
+      // The English-only models cannot detect a language.
+      language: modelName.endsWith('.en') ? 'en' : language,
       use_gpu: useGpu,
       no_prints: true,
       translate: false,

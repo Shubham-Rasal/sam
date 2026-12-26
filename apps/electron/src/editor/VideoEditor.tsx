@@ -491,6 +491,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   });
   const [activityBanner, setActivityBanner] = useState<{ text: string; kind: 'info' | 'success' } | null>(null);
   const activityBannerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Without `ms` the banner stays until the next one. */
+  const showBanner = useCallback((text: string, kind: 'info' | 'success', ms?: number) => {
+    if (activityBannerTimeoutRef.current) clearTimeout(activityBannerTimeoutRef.current);
+    activityBannerTimeoutRef.current = ms ? setTimeout(() => setActivityBanner(null), ms) : null;
+    setActivityBanner({ text, kind });
+  }, []);
   const playerRef = useRef<PlayerRef>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   /** Live time while playing (updated frequently via PlaybackSync). */
@@ -554,7 +560,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         return;
       }
       const saved = data as Partial<SavedProjectState> & { loadNotice?: string };
-      if (saved.loadNotice) setActivityBanner({ text: saved.loadNotice, kind: 'info' });
+      if (saved.loadNotice) showBanner(saved.loadNotice, 'info');
       loadEditProject(
         normalizeSpec(saved.spec && typeof saved.spec === 'object' ? (saved.spec as EditSpec) : initialSpec)
       );
@@ -586,7 +592,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       // Stay un-hydrated: autosave must not write an empty timeline over a project we could not read.
       if (cancelled) return;
       console.error('[VideoEditor] Could not open the project:', err);
-      setActivityBanner({ text: 'This project could not be opened, so changes will not be saved.', kind: 'info' });
+      showBanner('This project could not be opened, so changes will not be saved.', 'info');
     });
     return () => {
       cancelled = true;
@@ -729,14 +735,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     });
   }, [workspaceFolder]);
 
-  useEffect(() => {
-    return () => {
-      if (activityBannerTimeoutRef.current) {
-        clearTimeout(activityBannerTimeoutRef.current);
-        activityBannerTimeoutRef.current = null;
-      }
-    };
-  }, []);
+  useEffect(
+    () => () => {
+      if (activityBannerTimeoutRef.current) clearTimeout(activityBannerTimeoutRef.current);
+    },
+    []
+  );
 
   const onPlaybackTime = useCallback((t: number) => {
     playbackTimeRef.current = t;
@@ -871,10 +875,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       await writeProject();
     } catch (err) {
       console.warn('[VideoEditor] Save failed:', err);
-      setActivityBanner({
-        text: `Could not save: ${err instanceof Error ? err.message : String(err)}`.slice(0, 160),
-        kind: 'info',
-      });
+      showBanner(`Could not save: ${err instanceof Error ? err.message : String(err)}`.slice(0, 160), 'info');
     } finally {
       setIsSaving(false);
     }
@@ -1546,8 +1547,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     (trackId: string) => {
       const r = deleteTrackFromSpec(store.getSpec(), trackId);
       if (!r.ok) {
-        setActivityBanner({ text: r.reason, kind: 'info' });
-        setTimeout(() => setActivityBanner(null), 4000);
+        showBanner(r.reason, 'info', 4000);
         return;
       }
       const next = r.spec;
@@ -1593,12 +1593,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     async (clip: Clip) => {
       const transcribeVideo = window.electronAPI?.whisper?.transcribeVideo;
       if (!transcribeVideo) {
-        setActivityBanner({ text: 'Transcription is not available in this build.', kind: 'info' });
-        setTimeout(() => setActivityBanner(null), 5000);
+        showBanner('Transcription is not available in this build.', 'info', 5000);
         return;
       }
 
-      setActivityBanner({ text: 'Transcribing… this may take a moment', kind: 'info' });
+      showBanner('Transcribing… this may take a moment', 'info');
 
       try {
         const clipStart = clip.start ?? 0;
@@ -1610,8 +1609,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         });
 
         if (segments.length === 0) {
-          setActivityBanner({ text: 'No speech detected in this clip', kind: 'info' });
-          setTimeout(() => setActivityBanner(null), 4000);
+          showBanner('No speech detected in this clip', 'info', 4000);
           return;
         }
 
@@ -1644,15 +1642,14 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         }));
         setSelectedTrackId(newTrack.id);
 
-        setActivityBanner({
-          text: `Transcription complete — ${segments.length} caption${segments.length !== 1 ? 's' : ''} added`,
-          kind: 'success',
-        });
-        setTimeout(() => setActivityBanner(null), 5000);
+        showBanner(
+          `Transcription complete — ${segments.length} caption${segments.length !== 1 ? 's' : ''} added`,
+          'success',
+          5000
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        setActivityBanner({ text: `Transcription failed: ${msg.slice(0, 120)}`, kind: 'info' });
-        setTimeout(() => setActivityBanner(null), 8000);
+        showBanner(`Transcription failed: ${msg.slice(0, 120)}`, 'info', 8000);
       }
     },
     [spec, commit, setSelectedTrackId]
@@ -1881,26 +1878,19 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     if (!api?.addAssets) return;
     const paths = await window.electronAPI.workspace.pickMediaFiles();
     if (!paths?.length) return;
-    if (activityBannerTimeoutRef.current) {
-      clearTimeout(activityBannerTimeoutRef.current);
-      activityBannerTimeoutRef.current = null;
-    }
     try {
       const res = await api.addAssets(workspaceId, workspaceFolder, paths);
       if (!res.success) {
-        setActivityBanner({ text: res.error ?? 'Could not add files', kind: 'info' });
-        activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 5000);
+        showBanner(res.error ?? 'Could not add files', 'info', 5000);
         return;
       }
       if (res.errors?.length) {
         console.warn('[VideoEditor] addAssets warnings:', res.errors);
       }
       await handleLoadFromWorkspace();
-      setActivityBanner({ text: `Added ${res.imported.length} file(s)`, kind: 'success' });
-      activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 4000);
+      showBanner(`Added ${res.imported.length} file(s)`, 'success', 4000);
     } catch (e) {
-      setActivityBanner({ text: String(e).slice(0, 160), kind: 'info' });
-      activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
+      showBanner(String(e).slice(0, 160), 'info', 6000);
     }
   }, [workspaceFolder, workspaceId, handleLoadFromWorkspace]);
 
@@ -1908,26 +1898,19 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     if (!workspaceFolder || workspaceId == null) return;
     const api = window.electronAPI.project;
     if (!api?.indexAll) return;
-    if (activityBannerTimeoutRef.current) {
-      clearTimeout(activityBannerTimeoutRef.current);
-      activityBannerTimeoutRef.current = null;
-    }
     try {
       const res = await api.indexAll(workspaceId, workspaceFolder);
       if (!res.success) {
-        setActivityBanner({ text: res.error ?? 'Index failed', kind: 'info' });
-        activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 5000);
+        showBanner(res.error ?? 'Index failed', 'info', 5000);
         return;
       }
       const msg =
         res.enqueued === 0
           ? 'Nothing new to index (already processed or queued)'
           : `Queued ${res.enqueued} item(s) for indexing`;
-      setActivityBanner({ text: msg, kind: 'success' });
-      activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 5000);
+      showBanner(msg, 'success', 5000);
     } catch (e) {
-      setActivityBanner({ text: String(e).slice(0, 160), kind: 'info' });
-      activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
+      showBanner(String(e).slice(0, 160), 'info', 6000);
     }
   }, [workspaceFolder, workspaceId]);
 
@@ -1944,31 +1927,23 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         : 'Remove this file from the project library? It will be deleted from disk.';
       if (!window.confirm(confirmMsg)) return;
 
-      if (onTimeline) {
-        commit((prev) => ({
-          ...prev,
-          clips: prev.clips.filter((c) => !mediaPathsEqual(c.videoPath, assetPath)),
-          audioClips: (prev.audioClips ?? []).filter((a) => !mediaPathsEqual(a.audioPath, assetPath)),
-        }));
-      }
-
-      if (activityBannerTimeoutRef.current) {
-        clearTimeout(activityBannerTimeoutRef.current);
-        activityBannerTimeoutRef.current = null;
-      }
       try {
         const res = await api.removeAsset(workspaceId, workspaceFolder, assetPath);
         if (res.success === false) {
-          setActivityBanner({ text: res.error ?? 'Could not remove file', kind: 'info' });
-          activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
+          showBanner(res.error ?? 'Could not remove file', 'info', 6000);
         } else {
+          if (onTimeline) {
+            commit((prev) => ({
+              ...prev,
+              clips: prev.clips.filter((c) => !mediaPathsEqual(c.videoPath, assetPath)),
+              audioClips: (prev.audioClips ?? []).filter((a) => !mediaPathsEqual(a.audioPath, assetPath)),
+            }));
+          }
           await handleLoadFromWorkspace();
-          setActivityBanner({ text: 'Removed from project library', kind: 'success' });
-          activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 4000);
+          showBanner('Removed from project library', 'success', 4000);
         }
       } catch (e) {
-        setActivityBanner({ text: String(e).slice(0, 160), kind: 'info' });
-        activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
+        showBanner(String(e).slice(0, 160), 'info', 6000);
       }
     },
     [
@@ -2012,14 +1987,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         isVideoMediaPath(path);
       const canTimeline = isImage || isAudio || isVideo || isTimelineMediaPath(path);
       const shortLabel = fileBase.length > 52 ? `${fileBase.slice(0, 49)}…` : fileBase;
-      const announce = (text: string, kind: 'info' | 'success') => {
-        if (activityBannerTimeoutRef.current) clearTimeout(activityBannerTimeoutRef.current);
-        setActivityBanner({ text, kind });
-        activityBannerTimeoutRef.current = setTimeout(() => {
-          setActivityBanner(null);
-          activityBannerTimeoutRef.current = null;
-        }, 5000);
-      };
+      const announce = (text: string, kind: 'info' | 'success') => showBanner(text, kind, 5000);
       // Check before importing, so a missing or damaged file does not end up in the library either.
       if (canTimeline && !isImage && (await probeDuration(path)) == null) {
         const text = `Could not read this file — ${shortLabel}`;
@@ -2191,9 +2159,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   const showNotice = (text: string) => {
     if (!text) return;
-    if (activityBannerTimeoutRef.current) clearTimeout(activityBannerTimeoutRef.current);
-    setActivityBanner({ text, kind: 'info' });
-    activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 5000);
+    showBanner(text, 'info', 5000);
   };
 
   // A project from the start page: lay out its footage, then hand the request to the agent.
