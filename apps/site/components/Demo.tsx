@@ -1,8 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
-/** The demo film: plays muted while on screen, or from the start with sound on request. */
+/** Loop the lightweight preview. Load the full walkthrough only on request. */
 export function Demo() {
   const video = useRef<HTMLVideoElement>(null);
   const [sound, setSound] = useState(false);
@@ -27,9 +28,11 @@ export function Demo() {
     <div className="demo" id="demo">
       <video
         ref={video}
-        src="/media/demo.mp4"
-        poster="/media/demo.webp"
-        aria-label="Demo: one request at a time, Sam cuts a podcast into clips, then makes a chart, a map, a 3D phone, a title, a thumbnail and sound effects"
+        src={sound ? "/media/demo.mp4" : "/media/alpine.mp4"}
+        poster={sound ? "/media/demo.webp" : "/media/alpine.webp"}
+        aria-label={sound
+          ? "Full demo of Sam editing video and creating graphics"
+          : "Animated Sam preview showing three mountain photos edited into a film with titles"}
         muted={!sound}
         controls={sound}
         loop
@@ -43,14 +46,14 @@ export function Demo() {
             const v = video.current;
             if (!v) return;
             theirs.current = true;
-            setSound(true);
+            flushSync(() => setSound(true));
             v.muted = false;
             v.currentTime = 0;
             v.play().catch(() => {});
           }}
         >
           <svg width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden><path d="M3 1l10 6-10 6z" /></svg>
-          Watch with sound
+          Watch the full demo with sound
         </button>
       )}
     </div>

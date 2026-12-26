@@ -27,7 +27,7 @@ The per-agent setup commands are in `lib/agents.ts`.
 
 ## Media
 
-- `public/media/demo.mp4` and `demo.webp`: the hero film (16:9, with sound) and its poster.
+- `public/media/demo.mp4` and `demo.webp`: the full demo with sound and its poster. The homepage first plays the silent Alpine Light preview (`alpine.mp4` and `alpine.webp`).
 - `public/media/take.mp4`, `cut.mp4`, `trim.mp4`, `drip.mp4` and the `.webp` posters: vertical example clips for "Try asking" and the before/after. Their caption timings are in `lib/captions.ts`.
 - `public/images/editor.webp`: Mac app screenshot (from `editor.png`).
 - `public/images/og.png`: 1200x630 share image.
