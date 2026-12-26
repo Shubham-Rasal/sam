@@ -70,9 +70,9 @@ function wire(t: TaskRecord, pollIntervalMs: number) {
 }
 
 function pollFor(t: TaskRecord) {
-  // Short jobs answer sooner; long renders don't need chatter.
+  // A finished job sits unseen until the next poll, so ask often at first and never wait more than 2 s.
   const age = Date.now() - Date.parse(t.createdAt);
-  return age < 60_000 ? 2000 : 10_000;
+  return Math.min(2000, Math.max(250, Math.round(age / 10)));
 }
 
 /** Whether the request that reached this handler may be answered with a task. */
@@ -132,7 +132,7 @@ export async function runJob(
       touch({ status: 'failed', statusMessage: `${label}: failed`, error: { code: -32603, message } });
     }
   });
-  return { resultType: 'task', ...wire(t, 2000) };
+  return { resultType: 'task', ...wire(t, pollFor(t)) };
 }
 
 export function errorResult(e: unknown): CallToolResult {
