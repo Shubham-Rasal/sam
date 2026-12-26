@@ -712,8 +712,13 @@ async function contactSheets(f: string, duration: number, every: number, portrai
     if (step > every + 1e-6) content.push({ type: 'text', text: `Showing one frame every ${step.toFixed(2)} s, not ${every}: six sheets is the most one call returns. Pass from/to for a closer look.` });
     for (let s = 0; s * cols * rows < times.length; s++) {
       const page = times.slice(s * cols * rows, (s + 1) * cols * rows);
-      await Promise.all(page.map((t, i) =>
-        run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', Math.min(t, Math.max(0, duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cell}:-2${TO_JPEG}`, '-q:v', '4', join(tmp, `s${s}_${String(i).padStart(3, '0')}.jpg`)])));
+      // A few at a time, one decoder thread each: a sheet used to start one ffmpeg per frame, up to 32, each with a thread per core.
+      const queue = [...page.entries()];
+      const grab = ([i, t]: [number, number]) =>
+        run(need('ffmpeg'), ['-hide_banner', '-y', '-threads', '1', '-ss', Math.min(t, Math.max(0, duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cell}:-2${TO_JPEG}`, '-q:v', '4', join(tmp, `s${s}_${String(i).padStart(3, '0')}.jpg`)]);
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        for (let x; (x = queue.shift()); ) await grab(x);
+      }));
       const sheet = join(tmp, `sheet${s}.jpg`);
       await run(need('ffmpeg'), ['-hide_banner', '-y', '-framerate', '1', '-i', join(tmp, `s${s}_%03d.jpg`), '-vf', `tile=${cols}x${rows}:padding=6:color=black`, '-frames:v', '1', '-q:v', '4', sheet]);
       content.push({ type: 'text', text: `${cols} across, left to right then down: ${page.map((t) => t.toFixed(2)).join(', ')} s` });
