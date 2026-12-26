@@ -11,13 +11,13 @@ import { randomUUID } from 'node:crypto';
 import { ipcMain } from 'electron';
 import type { BrowserWindow } from 'electron';
 import { hybridSearch, getAssetByPath, getTranscriptsForAsset } from '../database';
-import type { SilenceRegion } from './silence-detection';
+import { detectSilenceRegions, type SilenceRegion } from './silence-detection';
 import { transcribeMediaFileRange } from './transcribe-media-range';
 import { getMediaDurationSec } from './video-understanding-service';
 import { generateEmbedding } from './embedding-service';
 import { parse } from 'node-html-parser';
 import type { Clip, EditSpec } from '../editor/types';
-import { createDefaultTracks, } from '../editor/spec-utils';
+import { createDefaultTracks } from '../editor/spec-utils';
 import { getClipTimelineEndSec } from '../editor/media-utils';
 import { getBridgeEditType, validateBridgeEditBody } from '../shared/edit-commands';
 import { computeSpecMetrics } from '../shared/spec-metrics';
@@ -132,6 +132,12 @@ function sendEditToRenderer(type: string, params: unknown): Promise<AgentEditRes
   });
 }
 
+async function readBody(req: http.IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  // Joined before decoding, so a letter split across two chunks survives.
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 async function handleSearchAssets(query: string): Promise<string> {
   let embedding: Float32Array | undefined;
@@ -366,28 +372,6 @@ function resolveMediaPathByClipId(spec: EditSpec, clipId: string): { path: strin
   return null;
 }
 
-function parseSilenceDetectStderr(stderr: string): SilenceRegion[] {
-  const sections: SilenceRegion[] = [];
-  let pendingStart: number | null = null;
-  const lines = stderr.split('\n');
-  for (const line of lines) {
-    const mStart = /silence_start:\s*([\d.]+)/.exec(line);
-    if (mStart) {
-      pendingStart = parseFloat(mStart[1]);
-      continue;
-    }
-    const mEnd = /silence_end:\s*([\d.]+)/.exec(line);
-    if (mEnd && pendingStart != null) {
-      const end = parseFloat(mEnd[1]);
-      const durMatch = /silence_duration:\s*([\d.]+)/.exec(line);
-      const duration = durMatch ? parseFloat(durMatch[1]) : end - pendingStart;
-      sections.push({ start: pendingStart, end, duration });
-      pendingStart = null;
-    }
-  }
-  return sections;
-}
-
 async function handleFindSilentSections(
   mediaPath: string,
   opts?: { minSilenceDurationSec?: number; noiseDb?: number }
@@ -396,25 +380,11 @@ async function handleFindSilentSections(
   if (!fs.existsSync(mediaPath)) throw new Error(`File not found: ${mediaPath}`);
   const d = opts?.minSilenceDurationSec ?? 0.5;
   const noise = opts?.noiseDb ?? -50;
-  const af = `silencedetect=noise=${noise}dB:d=${d}`;
-
-  const stderr = await new Promise<string>((resolve, reject) => {
-    const proc = spawn('ffmpeg', ['-hide_banner', '-nostats', '-i', mediaPath, '-af', af, '-f', 'null', '-']);
-    let err = '';
-    proc.stderr?.on('data', (chunk) => {
-      err += chunk.toString();
-    });
-    proc.on('error', reject);
-    proc.on('close', (code) => {
-      if (code !== 0 && code != null) {
-        reject(new Error(err || `ffmpeg exited ${code}`));
-        return;
-      }
-      resolve(err);
-    });
+  const sections = await detectSilenceRegions('ffmpeg', {
+    filePath: mediaPath,
+    minSilenceDuration: d,
+    noiseThresholdDb: noise,
   });
-
-  const sections = parseSilenceDetectStderr(stderr);
   return { path: mediaPath, minSilenceDurationSec: d, noiseDb: noise, sections };
 }
 
@@ -515,8 +485,7 @@ export function startBridge(win: BrowserWindow): void {
       if (pathname === '/mcp' || pathname.startsWith('/mcp/')) {
         let parsedBody: unknown;
         if (req.method === 'POST') {
-          let raw = '';
-          for await (const chunk of req) raw += chunk;
+          const raw = await readBody(req);
           try { parsedBody = raw ? JSON.parse(raw) : undefined; } catch { parsedBody = undefined; }
         }
         await handleMcpRequest(req, res, parsedBody);
@@ -631,8 +600,7 @@ export function startBridge(win: BrowserWindow): void {
 
       // POST /api/fetch-url
       if (pathname === '/api/fetch-url' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
+        const body = await readBody(req);
         const { url: fetchUrl } = JSON.parse(body) as { url: string };
         const text = await handleFetchUrl(fetchUrl);
         res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -642,8 +610,7 @@ export function startBridge(win: BrowserWindow): void {
 
       // POST /api/search-web
       if (pathname === '/api/search-web' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
+        const body = await readBody(req);
         const { query } = JSON.parse(body) as { query: string };
         const result = await handleSearchWeb(query);
         setJson(result);
@@ -710,8 +677,7 @@ export function startBridge(win: BrowserWindow): void {
 
       // POST /api/extract-frame  { path, timeSeconds }
       if (pathname === '/api/extract-frame' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
+        const body = await readBody(req);
         const { path: videoPath, timeSeconds } = JSON.parse(body) as {
           path: string;
           timeSeconds: number;
@@ -723,8 +689,7 @@ export function startBridge(win: BrowserWindow): void {
 
       // POST /api/extract-video-clip  { path, startSeconds, endSeconds, outputBasename? }
       if (pathname === '/api/extract-video-clip' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
+        const body = await readBody(req);
         const parsed = JSON.parse(body) as {
           path: string;
           startSeconds: number;
@@ -743,8 +708,7 @@ export function startBridge(win: BrowserWindow): void {
 
       // POST /api/find-silent-sections  { path?, clipId?, minSilenceDuration?, noiseThresholdDb? }
       if (pathname === '/api/find-silent-sections' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
+        const body = await readBody(req);
         let parsed: {
           path?: string;
           clipId?: string;
@@ -785,8 +749,7 @@ export function startBridge(win: BrowserWindow): void {
       // POST /api/remove-silence  { clipId, noiseThresholdDb?, minSilenceDuration?, padding? }
       // Detects silence with ffmpeg then applies cuts via the renderer edit system.
       if (pathname === '/api/remove-silence' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
+        const body = await readBody(req);
         let parsed: {
           clipId?: string;
           noiseThresholdDb?: number;
@@ -846,8 +809,7 @@ export function startBridge(win: BrowserWindow): void {
 
       // POST /api/transcribe  { path, clipStart?, clipEnd?, modelName? }
       if (pathname === '/api/transcribe' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
+        const body = await readBody(req);
         try {
           const parsed = JSON.parse(body) as {
             path?: string;
@@ -869,8 +831,7 @@ export function startBridge(win: BrowserWindow): void {
 
       // POST /api/batch-edit — multiple validated edits, sequential ack with final metrics
       if (pathname === '/api/batch-edit' && req.method === 'POST') {
-        let body = '';
-        for await (const chunk of req) body += chunk;
+        const body = await readBody(req);
         let parsed: { operations?: Array<{ path: string; body?: string }> };
         try {
           parsed = JSON.parse(body || '{}') as { operations?: Array<{ path: string; body?: string }> };
@@ -915,8 +876,7 @@ export function startBridge(win: BrowserWindow): void {
 
       // Editor mutations - forward to renderer (validated via shared edit-commands)
       if (req.method === 'POST' && getBridgeEditType(pathname)) {
-        let body = '';
-        for await (const chunk of req) body += chunk;
+        const body = await readBody(req);
         const validated = validateBridgeEditBody(pathname, body);
         if (validated.ok === false) {
           setJson(JSON.stringify({ error: validated.error }), 400);

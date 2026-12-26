@@ -570,50 +570,6 @@ body {
   background: light-dark(#e5e5e5, #000);
 }
 
-.timestamp {
-  position: absolute;
-  bottom: 0.4rem;
-  left: 0.4rem;
-  background: rgba(0, 0, 0, 0.5);
-  color: light-dark(rgba(0, 0, 0, 0.9), rgba(255, 255, 255, 0.9));
-  padding: 0.2rem 0.45rem;
-  border-radius: 3px;
-  font-size: 0.6875rem;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  backdrop-filter: blur(6px);
-}
-
-.media-info {
-  padding: 0.55rem 0.7rem 0.7rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.3rem;
-}
-
-.close {
-  position: absolute;
-  top: 1rem;
-  right: 1rem;
-  font-size: 2rem;
-  font-weight: bold;
-  color: white;
-  cursor: pointer;
-  z-index: 1001;
-  width: 40px;
-  height: 40px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: light-dark(rgba(229, 229, 229, 0.7), rgba(0, 0, 0, 0.7));
-  border-radius: 50%;
-  transition: background 0.2s;
-}
-
-.close:hover {
-  background: light-dark(rgba(229, 229, 229, 0.9), rgba(0, 0, 0, 0.9));
-}
-
 /* Scrollbar styling */
 ::-webkit-scrollbar {
   width: 10px;
@@ -2489,7 +2445,7 @@ body {
     gap: 2px;
   }
 
-  .editor-transport-btn {
+  .editor-transport .editor-transport-btn {
     width: 26px;
   }
 }
@@ -2869,17 +2825,6 @@ body {
   flex: 1 1 auto;
   overflow: hidden;
   border-bottom: 1px solid light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.06));
-}
-
-@media (max-width: 640px) {
-  .editor-spec-overlay-body {
-    grid-template-columns: 1fr;
-  }
-
-  .editor-spec-overlay-panel--render {
-    border-top: 1px solid light-dark(rgba(0, 0, 0, 0.08), rgba(255, 255, 255, 0.08));
-    border-left: none;
-  }
 }
 
 .editor-spec-overlay-panel {

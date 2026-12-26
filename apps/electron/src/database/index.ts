@@ -57,6 +57,11 @@ export function initDatabase(): Database.Database {
   // Migration: add caption_id and keyframe type to embeddings (for existing DBs)
   migrateToKeyframeEmbeddings(db);
 
+  // Assets tables older than v3 have no workspace_id yet; the v3 migration adds it and this index.
+  if ((db.prepare('PRAGMA table_info(assets)').all() as Array<{ name: string }>).some((c) => c.name === 'workspace_id')) {
+    db.exec('CREATE INDEX IF NOT EXISTS idx_assets_workspace ON assets(workspace_id)');
+  }
+
   // Check and update schema version
   const versionRow = db.prepare('SELECT version FROM schema_version ORDER BY version DESC LIMIT 1').get() as { version: number } | undefined;
   
@@ -315,35 +320,15 @@ export function migrateToKeyframeEmbeddings(database: Database.Database): void {
   }
 }
 
-function rebuildVecCombined(database: Database.Database): void {
-  database.exec('DROP TABLE IF EXISTS vec_combined');
-  database.exec(`CREATE VIRTUAL TABLE vec_combined USING vec0(embedding float[${EMBEDDING_DIM}])`);
+function rebuildVecTable(database: Database.Database, table: string, embeddingType: string): void {
+  database.exec(`DROP TABLE IF EXISTS ${table}`);
+  database.exec(`CREATE VIRTUAL TABLE ${table} USING vec0(embedding float[${EMBEDDING_DIM}])`);
   const rows = database
     .prepare(
-      `SELECT id, embedding FROM embeddings WHERE embedding_type = 'combined' AND dimension = ?`
+      `SELECT id, embedding FROM embeddings WHERE embedding_type = ? AND dimension = ?`
     )
-    .all(EMBEDDING_DIM) as Array<{ id: number; embedding: Buffer }>;
-  const ins = database.prepare('INSERT INTO vec_combined(rowid, embedding) VALUES (?, ?)');
-  for (const row of rows) {
-    const emb = new Float32Array(
-      row.embedding.buffer,
-      row.embedding.byteOffset,
-      row.embedding.byteLength / 4
-    );
-    if (emb.length !== EMBEDDING_DIM) continue;
-    ins.run(row.id, emb);
-  }
-}
-
-function rebuildVecKeyframes(database: Database.Database): void {
-  database.exec('DROP TABLE IF EXISTS vec_keyframes');
-  database.exec(`CREATE VIRTUAL TABLE vec_keyframes USING vec0(embedding float[${EMBEDDING_DIM}])`);
-  const rows = database
-    .prepare(
-      `SELECT id, embedding FROM embeddings WHERE embedding_type = 'keyframe' AND dimension = ?`
-    )
-    .all(EMBEDDING_DIM) as Array<{ id: number; embedding: Buffer }>;
-  const ins = database.prepare('INSERT INTO vec_keyframes(rowid, embedding) VALUES (?, ?)');
+    .all(embeddingType, EMBEDDING_DIM) as Array<{ id: number; embedding: Buffer }>;
+  const ins = database.prepare(`INSERT INTO ${table}(rowid, embedding) VALUES (?, ?)`);
   for (const row of rows) {
     const emb = new Float32Array(
       row.embedding.buffer,
@@ -369,30 +354,20 @@ function ensureVecTriggers(database: Database.Database): void {
 }
 
 function syncVecEmbeddingsIfNeeded(database: Database.Database): void {
-  const expectedC =
-    (
+  for (const [table, embeddingType] of [
+    ['vec_combined', 'combined'],
+    ['vec_keyframes', 'keyframe'],
+  ]) {
+    const expected = (
       database
-        .prepare(`SELECT COUNT(*) as c FROM embeddings WHERE embedding_type = 'combined' AND dimension = ?`)
-        .get(EMBEDDING_DIM) as { c: number }
-    ).c ?? 0;
-  const actualC = (database.prepare(`SELECT COUNT(*) as c FROM vec_combined`).get() as { c: number }).c ?? 0;
-  if (expectedC !== actualC) {
-    console.log('[Database] Rebuilding vec_combined (rows:', actualC, '→', expectedC, ')');
-    rebuildVecCombined(database);
-    ensureVecTriggers(database);
-  }
-
-  const expectedK =
-    (
-      database
-        .prepare(`SELECT COUNT(*) as c FROM embeddings WHERE embedding_type = 'keyframe' AND dimension = ?`)
-        .get(EMBEDDING_DIM) as { c: number }
-    ).c ?? 0;
-  const actualK = (database.prepare(`SELECT COUNT(*) as c FROM vec_keyframes`).get() as { c: number }).c ?? 0;
-  if (expectedK !== actualK) {
-    console.log('[Database] Rebuilding vec_keyframes (rows:', actualK, '→', expectedK, ')');
-    rebuildVecKeyframes(database);
-    ensureVecTriggers(database);
+        .prepare('SELECT COUNT(*) as c FROM embeddings WHERE embedding_type = ? AND dimension = ?')
+        .get(embeddingType, EMBEDDING_DIM) as { c: number }
+    ).c;
+    const actual = (database.prepare(`SELECT COUNT(*) as c FROM ${table}`).get() as { c: number }).c;
+    if (expected !== actual) {
+      console.log(`[Database] Rebuilding ${table} (rows: ${actual} → ${expected})`);
+      rebuildVecTable(database, table, embeddingType);
+    }
   }
 }
 
@@ -410,9 +385,8 @@ function ensureVecTables(database: Database.Database): void {
   if (!hasKeyframes) {
     database.exec(`CREATE VIRTUAL TABLE vec_keyframes USING vec0(embedding float[${EMBEDDING_DIM}])`);
   }
-  if (!hasCombined || !hasKeyframes) {
-    ensureVecTriggers(database);
-  }
+  // Always: rebuilding the embeddings table in a migration drops its triggers.
+  ensureVecTriggers(database);
   syncVecEmbeddingsIfNeeded(database);
 }
 
@@ -1066,7 +1040,7 @@ export function storeEmbedding(
   embeddingType: Embedding['embedding_type']
 ): void {
   const database = getDatabase();
-  const buffer = Buffer.from(embedding.buffer);
+  const buffer = Buffer.from(embedding.buffer, embedding.byteOffset, embedding.byteLength);
 
   if (captionId != null) {
     database.prepare('DELETE FROM embeddings WHERE caption_id = ?').run(captionId);

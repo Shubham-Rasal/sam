@@ -102,7 +102,6 @@ CREATE TABLE IF NOT EXISTS schema_version (
 
 -- Indexes for faster queries
 CREATE INDEX IF NOT EXISTS idx_assets_path ON assets(path);
-CREATE INDEX IF NOT EXISTS idx_assets_workspace ON assets(workspace_id);
 CREATE INDEX IF NOT EXISTS idx_assets_status ON assets(processing_status);
 CREATE INDEX IF NOT EXISTS idx_workspaces_path ON workspaces(folder_path);
 CREATE INDEX IF NOT EXISTS idx_tags_asset_id ON tags(asset_id);

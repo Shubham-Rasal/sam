@@ -72,8 +72,7 @@ export async function detectSilenceRegions(
     proc.stdout.resume(); // drain stdout (it's /dev/null output but let's be safe)
 
     proc.on('error', reject);
-    proc.on('close', () => {
-      // Some ffmpeg versions exit non-zero with -f null, but the silencedetect output is still there.
+    proc.on('close', (code) => {
       const stderr = Buffer.concat(stderrChunks).toString('utf-8');
       const regions: SilenceRegion[] = [];
 
@@ -81,10 +80,11 @@ export async function detectSilenceRegions(
 
       for (const line of stderr.split('\n')) {
         // silence_start: 3.5
-        const startMatch = /silence_start:\s*([\d.]+)/.exec(line);
+        const startMatch = /silence_start:\s*(-?[\d.]+)/.exec(line);
         if (startMatch) {
-          // Convert relative time (from -ss offset) back to source-file seconds
-          pendingStart = parseFloat(startMatch[1]) + clipStart;
+          // Convert relative time (from -ss offset) back to source-file seconds. ffmpeg can report a
+          // start slightly below zero for silence at the very beginning.
+          pendingStart = Math.max(0, parseFloat(startMatch[1])) + clipStart;
           continue;
         }
 
@@ -100,6 +100,11 @@ export async function detectSilenceRegions(
         }
       }
 
+      // Some ffmpeg versions exit non-zero with -f null, but the silencedetect output is still there.
+      if (code && regions.length === 0) {
+        reject(new Error(stderr.trim().split('\n').pop() || `ffmpeg exited ${code}`));
+        return;
+      }
       resolve(regions);
     });
   });
