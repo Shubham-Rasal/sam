@@ -4,7 +4,7 @@ import { getCaptionStyleProps } from './caption-styles';
 import { resolveFontFamilyCss } from './project-fonts';
 
 /** Preset layout → anchor point (% of composition), used when migrating legacy clips. */
-export function presetToPercent(
+function presetToPercent(
   position: TextPosition,
   align: TextAlign
 ): { x: number; y: number } {
@@ -22,7 +22,7 @@ export function presetToPercent(
 }
 
 /** Legacy anchor from position / align / x / y only (no previewX / previewY). */
-export function legacyTextClipAnchorPercent(tc: TextClip): { x: number; y: number } {
+function legacyTextClipAnchorPercent(tc: TextClip): { x: number; y: number } {
   const position = tc.position ?? 'bottom';
   const align = tc.align ?? 'center';
   if (tc.x != null && tc.y != null) {

@@ -21,7 +21,7 @@ import { getTextTracks } from './spec-utils';
 import { parseBracketKaraokeText } from './bracket-karaoke';
 import { BracketKaraokeWordRow, KaraokeWordRow } from './KaraokeWordRow';
 import { getTextClipInnerLayoutStyle, getTextClipTypographyStyle } from './text-clip-layout';
-import { ClipPropertyRow, InspectorSection, clamp, toPixels, toPercent } from './inspector-fields';
+import { ClipPropertyRow, CropSection, InspectorSection, clamp, toPixels, toPercent } from './inspector-fields';
 import { PreviewFrame } from './preview-frame';
 import { PREVIEW_FRAME_HEIGHT, PREVIEW_FRAME_WIDTH } from './preview-constants';
 
@@ -35,8 +35,6 @@ interface CaptionOverlayInspectorProps {
   /** After a font file is copied into `.sam/fonts/` and registered on the spec. */
   onProjectFontImported?: (entry: ProjectFontEntry) => void;
 }
-
-const toCropPercent = (value: number) => clamp(value, 0, 45);
 
 type TextInspectorTab = 'picture' | 'text';
 
@@ -179,13 +177,6 @@ export const CaptionOverlayInspector: React.FC<CaptionOverlayInspectorProps> = (
   const positionXPx = toPixels(previewX, PREVIEW_FRAME_WIDTH);
   const positionYPx = toPixels(previewY, PREVIEW_FRAME_HEIGHT);
   const scalePercent = Math.round((item.previewScale ?? 1) * 100);
-  const crop = {
-    left: item.crop?.left ?? 0,
-    right: item.crop?.right ?? 0,
-    top: item.crop?.top ?? 0,
-    bottom: item.crop?.bottom ?? 0,
-  };
-  const hasCrop = crop.left > 0 || crop.right > 0 || crop.top > 0 || crop.bottom > 0;
 
   return (
     <div className="editor-caption-inspector">
@@ -246,89 +237,7 @@ export const CaptionOverlayInspector: React.FC<CaptionOverlayInspectorProps> = (
             />
           </InspectorSection>
 
-          <InspectorSection
-            title="Crop"
-            action={
-              hasCrop ? (
-                <button
-                  type="button"
-                  className="editor-inspector-reset-btn"
-                  onClick={() => onChange({ crop: { left: 0, right: 0, top: 0, bottom: 0 } })}
-                >
-                  Reset
-                </button>
-              ) : null
-            }
-          >
-            <ClipPropertyRow
-              label="Left"
-              value={crop.left}
-              unit="%"
-              decimals={1}
-              step={0.5}
-              min={0}
-              max={45}
-              onChange={(next) =>
-                onChange({
-                  crop: {
-                    ...crop,
-                    left: toCropPercent(next),
-                  },
-                })
-              }
-            />
-            <ClipPropertyRow
-              label="Right"
-              value={crop.right}
-              unit="%"
-              decimals={1}
-              step={0.5}
-              min={0}
-              max={45}
-              onChange={(next) =>
-                onChange({
-                  crop: {
-                    ...crop,
-                    right: toCropPercent(next),
-                  },
-                })
-              }
-            />
-            <ClipPropertyRow
-              label="Top"
-              value={crop.top}
-              unit="%"
-              decimals={1}
-              step={0.5}
-              min={0}
-              max={45}
-              onChange={(next) =>
-                onChange({
-                  crop: {
-                    ...crop,
-                    top: toCropPercent(next),
-                  },
-                })
-              }
-            />
-            <ClipPropertyRow
-              label="Bottom"
-              value={crop.bottom}
-              unit="%"
-              decimals={1}
-              step={0.5}
-              min={0}
-              max={45}
-              onChange={(next) =>
-                onChange({
-                  crop: {
-                    ...crop,
-                    bottom: toCropPercent(next),
-                  },
-                })
-              }
-            />
-          </InspectorSection>
+          <CropSection crop={item.crop} onChange={(next) => onChange({ crop: next })} />
         </>
       )}
 
@@ -421,7 +330,7 @@ export const CaptionOverlayInspector: React.FC<CaptionOverlayInspectorProps> = (
                 }}
               >
                 <option value="">Style default</option>
-                {(Object.keys(BUILTIN_FONT_LABELS) as string[]).map((id) => (
+                {Object.keys(BUILTIN_FONT_LABELS).map((id) => (
                   <option key={id} value={id}>
                     {BUILTIN_FONT_LABELS[id]}
                   </option>
@@ -601,11 +510,9 @@ export const CaptionOverlayInspector: React.FC<CaptionOverlayInspectorProps> = (
                     onChange={(e) => {
                       const n = parseInt(e.target.value, 10);
                       if (Number.isNaN(n) || n < 0) return;
-                      const a = item.animation;
-                      if (!a) return;
                       const next: TextClipAnimation = {
-                        type: a.type,
-                        durationFrames: a.durationFrames,
+                        type: anim.type,
+                        durationFrames: anim.durationFrames,
                       };
                       if (n > 0) next.exitDurationFrames = n;
                       onChange({ animation: next });

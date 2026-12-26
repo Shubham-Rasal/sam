@@ -106,43 +106,37 @@ export function getEndFadeFrames(clip: Clip): number {
   return Math.min(Math.round((t.durationSeconds ?? 0.5) * FPS), clipFrameRange(clip).duration);
 }
 
-function transitionPresentationForType(
-  type: TransitionType,
-  width: number,
-  height: number
-): TransitionPresentation<Record<string, unknown>> {
+function presentationForType(type: TransitionType, width: number, height: number) {
   switch (type) {
-    case 'none':
-    case 'crossfade':
-    case 'fade':
-    case 'dissolve':
-      return fade() as TransitionPresentation<Record<string, unknown>>;
     case 'slide_left':
-      return slide({ direction: 'from-right' }) as TransitionPresentation<Record<string, unknown>>;
+      return slide({ direction: 'from-right' });
     case 'slide_right':
-      return slide({ direction: 'from-left' }) as TransitionPresentation<Record<string, unknown>>;
+      return slide({ direction: 'from-left' });
     case 'slide_up':
-      return slide({ direction: 'from-bottom' }) as TransitionPresentation<Record<string, unknown>>;
+      return slide({ direction: 'from-bottom' });
     case 'slide_down':
-      return slide({ direction: 'from-top' }) as TransitionPresentation<Record<string, unknown>>;
+      return slide({ direction: 'from-top' });
     case 'wipe_left':
-      return wipe({ direction: 'from-right' }) as TransitionPresentation<Record<string, unknown>>;
+      return wipe({ direction: 'from-right' });
     case 'wipe_right':
-      return wipe({ direction: 'from-left' }) as TransitionPresentation<Record<string, unknown>>;
+      return wipe({ direction: 'from-left' });
     case 'wipe_up':
-      return wipe({ direction: 'from-bottom' }) as TransitionPresentation<Record<string, unknown>>;
+      return wipe({ direction: 'from-bottom' });
     case 'wipe_down':
-      return wipe({ direction: 'from-top' }) as TransitionPresentation<Record<string, unknown>>;
+      return wipe({ direction: 'from-top' });
     case 'zoom':
-      return iris({ width, height }) as TransitionPresentation<Record<string, unknown>>;
+      return iris({ width, height });
     case 'rotate':
-      return clockWipe({ width, height }) as TransitionPresentation<Record<string, unknown>>;
+      return clockWipe({ width, height });
     case 'flip':
-      return flip() as TransitionPresentation<Record<string, unknown>>;
-    default:
-      return fade() as TransitionPresentation<Record<string, unknown>>;
+      return flip();
+    default: // none, crossfade, fade, dissolve
+      return fade();
   }
 }
+
+const transitionPresentationForType = (type: TransitionType, width: number, height: number) =>
+  presentationForType(type, width, height) as TransitionPresentation<Record<string, unknown>>;
 
 interface ClipVideoInnerProps {
   clip: Clip;

@@ -21,7 +21,7 @@ function clipCoversTime(clip: Clip, t: number): boolean {
 }
 
 /** Topmost video clip at time (same stacking as MainComposition). */
-export function getFrontmostVideoClipAtTime(spec: EditSpec, t: number): Clip | null {
+function getFrontmostVideoClipAtTime(spec: EditSpec, t: number): Clip | null {
   const tracks = getVideoTracksCompositionOrder(spec);
   for (let ti = tracks.length - 1; ti >= 0; ti--) {
     const track = tracks[ti]!;
@@ -116,10 +116,9 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
           nextCrop.bottom = Math.max(0, Math.min(100 - state.initialCrop.top - MIN_VISIBLE_PCT, state.initialCrop.bottom - d));
         }
         onClipChange(state.clipId, { crop: nextCrop });
-        return;
       }
     },
-    [onClipChange, spec.clips, spec]
+    [onClipChange, spec]
   );
 
   useEffect(() => {
@@ -255,66 +254,19 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
               to .editor-draggable-video-frame (full inset) and start a *move* drag — feels like the
               video is sliding inside the frame instead of cropping.
             */}
-            <div
-              className="editor-draggable-video-crop-mask-segment"
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                top: 0,
-                height: `${crop.top}%`,
-                pointerEvents: 'auto',
-                cursor: 'default',
-              }}
-              onMouseDown={(e) => {
-                e.stopPropagation();
-              }}
-            />
-            <div
-              className="editor-draggable-video-crop-mask-segment"
-              style={{
-                position: 'absolute',
-                left: 0,
-                width: `${crop.left}%`,
-                top: `${crop.top}%`,
-                bottom: `${crop.bottom}%`,
-                pointerEvents: 'auto',
-                cursor: 'default',
-              }}
-              onMouseDown={(e) => {
-                e.stopPropagation();
-              }}
-            />
-            <div
-              className="editor-draggable-video-crop-mask-segment"
-              style={{
-                position: 'absolute',
-                right: 0,
-                width: `${crop.right}%`,
-                top: `${crop.top}%`,
-                bottom: `${crop.bottom}%`,
-                pointerEvents: 'auto',
-                cursor: 'default',
-              }}
-              onMouseDown={(e) => {
-                e.stopPropagation();
-              }}
-            />
-            <div
-              className="editor-draggable-video-crop-mask-segment"
-              style={{
-                position: 'absolute',
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: `${crop.bottom}%`,
-                pointerEvents: 'auto',
-                cursor: 'default',
-              }}
-              onMouseDown={(e) => {
-                e.stopPropagation();
-              }}
-            />
+            {[
+              { left: 0, right: 0, top: 0, height: `${crop.top}%` },
+              { left: 0, width: `${crop.left}%`, top: `${crop.top}%`, bottom: `${crop.bottom}%` },
+              { right: 0, width: `${crop.right}%`, top: `${crop.top}%`, bottom: `${crop.bottom}%` },
+              { left: 0, right: 0, bottom: 0, height: `${crop.bottom}%` },
+            ].map((edges, i) => (
+              <div
+                key={i}
+                className="editor-draggable-video-crop-mask-segment"
+                style={{ position: 'absolute', ...edges, pointerEvents: 'auto', cursor: 'default' }}
+                onMouseDown={(e) => e.stopPropagation()}
+              />
+            ))}
           </div>
 
           <div

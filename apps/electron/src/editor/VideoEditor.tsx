@@ -60,9 +60,12 @@ import {
   getVideoTracks,
   getTextTracks,
   CAPTIONS_TRACK_ID,
+  addTextTrackWithClips,
+  withCaptionsTrack,
   addTrack,
   getMainVideoTrack,
   isTrackLocked,
+  newItemId,
   deleteTrackFromSpec,
 } from './spec-utils';
 import {
@@ -164,10 +167,6 @@ function useStoredFlag(key: string, initial: boolean): [boolean, () => void] {
   return [on, toggle];
 }
 
-function generateId(): string {
-  return `id_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-}
-
 /** The timeline editor puts its panels on screen a little later, so the player may take some frames to appear. */
 function whenMounted<T>(ref: React.RefObject<T | null>, use: (el: T) => void | (() => void)): () => void {
   let cleanup: (() => void) | undefined;
@@ -222,7 +221,7 @@ function makeClip(
   start: number,
   end: number,
   isImage: boolean,
-  id = generateId()
+  id = newItemId()
 ): { clip: Clip; audio: AudioClip | null } {
   const clip: Clip = {
     id,
@@ -252,7 +251,6 @@ interface SavedProjectState {
   videoAssets: VideoAsset[];
   currentTime?: number;
   timelineZoom?: number;
-  activeTab?: 'timeline' | 'studio';
   inPoint?: number | null;
   outPoint?: number | null;
   aspectRatio?: AspectRatioId;
@@ -260,37 +258,24 @@ interface SavedProjectState {
   outputAudioGain?: number;
 }
 
-/** Stable JSON for dirty detection (excludes playhead `currentTime` so playback does not flash Save). */
-function computeProjectDigest(input: {
+/** "1:02:03.5", "2:03.5" or plain seconds. */
+function parseTimecode(input: string): number | null {
+  const match = input.trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d{1,3})?)$/);
+  if (match) return Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+  const seconds = parseFloat(input);
+  return seconds >= 0 ? seconds : null;
+}
+
+/** Everything a save writes, except the playhead: playback must not flash Save. */
+interface ProjectState {
   spec: EditSpec;
   playgroundSpec: EditSpec;
   videoAssets: VideoAsset[];
   timelineZoom: number;
-  activeTab: 'timeline' | 'studio';
   inPoint: number | null;
   outPoint: number | null;
   aspectRatio: AspectRatioId;
   outputAudioGain: number;
-}): string {
-  const assets = [...input.videoAssets]
-    .map((a) => ({
-      path: a.path,
-      name: a.name,
-      size: a.size ?? null,
-      displayName: a.displayName ?? null,
-    }))
-    .sort((a, b) => a.path.localeCompare(b.path));
-  return JSON.stringify({
-    spec: input.spec,
-    playgroundSpec: input.playgroundSpec,
-    videoAssets: assets,
-    timelineZoom: input.timelineZoom,
-    activeTab: input.activeTab,
-    inPoint: input.inPoint,
-    outPoint: input.outPoint,
-    aspectRatio: input.aspectRatio,
-    outputAudioGain: input.outputAudioGain,
-  });
 }
 
 /** Stable digest for project library list only (autosave assets without touching timeline). */
@@ -307,26 +292,9 @@ function computeAssetsDigest(videoAssets: VideoAsset[]): string {
 }
 
 /** Timeline + UI dirty detection (excludes library list so asset-only edits don't require Save). */
-function computeRestDigest(input: {
-  spec: EditSpec;
-  playgroundSpec: EditSpec;
-  timelineZoom: number;
-  activeTab: 'timeline' | 'studio';
-  inPoint: number | null;
-  outPoint: number | null;
-  aspectRatio: AspectRatioId;
-  outputAudioGain: number;
-}): string {
-  return JSON.stringify({
-    spec: input.spec,
-    playgroundSpec: input.playgroundSpec,
-    timelineZoom: input.timelineZoom,
-    activeTab: input.activeTab,
-    inPoint: input.inPoint,
-    outPoint: input.outPoint,
-    aspectRatio: input.aspectRatio,
-    outputAudioGain: input.outputAudioGain,
-  });
+function computeRestDigest(state: Omit<ProjectState, 'videoAssets'>): string {
+  const { spec, playgroundSpec, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain } = state;
+  return JSON.stringify({ spec, playgroundSpec, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain });
 }
 
 export const VideoEditor: React.FC<VideoEditorProps> = ({
@@ -416,7 +384,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [projectHydrationVersion, setProjectHydrationVersion] = useState(0);
   /** Increment when workspace asset list has settled (or no scanner). */
   const [assetHydrationVersion, setAssetHydrationVersion] = useState(0);
-  const [lastSavedDigest, setLastSavedDigest] = useState<string | null>(null);
   /** Baseline for Save / dirty UI: timeline + layout, not library list. */
   const [lastSavedRestDigest, setLastSavedRestDigest] = useState<string | null>(null);
   /** Baseline for library-only autosave (does not include timeline/spec). */
@@ -465,22 +432,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [aspectRatio, setAspectRatio] = useState<AspectRatioId>('16:9');
   /** Master output volume for preview and export (1 = 100%, same as Remotion gain multiplier). */
   const [outputAudioGain, setOutputAudioGain] = useState(1);
-  const projectDigestInputsRef = useRef<{
-    spec: EditSpec;
-    playgroundSpec: EditSpec;
-    videoAssets: VideoAsset[];
-    timelineZoom: number;
-    activeTab: 'timeline' | 'studio';
-    inPoint: number | null;
-    outPoint: number | null;
-    aspectRatio: AspectRatioId;
-    outputAudioGain: number;
-  }>({
+  const projectDigestInputsRef = useRef<ProjectState>({
     spec: initialSpec,
     playgroundSpec: initialSpec,
     videoAssets: initialVideoAssets,
     timelineZoom: 1,
-    activeTab: 'timeline',
     inPoint: null,
     outPoint: null,
     aspectRatio: '16:9',
@@ -520,7 +476,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [editorLayoutResetSeq, setEditorLayoutResetSeq] = useState(0);
 
   useEffect(() => {
-    setLastSavedDigest(null);
     setLastSavedRestDigest(null);
     setLastSavedAssetsDigest(null);
     setProjectHydrationVersion(0);
@@ -720,7 +675,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       playgroundSpec,
       videoAssets,
       timelineZoom,
-      activeTab: 'timeline',
       inPoint,
       outPoint,
       aspectRatio,
@@ -734,7 +688,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         spec,
         playgroundSpec,
         timelineZoom,
-        activeTab: 'timeline',
         inPoint,
         outPoint,
         aspectRatio,
@@ -762,19 +715,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   useLayoutEffect(() => {
     if (!workspaceFolder || projectHydrationVersion === 0 || assetHydrationVersion === 0) return;
     const inputs = projectDigestInputsRef.current;
-    setLastSavedDigest(computeProjectDigest(inputs));
-    setLastSavedRestDigest(
-      computeRestDigest({
-        spec: inputs.spec,
-        playgroundSpec: inputs.playgroundSpec,
-        timelineZoom: inputs.timelineZoom,
-        activeTab: inputs.activeTab,
-        inPoint: inputs.inPoint,
-        outPoint: inputs.outPoint,
-        aspectRatio: inputs.aspectRatio,
-        outputAudioGain: inputs.outputAudioGain,
-      })
-    );
+    setLastSavedRestDigest(computeRestDigest(inputs));
     setLastSavedAssetsDigest(computeAssetsDigest(inputs.videoAssets));
   }, [workspaceFolder, projectHydrationVersion, assetHydrationVersion]);
 
@@ -790,14 +731,16 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     };
     const result = await window.electronAPI.editor.saveProject(workspaceFolder, state);
     if (!result?.success) throw new Error(result?.error ?? 'The project could not be written');
-    setLastSavedDigest(computeProjectDigest(inputs));
     setLastSavedRestDigest(computeRestDigest(inputs));
     setLastSavedAssetsDigest(computeAssetsDigest(inputs.videoAssets));
   }, [workspaceFolder]);
 
   const handleSave = useCallback(async () => {
-    if (lastSavedDigest === null) return;
-    if (computeProjectDigest(projectDigestInputsRef.current) === lastSavedDigest) return;
+    if (lastSavedRestDigest === null) return;
+    const now = projectDigestInputsRef.current;
+    if (computeRestDigest(now) === lastSavedRestDigest && computeAssetsDigest(now.videoAssets) === lastSavedAssetsDigest) {
+      return;
+    }
     setIsSaving(true);
     try {
       await writeProject();
@@ -807,7 +750,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     } finally {
       setIsSaving(false);
     }
-  }, [lastSavedDigest, writeProject]);
+  }, [lastSavedRestDigest, lastSavedAssetsDigest, writeProject]);
 
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
@@ -1258,20 +1201,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     }
   ) => {
     commit((prev) => {
-      const textTracks = getTextTracks(prev);
-      const hasCaptionsTrack = textTracks.some((t) => t.id === CAPTIONS_TRACK_ID);
-      let tracks = prev.tracks ?? [];
-      if (!hasCaptionsTrack) {
-        const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
-        tracks = [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text' as const, name: 'Captions', order: maxOrder + 1 }];
-      }
-      const trackId = textTracks.find((t) => t.id === CAPTIONS_TRACK_ID)?.id ?? CAPTIONS_TRACK_ID;
       return {
         ...prev,
-        tracks,
+        tracks: withCaptionsTrack(prev.tracks),
         textClips: [
           ...(prev.textClips ?? []),
-          { id: generateId(), trackId, mode: 'block' as const, text, start, end, ...style },
+          { id: newItemId(), trackId: CAPTIONS_TRACK_ID, mode: 'block' as const, text, start, end, ...style },
         ],
       };
     });
@@ -1292,27 +1227,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         fontFamilyId?: string;
       }
     ) => {
-      commit((prev) => {
-        const textTracks = getTextTracks(prev);
-        const hasCaptionsTrack = textTracks.some((t) => t.id === CAPTIONS_TRACK_ID);
-        let tracks = prev.tracks ?? [];
-        if (!hasCaptionsTrack) {
-          const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
-          tracks = [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text' as const, name: 'Captions', order: maxOrder + 1 }];
-        }
-        const trackId = textTracks.find((t) => t.id === CAPTIONS_TRACK_ID)?.id ?? CAPTIONS_TRACK_ID;
-        const position = type === 'lower-third' ? 'bottom' : ('center' as const);
-        return {
-          ...prev,
-          tracks,
-          textClips: [
-            ...(prev.textClips ?? []),
-            { id: generateId(), trackId, mode: 'block' as const, text, start, end, position, ...style },
-          ],
-        };
-      });
+      handleAddCaption(text, start, end, { position: type === 'lower-third' ? 'bottom' : 'center', ...style });
     },
-    [commit]
+    [handleAddCaption]
   );
 
   /** `field` keys one undo step per dragged or typed property. */
@@ -1378,23 +1295,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const handleAddTextClip = useCallback(
     (textClip: Omit<TextClip, 'id'>) => {
       commit((prev) => {
-        const textTracks = getTextTracks(prev);
-        let tracks = prev.tracks ?? [];
-        let resolvedTrackId = textClip.trackId ?? textTracks[0]?.id ?? 'track_text_0';
-        if (textClip.trackId === CAPTIONS_TRACK_ID) {
-          const hasCaptionsTrack = textTracks.some((t) => t.id === CAPTIONS_TRACK_ID);
-          if (!hasCaptionsTrack) {
-            const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
-            tracks = [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text' as const, name: 'Captions', order: maxOrder + 1 }];
-          }
-          resolvedTrackId = CAPTIONS_TRACK_ID;
-        }
+        const trackId = textClip.trackId ?? getTextTracks(prev)[0]?.id ?? 'track_text_0';
         return {
           ...prev,
-          tracks,
+          tracks: trackId === CAPTIONS_TRACK_ID ? withCaptionsTrack(prev.tracks) : prev.tracks,
           textClips: [
             ...(prev.textClips ?? []),
-            { ...textClip, id: generateId(), trackId: resolvedTrackId },
+            { ...textClip, id: newItemId(), trackId },
           ],
         };
       });
@@ -1412,17 +1319,14 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   /** Put a new text layer at the playhead and select it. */
   const insertTextAtPlayhead = useCallback(
     (layer: Partial<TextClip> & { text: string }, lengthSec: number, onCaptionsTrack: boolean) => {
-      const id = generateId();
+      const id = newItemId();
       const start = getPlayhead();
       edit((prev) => {
         let tracks = prev.tracks;
         let trackId = getTextTracks(prev).find((t) => !t.locked && t.id !== CAPTIONS_TRACK_ID)?.id;
         if (onCaptionsTrack || !trackId) {
           trackId = CAPTIONS_TRACK_ID;
-          if (!tracks.some((t) => t.id === CAPTIONS_TRACK_ID)) {
-            const order = Math.max(-1, ...tracks.map((t) => t.order)) + 1;
-            tracks = [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text', name: 'Captions', order }];
-          }
+          tracks = withCaptionsTrack(tracks);
         }
         return {
           ...prev,
@@ -1478,8 +1382,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         showBanner(r.reason, 'info', 4000);
         return;
       }
-      const next = r.spec;
-      commit(next);
+      commit(r.spec);
       setSelectedTrackId((id) => (id === trackId ? null : id));
     },
     [store, commit]
@@ -1489,31 +1392,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     async (videoPath: string) => {
       const entries = await window.electronAPI?.extractSubtitles?.(videoPath) ?? [];
       if (entries.length === 0) return;
-      const tracks = spec.tracks ?? createDefaultTracks();
-      const textTracks = getTextTracks({ ...spec, tracks });
-      const maxOrder = Math.max(-1, ...textTracks.map((t) => t.order));
-      const newTrack = {
-        id: `track_text_${Date.now()}`,
-        type: 'text' as const,
-        name: 'Subtitles',
-        order: maxOrder + 1,
-      };
-      const newClips: TextClip[] = entries.map((e) => ({
-        id: generateId(),
-        trackId: newTrack.id,
-        start: e.start,
-        end: e.end,
-        mode: 'block' as const,
-        text: e.text,
-      }));
-      commit((prev) => ({
-        ...prev,
-        tracks: [...(prev.tracks ?? createDefaultTracks()), newTrack],
-        textClips: [...(prev.textClips ?? []), ...newClips],
-      }));
-      setSelectedTrackId(newTrack.id);
+      const trackId = `track_text_${Date.now()}`;
+      commit((prev) => addTextTrackWithClips(prev, trackId, 'Subtitles', entries));
+      setSelectedTrackId(trackId);
     },
-    [spec]
+    [commit]
   );
 
   /** Local Whisper on the selected timeline clip → new “Transcription” text track. */
@@ -1544,31 +1427,14 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         const speed = clip.speed && clip.speed > 0 ? clip.speed : 1;
         const toTimeline = (sourceSec: number) => clip.timelineStart + (sourceSec - clipStart) / speed;
 
-        const tracks = spec.tracks ?? createDefaultTracks();
-        const textTracks = getTextTracks({ ...spec, tracks });
-        const maxOrder = Math.max(-1, ...textTracks.map((t) => t.order));
-        const newTrack = {
-          id: `track_text_${Date.now()}`,
-          type: 'text' as const,
-          name: 'Transcription',
-          order: maxOrder + 1,
-        };
-
-        const newClips: TextClip[] = segments.map((s) => ({
-          id: generateId(),
-          trackId: newTrack.id,
+        const entries = segments.map((s) => ({
+          text: s.text,
           start: toTimeline(s.start),
           end: s.end > s.start ? toTimeline(s.end) : toTimeline(s.start) + 2,
-          mode: 'block' as const,
-          text: s.text,
         }));
-
-        commit((prev) => ({
-          ...prev,
-          tracks: [...(prev.tracks ?? createDefaultTracks()), newTrack],
-          textClips: [...(prev.textClips ?? []), ...newClips],
-        }));
-        setSelectedTrackId(newTrack.id);
+        const trackId = `track_text_${Date.now()}`;
+        commit((prev) => addTextTrackWithClips(prev, trackId, 'Transcription', entries));
+        setSelectedTrackId(trackId);
 
         showBanner(
           `Transcription complete — ${segments.length} caption${segments.length !== 1 ? 's' : ''} added`,
@@ -1580,7 +1446,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         showBanner(`Transcription failed: ${msg.slice(0, 120)}`, 'info', 8000);
       }
     },
-    [spec, commit, setSelectedTrackId]
+    [commit, setSelectedTrackId]
   );
 
   const handleSetRoughCut = useCallback(
@@ -1618,28 +1484,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     [activeSpec, currentTime, selectedIds, selectedTrackId]
   );
 
-  const parseTimecode = useCallback((s: string): number | null => {
-    const trimmed = s.trim();
-    const match = trimmed.match(/^(\d+):(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?$/);
-    if (match) {
-      const h = parseInt(match[1], 10);
-      const m = parseInt(match[2], 10);
-      const sec = parseInt(match[3], 10);
-      const ms = match[4] ? parseInt(match[4].padEnd(3, '0').slice(0, 3), 10) : 0;
-      return h * 3600 + m * 60 + sec + ms / 1000;
-    }
-    const shortMatch = trimmed.match(/^(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?$/);
-    if (shortMatch) {
-      const m = parseInt(shortMatch[1], 10);
-      const sec = parseInt(shortMatch[2], 10);
-      const ms = shortMatch[3] ? parseInt(shortMatch[3].padEnd(3, '0').slice(0, 3), 10) : 0;
-      return m * 60 + sec + ms / 1000;
-    }
-    const secOnly = parseFloat(trimmed);
-    if (!Number.isNaN(secOnly) && secOnly >= 0) return secOnly;
-    return null;
-  }, []);
-
   const handleTimecodeClick = useCallback(() => {
     setIsEditingTimecode(true);
     setTimecodeInput(formatTimeDisplay(currentTime));
@@ -1663,7 +1507,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         setTimecodeInput('');
       }
     },
-    [timecodeInput, parseTimecode, handleSeek, activeTimelineDuration]
+    [timecodeInput, handleSeek, activeTimelineDuration]
   );
 
   const handleTimecodeBlur = useCallback(() => {
@@ -1672,7 +1516,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       handleSeek(Math.min(time, activeTimelineDuration));
     }
     setIsEditingTimecode(false);
-  }, [timecodeInput, parseTimecode, handleSeek, activeTimelineDuration]);
+  }, [timecodeInput, handleSeek, activeTimelineDuration]);
 
   const handleOutputAudioGainChange = useCallback((gain: number) => {
     setOutputAudioGain(Math.max(0.25, Math.min(8, gain)));
@@ -1986,7 +1830,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
       const now = target.getSpec();
       const droppedOn = now.tracks.find((t) => t.id === trackId);
-      const id = generateId();
+      const id = newItemId();
 
       // A video dropped on an audio row is wanted for its sound only.
       if (isAudio || (isVideo && droppedOn?.type === 'audio')) {
@@ -2270,7 +2114,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                     tracks: free.tracks,
                     audioClips: [
                       ...(prev.audioClips ?? []),
-                      { id: generateId(), trackId: free.trackId, audioPath, start, end, volume: 1 },
+                      { id: newItemId(), trackId: free.trackId, audioPath, start, end, volume: 1 },
                     ],
                   };
                 });
@@ -2488,8 +2332,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
               const trackId = p.trackId as string;
               const r = deleteTrackFromSpec(store.getSpec(), trackId);
               if (!r.ok) throw new Error(r.reason);
-              const next = r.spec;
-              commit(next);
+              commit(r.spec);
               setSelectedTrackId((id) => (id === trackId ? null : id));
               break;
             }
@@ -2521,8 +2364,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
               commit((prev) => applySilenceCuts(prev, targetClip, silRegions, silPadding));
               break;
             }
-            default:
-              break;
           }
           void report(true, undefined, agentEditExtras).catch((e) => {
             console.warn('[VideoEditor] agent edit ack failed:', e);

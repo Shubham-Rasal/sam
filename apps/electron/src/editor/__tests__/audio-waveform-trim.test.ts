@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  getAudioClipWaveformTrimSeconds,
-  TIMELINE_FPS,
-} from '../media-utils';
+import { getAudioClipWaveformTrimSeconds } from '../media-utils';
 import type { AudioClip } from '../types';
 
 describe('getAudioClipWaveformTrimSeconds', () => {
@@ -16,10 +13,8 @@ describe('getAudioClipWaveformTrimSeconds', () => {
       trimBefore: 0.05,
     };
     const { trimStartSec, trimEndSecExclusive } = getAudioClipWaveformTrimSeconds(clip);
-    const tb = Math.round((clip.trimBefore ?? 0) * TIMELINE_FPS);
-    const ta = Math.round(((clip.trimBefore ?? 0) + (clip.end - clip.start)) * TIMELINE_FPS);
-    expect(trimStartSec).toBe(tb / TIMELINE_FPS);
-    expect(trimEndSecExclusive).toBe(ta / TIMELINE_FPS);
-    expect(trimEndSecExclusive - trimStartSec).toBe((ta - tb) / TIMELINE_FPS);
+    // 0.05 s is 1.5 frames at 30 fps, which rounds up to 2; 1.05 s is 31.5, which rounds to 32.
+    expect(trimStartSec).toBeCloseTo(0.066667, 5);
+    expect(trimEndSecExclusive).toBeCloseTo(1.066667, 5);
   });
 });

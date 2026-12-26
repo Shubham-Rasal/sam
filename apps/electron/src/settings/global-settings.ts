@@ -111,6 +111,10 @@ export function migrateLegacyGlobalSettings(): void {
   }
 }
 
+function readBinaryPath(value: unknown, fallback: string): string {
+  return (typeof value === 'string' && value.trim()) || fallback;
+}
+
 function parseAgentProvider(value: unknown): AgentProviderKind {
   if (value === 'opencode' || value === 'codex' || value === 'claude') return value;
   return DEFAULT_GLOBAL_SETTINGS.agentProvider;
@@ -139,14 +143,8 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
       // OpenCode was the default, so only another agent was certainly picked by hand.
       agentChosen: o.agentChosen ?? (o.agentProvider === 'codex' || o.agentProvider === 'claude'),
       agentModels: parseAgentModels(o),
-      claudeBinaryPath:
-        typeof o.claudeBinaryPath === 'string' && o.claudeBinaryPath.trim()
-          ? o.claudeBinaryPath.trim()
-          : DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath,
-      codexBinaryPath:
-        typeof o.codexBinaryPath === 'string' && o.codexBinaryPath.trim()
-          ? o.codexBinaryPath.trim()
-          : DEFAULT_GLOBAL_SETTINGS.codexBinaryPath,
+      claudeBinaryPath: readBinaryPath(o.claudeBinaryPath, DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath),
+      codexBinaryPath: readBinaryPath(o.codexBinaryPath, DEFAULT_GLOBAL_SETTINGS.codexBinaryPath),
     };
   } catch {
     return null;
@@ -202,16 +200,10 @@ export function patchGlobalSettings(partial: Partial<GlobalSettings>): GlobalSet
     next.agentProvider = parseAgentProvider(partial.agentProvider);
   }
   if (partial.claudeBinaryPath !== undefined) {
-    next.claudeBinaryPath =
-      typeof partial.claudeBinaryPath === 'string' && partial.claudeBinaryPath.trim()
-        ? partial.claudeBinaryPath.trim()
-        : DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath;
+    next.claudeBinaryPath = readBinaryPath(partial.claudeBinaryPath, DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath);
   }
   if (partial.codexBinaryPath !== undefined) {
-    next.codexBinaryPath =
-      typeof partial.codexBinaryPath === 'string' && partial.codexBinaryPath.trim()
-        ? partial.codexBinaryPath.trim()
-        : DEFAULT_GLOBAL_SETTINGS.codexBinaryPath;
+    next.codexBinaryPath = readBinaryPath(partial.codexBinaryPath, DEFAULT_GLOBAL_SETTINGS.codexBinaryPath);
   }
   writeGlobalSettings(next);
   return next;

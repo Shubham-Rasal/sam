@@ -140,11 +140,7 @@ export function validateBridgeEditBody(
     if (typeof params.volume !== 'number') {
       return { ok: false, error: 'set_volume requires volume: number' };
     }
-    if (typeof params.audioClipId === 'string') {
-      // ok — per–audio-clip volume
-    } else if (typeof params.trackId === 'string') {
-      // ok — track volume
-    } else {
+    if (typeof params.audioClipId !== 'string' && typeof params.trackId !== 'string') {
       return { ok: false, error: 'set_volume requires trackId or audioClipId' };
     }
   }

@@ -63,28 +63,10 @@ export async function initEmbeddingService(): Promise<any> {
  * Generate embedding for a text
  */
 export async function generateEmbedding(text: string): Promise<Float32Array> {
-  const pipe = await initEmbeddingService();
-
   if (!text || text.trim().length === 0) {
     throw new Error('Cannot generate embedding for empty text');
   }
-
-  console.log('[Embedding Service] Generating embedding for text of length:', text.length);
-
-  try {
-    const result = await pipe(text, {
-      pooling: 'mean',
-      normalize: true,
-    });
-
-    // Extract the embedding from the result
-    const embedding = result.data as Float32Array;
-
-    console.log('[Embedding Service] Generated embedding of dimension:', embedding.length);
-
-    return embedding;
-  } catch (error) {
-    console.error('[Embedding Service] Embedding generation failed:', error);
-    throw error;
-  }
+  const pipe = await initEmbeddingService();
+  const result = await pipe(text, { pooling: 'mean', normalize: true });
+  return result.data as Float32Array;
 }

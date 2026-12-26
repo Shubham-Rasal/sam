@@ -7,6 +7,12 @@ export const DEFAULT_AUDIO_TRACK_ID = 'track_audio_0';
 export const DEFAULT_TEXT_TRACK_ID = 'track_text_0';
 export const CAPTIONS_TRACK_ID = 'track_captions_0';
 
+let idCounter = 0;
+export function newItemId(): string {
+  idCounter += 1;
+  return `id_${Date.now()}_${idCounter.toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export function createDefaultTracks(): Track[] {
   return [
     { id: DEFAULT_VIDEO_TRACK_ID, type: 'video', name: 'Video 1', order: 0 },
@@ -43,14 +49,7 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
   // Migrate captions and overlays to TextClips on a dedicated Captions track
   const captionsToMigrate = spec.captions ?? [];
   const overlaysToMigrate = spec.overlays ?? [];
-  const hasCaptionsTrack = tracks.some((t) => t.id === CAPTIONS_TRACK_ID);
-  if ((captionsToMigrate.length > 0 || overlaysToMigrate.length > 0) && !hasCaptionsTrack) {
-    const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
-    tracks = [
-      ...tracks,
-      { id: CAPTIONS_TRACK_ID, type: 'text', name: 'Captions', order: maxOrder + 1 },
-    ];
-  }
+  if (captionsToMigrate.length > 0 || overlaysToMigrate.length > 0) tracks = withCaptionsTrack(tracks);
   const captionsTrackId = tracks.find((t) => t.id === CAPTIONS_TRACK_ID)?.id ?? DEFAULT_TEXT_TRACK_ID;
   const migratedFromCaptions: TextClip[] = captionsToMigrate.map((c: Caption) => ({
     id: c.id,
@@ -293,4 +292,30 @@ export function getEditSpecDurationFrames(spec: EditSpec): number {
 
 export function getEditSpecDurationSeconds(spec: EditSpec): number {
   return getEditSpecDurationFrames(spec) / TIMELINE_FPS;
+}
+
+/** The tracks with a Captions track, added on top if there is none yet. */
+export function withCaptionsTrack(tracks: Track[] = []): Track[] {
+  if (tracks.some((t) => t.id === CAPTIONS_TRACK_ID)) return tracks;
+  const order = Math.max(-1, ...tracks.map((t) => t.order)) + 1;
+  return [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text', name: 'Captions', order }];
+}
+
+/** Adds a text track holding one text layer per entry. */
+export function addTextTrackWithClips(
+  spec: EditSpec,
+  trackId: string,
+  name: string,
+  entries: Array<{ text: string; start: number; end: number }>
+): EditSpec {
+  const tracks = spec.tracks ?? createDefaultTracks();
+  const order = Math.max(-1, ...tracks.filter((t) => t.type === 'text').map((t) => t.order)) + 1;
+  return {
+    ...spec,
+    tracks: [...tracks, { id: trackId, type: 'text', name, order }],
+    textClips: [
+      ...(spec.textClips ?? []),
+      ...entries.map(({ text, start, end }) => ({ id: newItemId(), trackId, mode: 'block' as const, text, start, end })),
+    ],
+  };
 }

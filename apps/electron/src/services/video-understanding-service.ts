@@ -135,9 +135,9 @@ async function extractAudioWavSegment(
 }
 
 /** Duration in seconds (ffprobe). Exported for audio indexing and duration cache. */
-export function getMediaDurationSec(videoPath: string): Promise<number | null> {
+export function getMediaDurationSec(videoPath: string, ffprobe = 'ffprobe'): Promise<number | null> {
   return new Promise((resolve) => {
-    const proc = spawn('ffprobe', [
+    const proc = spawn(ffprobe, [
       '-v', 'error',
       '-show_entries', 'format=duration',
       '-of', 'default=noprint_wrappers=1:nokey=1',

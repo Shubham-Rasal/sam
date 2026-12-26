@@ -112,6 +112,7 @@ import { allProviders } from './services/agent-registry';
 import { noteKeyAddedBySam } from './services/agent-env';
 import { registerAgentIpc } from './services/agent-ipc';
 import {
+  getMediaDurationSec,
   retryVideoSegment,
 } from './services/video-understanding-service';
 import { transcribeMediaFileRange } from './services/transcribe-media-range';
@@ -271,43 +272,13 @@ function registerAssetProtocol() {
       }
       const fileSize = stat.size;
       const rangeHeader = request.headers.get('Range') || request.headers.get('range');
-      const ext = path.extname(filePath).toLowerCase();
-      const mime: Record<string, string> = {
-        '.mp4': 'video/mp4',
-        '.webm': 'video/webm',
-        '.ogg': 'video/ogg',
-        '.mov': 'video/quicktime',
-        '.avi': 'video/x-msvideo',
-        '.mkv': 'video/x-matroska',
-        '.mp3': 'audio/mpeg',
-        '.wav': 'audio/wav',
-        '.m4a': 'audio/mp4',
-        '.m4b': 'audio/mp4',
-        '.aac': 'audio/aac',
-        '.flac': 'audio/flac',
-        '.md': 'text/markdown',
-        '.mdx': 'text/markdown',
-        '.markdown': 'text/markdown',
-        '.txt': 'text/plain',
-        '.rst': 'text/plain',
-        '.csv': 'text/csv',
-        '.json': 'application/json',
-        '.yaml': 'text/yaml',
-        '.yml': 'text/yaml',
-        '.toml': 'text/plain',
-        '.xml': 'application/xml',
-        '.html': 'text/html',
-        '.htm': 'text/html',
-        '.env': 'text/plain',
-      };
-      const contentType = mime[ext] || 'application/octet-stream';
 
       const headers: Record<string, string> = {
         'Accept-Ranges': 'bytes',
         /** Local files are immutable for a given mtime+size — helps Chromium reuse media cache when seeking. */
         'Cache-Control': 'public, max-age=86400',
         ETag: `"${stat.mtimeMs}-${stat.size}"`,
-        'Content-Type': contentType,
+        'Content-Type': mimeTypeFor(filePath),
       };
 
       const range = parseByteRange(rangeHeader, fileSize);
@@ -345,6 +316,54 @@ function registerAssetProtocol() {
 
   console.log('Custom protocol "asset" registered successfully');
 }
+
+const MIME_TYPES: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.ogg': 'video/ogg',
+  '.mov': 'video/quicktime',
+  '.qt': 'video/quicktime',
+  '.avi': 'video/x-msvideo',
+  '.mkv': 'video/x-matroska',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.m4b': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.flac': 'audio/flac',
+  '.md': 'text/markdown',
+  '.mdx': 'text/markdown',
+  '.markdown': 'text/markdown',
+  '.txt': 'text/plain',
+  '.rst': 'text/plain',
+  '.csv': 'text/csv',
+  '.json': 'application/json',
+  '.yaml': 'text/yaml',
+  '.yml': 'text/yaml',
+  '.toml': 'text/plain',
+  '.xml': 'application/xml',
+  '.html': 'text/html',
+  '.htm': 'text/html',
+  '.env': 'text/plain',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.otf': 'font/otf',
+  '.ttf': 'font/ttf',
+};
+
+const mimeTypeFor = (filePath: string): string =>
+  MIME_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+
+const sendAnalysisProgress: QueueProgressCallback = (progress) => {
+  const win = BrowserWindow.getAllWindows()[0];
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('video:understanding:progress', progress);
+  }
+};
 
 // IPC Handlers - Register when app is ready
 function registerIpcHandlers() {
@@ -387,12 +406,7 @@ function registerIpcHandlers() {
     console.log(`[Analysis] Reset ${resetCount} stuck asset(s) from processing to pending`);
   }
   // Register progress callback for analysis queue (so persisted queue can send progress to renderer)
-  setProgressCallback((p) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('video:understanding:progress', p);
-    }
-  });
+  setProgressCallback(sendAnalysisProgress);
   // Resume any jobs restored from disk (React editor has no "Resume analysis" control; legacy renderer still can call video:resumeAnalysisQueue).
   startProcessingIfNeeded();
 
@@ -652,13 +666,6 @@ function registerIpcHandlers() {
         const importsDir = path.join(rootFolder, 'imports');
         await fs.mkdir(importsDir, { recursive: true });
 
-        const win = BrowserWindow.getAllWindows()[0];
-        const sendProgress: QueueProgressCallback = (p) => {
-          if (win && !win.isDestroyed()) {
-            win.webContents.send('video:understanding:progress', p);
-          }
-        };
-
         const imported: Array<{ path: string; name: string; size: number; type: AssetMediaType }> = [];
         const seen = new Set<string>();
 
@@ -706,19 +713,11 @@ function registerIpcHandlers() {
 
           const workspace = getWorkspaceByPath(rootFolder);
           const contextPrompt = workspace?.context_prompt ?? null;
-          const kind =
-            mediaType === 'video'
-              ? 'video'
-              : mediaType === 'image'
-                ? 'image'
-                : mediaType === 'audio'
-                  ? 'audio'
-                  : 'document';
           // Video analysis runs on Gemini: without a key, importing would only report a failure.
-          if (kind !== 'video' || process.env.GEMINI_API_KEY) {
+          if (mediaType !== 'video' || process.env.GEMINI_API_KEY) {
             enqueueAnalysis(
-              { assetPath: destPath, workspaceId: ws.id, contextPrompt, kind },
-              sendProgress
+              { assetPath: destPath, workspaceId: ws.id, contextPrompt, kind: mediaType },
+              sendAnalysisProgress
             );
           }
         }
@@ -790,13 +789,7 @@ function registerIpcHandlers() {
         }
         const ws = getWorkspaceByPath(workspaceFolder);
         const contextPrompt = ws?.context_prompt ?? null;
-        const win = BrowserWindow.getAllWindows()[0];
-        const sendProgress: QueueProgressCallback = (p) => {
-          if (win && !win.isDestroyed()) {
-            win.webContents.send('video:understanding:progress', p);
-          }
-        };
-        const { enqueued } = indexProject(workspaceId, workspaceFolder, contextPrompt, sendProgress);
+        const { enqueued } = indexProject(workspaceId, workspaceFolder, contextPrompt, sendAnalysisProgress);
         return { success: true as const, enqueued };
       } catch (e) {
         console.error('[project:indexAll]', e);
@@ -950,29 +943,7 @@ function registerIpcHandlers() {
   );
 
   ipcMain.handle('video:getDuration', async (_event, videoPath: string) => {
-    return new Promise<number | null>((resolve) => {
-      const proc = spawn(ffprobePath, [
-        '-v', 'error',
-        '-show_entries', 'format=duration',
-        '-of', 'default=noprint_wrappers=1:nokey=1',
-        videoPath,
-      ]);
-      let stdout = '';
-      proc.stdout?.on('data', (d) => { stdout += d.toString(); });
-      proc.on('close', (code) => {
-        if (code !== 0) {
-          console.warn('[Video] getDuration failed:', videoPath, 'code', code);
-          resolve(null);
-          return;
-        }
-        const duration = parseFloat(stdout.trim());
-        resolve(isNaN(duration) ? null : duration);
-      });
-      proc.on('error', (err) => {
-        console.warn('[Video] getDuration error:', videoPath, err);
-        resolve(null);
-      });
-    });
+    return getMediaDurationSec(videoPath, ffprobePath);
   });
 
   ipcMain.handle(
@@ -1069,12 +1040,7 @@ function registerIpcHandlers() {
         segmentIndex,
         workspaceId ?? workspace?.id ?? null,
         contextPrompt,
-        (progress) => {
-          const win = BrowserWindow.getAllWindows()[0];
-          if (win && !win.isDestroyed()) {
-            win.webContents.send('video:understanding:progress', progress);
-          }
-        }
+        sendAnalysisProgress
       );
     }
   );
@@ -1289,25 +1255,6 @@ function registerIpcHandlers() {
     return set;
   }
 
-  function exportMediaMimeFromExt(ext: string): string {
-    const e = ext.toLowerCase();
-    if (e === '.mp4') return 'video/mp4';
-    if (e === '.mov' || e === '.qt') return 'video/quicktime';
-    if (e === '.webm') return 'video/webm';
-    if (e === '.mp3') return 'audio/mpeg';
-    if (e === '.wav') return 'audio/wav';
-    if (e === '.m4a') return 'audio/mp4';
-    if (e === '.aac') return 'audio/aac';
-    if (e === '.png') return 'image/png';
-    if (e === '.jpg' || e === '.jpeg') return 'image/jpeg';
-    if (e === '.webp') return 'image/webp';
-    if (e === '.woff2') return 'font/woff2';
-    if (e === '.woff') return 'font/woff';
-    if (e === '.otf') return 'font/otf';
-    if (e === '.ttf') return 'font/ttf';
-    return 'application/octet-stream';
-  }
-
   /**
    * Serves absolute file paths over HTTP so headless Chromium can load them from the Remotion bundle
    * origin (http://localhost). file:// media is blocked / ERR_UNKNOWN_URL_SCHEME from http pages.
@@ -1367,49 +1314,25 @@ function registerIpcHandlers() {
             return;
           }
           const size = st.size;
-          const mime = exportMediaMimeFromExt(path.extname(normalized));
-          const range = req.headers.range;
-          if (range) {
-            const m = /^bytes=(\d*)-(\d*)$/.exec(range);
-            if (!m) {
-              res.writeHead(416);
-              res.end();
-              return;
-            }
-            let start = m[1] ? parseInt(m[1], 10) : 0;
-            let end = m[2] ? parseInt(m[2], 10) : size - 1;
-            if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
-              res.writeHead(416);
-              res.end();
-              return;
-            }
-            end = Math.min(end, size - 1);
-            const chunkSize = end - start + 1;
-            res.writeHead(206, {
-              'Content-Range': `bytes ${start}-${end}/${size}`,
-              'Accept-Ranges': 'bytes',
-              'Content-Length': String(chunkSize),
-              'Content-Type': mime,
-              'Cross-Origin-Resource-Policy': 'cross-origin',
-            });
-            if (req.method === 'HEAD') {
-              res.end();
-              return;
-            }
-            createReadStream(normalized, { start, end }).pipe(res);
-          } else {
-            res.writeHead(200, {
-              'Content-Length': String(size),
-              'Content-Type': mime,
-              'Accept-Ranges': 'bytes',
-              'Cross-Origin-Resource-Policy': 'cross-origin',
-            });
-            if (req.method === 'HEAD') {
-              res.end();
-              return;
-            }
-            createReadStream(normalized).pipe(res);
+          const mime = mimeTypeFor(normalized);
+          const range = parseByteRange(req.headers.range ?? null, size);
+          if (range === 'unsatisfiable') {
+            res.writeHead(416, { 'Content-Range': `bytes */${size}` });
+            res.end();
+            return;
           }
+          res.writeHead(range ? 206 : 200, {
+            ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` } : {}),
+            'Content-Length': String(range ? range.end - range.start + 1 : size),
+            'Content-Type': mime,
+            'Accept-Ranges': 'bytes',
+            'Cross-Origin-Resource-Policy': 'cross-origin',
+          });
+          if (req.method === 'HEAD') {
+            res.end();
+            return;
+          }
+          createReadStream(normalized, range ?? undefined).pipe(res);
         } catch (e) {
           console.error('[editor:render media-http]', e);
           if (!res.headersSent) {
@@ -1528,13 +1451,7 @@ function registerIpcHandlers() {
           };
 
           const { cancelSignal, cancel } = makeCancelSignal();
-          currentRenderCancel = () => {
-            try {
-              cancel();
-            } catch {
-              // ignore
-            }
-          };
+          currentRenderCancel = cancel;
 
           sendProgress({
             status: 'remotion_rendering',
@@ -1901,11 +1818,11 @@ const createWindow = async () => {
     });
 
     // Handle window errors
-    mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
+    mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
       console.error('Window failed to load:', errorCode, errorDescription);
     });
 
-    mainWindow.webContents.on('render-process-gone', (event, details) => {
+    mainWindow.webContents.on('render-process-gone', (_event, details) => {
       console.error('Renderer process gone:', details.reason);
     });
 

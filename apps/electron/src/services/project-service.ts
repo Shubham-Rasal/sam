@@ -15,8 +15,7 @@ import {
   type AssetMediaType,
   type Workspace,
 } from '../database';
-import { removeFromQueue } from './analysis-queue';
-import { enqueue, type QueueEntry } from './analysis-queue';
+import { enqueue, removeFromQueue, type QueueEntry } from './analysis-queue';
 import { normalizeWorkspaceFolderPath } from '../shared/workspace-path';
 
 function sanitizeProjectDirName(name: string): string {
