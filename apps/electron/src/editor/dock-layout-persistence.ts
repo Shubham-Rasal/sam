@@ -3,7 +3,7 @@ import type { SerializedDockview } from 'dockview';
 /** localStorage key for Dockview panel arrangement (split sizes, tab order, etc.). */
 export const EDITOR_DOCK_LAYOUT_STORAGE_KEY = 'sam.editorDockLayout.v1';
 
-const REQUIRED_PANEL_IDS = ['agent', 'properties', 'clipbin', 'player', 'timeline'] as const;
+const REQUIRED_PANEL_IDS = ['properties', 'clipbin', 'player', 'timeline'] as const;
 
 function hasPanelsRecord(data: unknown): data is { panels: Record<string, unknown> } {
   return (
@@ -15,7 +15,7 @@ function hasPanelsRecord(data: unknown): data is { panels: Record<string, unknow
   );
 }
 
-/** True if JSON looks like a full SAM editor dock (all five panels present). */
+/** True if JSON looks like a full SAM editor dock (all required panels present). */
 export function isValidSavedDockLayout(data: unknown): data is SerializedDockview {
   if (!hasPanelsRecord(data)) return false;
   const { panels } = data;

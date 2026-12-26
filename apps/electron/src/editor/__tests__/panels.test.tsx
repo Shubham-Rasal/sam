@@ -102,15 +102,10 @@ describe('extracted editor panels', () => {
           <EditorProjectProvider value={mockProject}>
             <EditorLayout
               panelVisibility={DEFAULT_EDITOR_LAYOUT_PANEL_VISIBILITY}
-              chatColumnStyle={{ width: 200 }}
-              topRowStyle={{ gridTemplateColumns: '1fr' }}
-              onLeftPanelResizeStart={vi.fn()}
-              onChatResizeStart={vi.fn()}
-              onTimelineResizeStart={vi.fn()}
-              bottomAreaStyle={{ height: 200 }}
+              mediaWidth={200}
+              timelineHeight={200}
               leftPanel={<div data-testid="left">L</div>}
               centerPanel={<div data-testid="center">C</div>}
-              agentPanel={<div data-testid="agent">Agent</div>}
               propertiesPanel={<div data-testid="properties">Properties</div>}
               toolbar={<div data-testid="tb">toolbar</div>}
               transport={<div data-testid="tr">transport</div>}
