@@ -27,9 +27,6 @@ const EMBEDDING_DIM = 384;
 /** True when sqlite-vec extension loaded (ANN search); else cosine fallback */
 let vecLoaded = false;
 
-export function isSqliteVecLoaded(): boolean {
-  return vecLoaded;
-}
 
 /**
  * Get the database file path in the user data directory
@@ -196,11 +193,6 @@ export function initDatabase(): Database.Database {
     
     // Update schema version only if all migrations succeed
     db.prepare('UPDATE schema_version SET version = ?').run(SCHEMA_VERSION);
-    
-    // Only insert schema version if it doesn't exist (for fresh installs)
-    if (!versionRow) {
-      db.prepare('INSERT INTO schema_version (version) VALUES (?)').run(SCHEMA_VERSION);
-    }
   }
 
   // Verify schema integrity
@@ -675,13 +667,6 @@ export function getAllWorkspaces(): Workspace[] {
     .all() as Workspace[];
 }
 
-/**
- * Get workspace by ID
- */
-export function getWorkspaceById(id: number): Workspace | undefined {
-  const database = getDatabase();
-  return database.prepare('SELECT * FROM workspaces WHERE id = ?').get(id) as Workspace | undefined;
-}
 
 /**
  * Get workspace by folder path
@@ -849,15 +834,6 @@ export function getAssetById(id: number): Asset | undefined {
   return database.prepare('SELECT * FROM assets WHERE id = ?').get(id) as Asset | undefined;
 }
 
-/**
- * Get all completed video assets (for keyframe embedding reprocess)
- */
-export function getCompletedVideoAssets(): Array<{ id: number; path: string }> {
-  const database = getDatabase();
-  return database.prepare(
-    `SELECT id, path FROM assets WHERE type = 'video' AND processing_status = 'completed'`
-  ).all() as Array<{ id: number; path: string }>;
-}
 
 /**
  * Update asset processing status
@@ -870,15 +846,6 @@ export function updateAssetStatus(id: number, status: Asset['processing_status']
   `).run(status, processedAt, id);
 }
 
-/**
- * Get pending assets for processing
- */
-export function getPendingAssets(limit = 10): Asset[] {
-  const database = getDatabase();
-  return database.prepare(`
-    SELECT * FROM assets WHERE processing_status = 'pending' LIMIT ?
-  `).all(limit) as Asset[];
-}
 
 /**
  * Reset all "processing" status back to "pending" (for app restart recovery)
@@ -891,16 +858,6 @@ export function resetProcessingStatus(): number {
   return result.changes;
 }
 
-/**
- * Check if there are any pending assets
- */
-export function hasPendingAssets(): boolean {
-  const database = getDatabase();
-  const result = database.prepare(`
-    SELECT COUNT(*) as count FROM assets WHERE processing_status = 'pending'
-  `).get() as { count: number };
-  return (result?.count || 0) > 0;
-}
 
 /**
  * Get all assets with their tags
@@ -1090,205 +1047,11 @@ export function upsertVideoSegment(
 }
 
 /**
- * Get video segments for an asset
- */
-export function getSegmentsForAsset(assetId: number): VideoSegment[] {
-  const database = getDatabase();
-  return database.prepare(
-    'SELECT * FROM video_segments WHERE asset_id = ? ORDER BY segment_index'
-  ).all(assetId) as VideoSegment[];
-}
-
-/**
  * Delete video segments for an asset
  */
 export function deleteSegmentsForAsset(assetId: number): void {
   const database = getDatabase();
   database.prepare('DELETE FROM video_segments WHERE asset_id = ?').run(assetId);
-}
-
-const VIDEO_SEGMENT_TIME_EPS = 1e-3;
-
-/**
- * Delete one analyzed video segment and related captions (keyframes), embeddings, and
- * transcript rows overlapping that time range. Remaining segments are renumbered 0..n-1
- * by start time so indices stay contiguous for retry/search.
- */
-export function deleteVideoSegmentForAsset(
-  assetId: number,
-  segmentIndex: number
-): { ok: true } | { ok: false; error: string } {
-  const database = getDatabase();
-  const row = database
-    .prepare('SELECT * FROM video_segments WHERE asset_id = ? AND segment_index = ?')
-    .get(assetId, segmentIndex) as VideoSegment | undefined;
-  if (!row) {
-    return { ok: false, error: 'Segment not found' };
-  }
-
-  const start = row.start_time;
-  const end = row.end_time;
-
-  const run = database.transaction(() => {
-    database
-      .prepare(
-        `DELETE FROM transcripts
-         WHERE asset_id = ?
-         AND NOT (end_time <= ? OR start_time >= ?)`
-      )
-      .run(assetId, start, end);
-
-    const captionIds = database
-      .prepare(
-        `SELECT id FROM captions WHERE asset_id = ? AND ABS(frame_time - ?) < ?`
-      )
-      .all(assetId, start, VIDEO_SEGMENT_TIME_EPS) as { id: number }[];
-
-    if (captionIds.length > 0) {
-      const placeholders = captionIds.map(() => '?').join(',');
-      database.prepare(`DELETE FROM captions WHERE id IN (${placeholders})`).run(
-        ...captionIds.map((c) => c.id)
-      );
-    }
-
-    database
-      .prepare('DELETE FROM video_segments WHERE asset_id = ? AND segment_index = ?')
-      .run(assetId, segmentIndex);
-
-    const remaining = database
-      .prepare(
-        'SELECT id FROM video_segments WHERE asset_id = ? ORDER BY start_time ASC'
-      )
-      .all(assetId) as { id: number }[];
-
-    for (let i = 0; i < remaining.length; i++) {
-      database
-        .prepare('UPDATE video_segments SET segment_index = ? WHERE id = ?')
-        .run(-(i + 1), remaining[i].id);
-    }
-    for (let i = 0; i < remaining.length; i++) {
-      database
-        .prepare('UPDATE video_segments SET segment_index = ? WHERE id = ?')
-        .run(i, remaining[i].id);
-    }
-
-    updateFTSIndex(assetId);
-  });
-
-  run();
-
-  return { ok: true };
-}
-
-/**
- * Get segments for multiple asset paths (for table/list view).
- * Returns flat list of segments with path for each.
- */
-export function getSegmentsForPaths(paths: string[]): Array<{
-  path: string;
-  segmentIndex: number;
-  startTime: number;
-  endTime: number;
-  description: string | null;
-  tags: string[];
-}> {
-  const result: Array<{
-    path: string;
-    segmentIndex: number;
-    startTime: number;
-    endTime: number;
-    description: string | null;
-    tags: string[];
-  }> = [];
-  for (const assetPath of paths) {
-    const asset = getAssetByPath(assetPath);
-    if (!asset) continue;
-    const segments = getSegmentsForAsset(asset.id);
-    for (const seg of segments) {
-      let tags: string[] = [];
-      if (seg.tags_json) {
-        try {
-          const parsed = JSON.parse(seg.tags_json);
-          tags = Array.isArray(parsed) ? parsed : [];
-        } catch {
-          // ignore
-        }
-      }
-      result.push({
-        path: assetPath,
-        segmentIndex: seg.segment_index,
-        startTime: seg.start_time,
-        endTime: seg.end_time,
-        description: seg.description,
-        tags,
-      });
-    }
-  }
-  return result;
-}
-
-/**
- * Get video understanding status for an asset (by path)
- */
-export function getVideoUnderstandingStatus(assetPath: string): {
-  hasUnderstanding: boolean;
-  segmentCount: number;
-  processingStatus: Asset['processing_status'];
-} {
-  const database = getDatabase();
-  const asset = getAssetByPath(assetPath);
-  if (!asset) {
-    return { hasUnderstanding: false, segmentCount: 0, processingStatus: 'pending' };
-  }
-
-  const segments = getSegmentsForAsset(asset.id);
-  return {
-    hasUnderstanding: segments.length > 0,
-    segmentCount: segments.length,
-    processingStatus: asset.processing_status,
-  };
-}
-
-/**
- * Rich metadata for asset preview UI (tags, captions, transcript, analysis status).
- */
-export function getAssetPreviewDetails(assetPath: string): {
-  inDatabase: boolean;
-  tags: string[];
-  captions: string[];
-  transcriptPreview: string;
-  understanding: {
-    hasUnderstanding: boolean;
-    segmentCount: number;
-    processingStatus: Asset['processing_status'];
-  };
-} {
-  const understanding = getVideoUnderstandingStatus(assetPath);
-  const asset = getAssetByPath(assetPath);
-  if (!asset) {
-    return {
-      inDatabase: false,
-      tags: [],
-      captions: [],
-      transcriptPreview: '',
-      understanding,
-    };
-  }
-
-  const tags = getTagsForAsset(asset.id).map((t) => t.tag);
-  const captions = getCaptionsForAsset(asset.id).map((c) => c.caption);
-  let transcriptPreview = getFullTranscript(asset.id);
-  if (transcriptPreview.length > 2000) {
-    transcriptPreview = `${transcriptPreview.slice(0, 2000)}…`;
-  }
-
-  return {
-    inDatabase: true,
-    tags,
-    captions,
-    transcriptPreview,
-    understanding,
-  };
 }
 
 // ============ Embedding Operations ============
@@ -1341,20 +1104,6 @@ export function storeKeyframeEmbedding(assetId: number, captionId: number, embed
   storeEmbedding(assetId, captionId, embedding, 'keyframe');
 }
 
-/**
- * Get embedding for an asset (asset-level only; for keyframe use caption_id in query)
- */
-export function getEmbedding(assetId: number, embeddingType: Embedding['embedding_type']): Float32Array | null {
-  const database = getDatabase();
-  const row = database
-    .prepare(
-      `SELECT embedding FROM embeddings WHERE asset_id = ? AND embedding_type = ? AND caption_id IS NULL`
-    )
-    .get(assetId, embeddingType) as { embedding: Buffer } | undefined;
-
-  if (!row) return null;
-  return new Float32Array(row.embedding.buffer, row.embedding.byteOffset, row.embedding.byteLength / 4);
-}
 
 // ============ Search Operations ============
 
@@ -1533,18 +1282,6 @@ export function searchByEmbedding(queryEmbedding: Float32Array, limit = 20): Arr
   return heap.sort((a, b) => b.similarity - a.similarity);
 }
 
-/** Keyframe-level search result (asset + matching keyframes with timestamps) */
-export interface KeyframeSearchResult {
-  asset: Asset;
-  matches: Array<{
-    captionId: number;
-    caption: string;
-    frameTime: number;
-    score: number;
-  }>;
-  totalScore: number;
-}
-
 /**
  * Search keyframe embeddings by vector similarity
  */
@@ -1663,135 +1400,6 @@ export function searchKeyframesByEmbedding(
 }
 
 /**
- * Search keyframe captions by text (LIKE match)
- */
-export function searchKeyframesByFTS(
-  query: string,
-  limit = 50
-): Array<{
-  assetId: number;
-  captionId: number;
-  caption: string;
-  frameTime: number;
-  score: number;
-}> {
-  const database = getDatabase();
-
-  if (!query.trim()) {
-    return [];
-  }
-
-  const likePattern = `%${query.trim()}%`;
-
-  const rows = database
-    .prepare(
-      `
-    SELECT
-      c.asset_id,
-      c.id AS caption_id,
-      c.caption,
-      c.frame_time
-    FROM captions c
-    WHERE c.frame_time > 0 AND c.caption LIKE ?
-    ORDER BY c.frame_time
-    LIMIT ?
-  `
-    )
-    .all(likePattern, limit) as Array<{
-    asset_id: number;
-    caption_id: number;
-    caption: string;
-    frame_time: number;
-  }>;
-
-  return rows.map((r) => ({
-    assetId: r.asset_id,
-    captionId: r.caption_id,
-    caption: r.caption,
-    frameTime: r.frame_time,
-    score: 1.0,
-  }));
-}
-
-/**
- * Hybrid keyframe search: combine FTS and embedding matches, group by asset
- */
-export function hybridKeyframeSearch(
-  query: string,
-  queryEmbedding?: Float32Array,
-  limit = 20
-): KeyframeSearchResult[] {
-  const ftsMatches = searchKeyframesByFTS(query, limit * 3);
-  const embeddingMatches = queryEmbedding
-    ? searchKeyframesByEmbedding(queryEmbedding, limit * 3)
-    : [];
-
-  const assetMatches = new Map<
-    number,
-    {
-      asset: Asset | undefined;
-      matches: Array<{ captionId: number; caption: string; frameTime: number; score: number }>;
-      totalScore: number;
-    }
-  >();
-
-  for (const match of ftsMatches) {
-    if (!assetMatches.has(match.assetId)) {
-      assetMatches.set(match.assetId, {
-        asset: getAssetById(match.assetId),
-        matches: [],
-        totalScore: 0,
-      });
-    }
-    const entry = assetMatches.get(match.assetId)!;
-    entry.matches.push({
-      captionId: match.captionId,
-      caption: match.caption,
-      frameTime: match.frameTime,
-      score: match.score * 0.6,
-    });
-    entry.totalScore += match.score * 0.6;
-  }
-
-  for (const match of embeddingMatches) {
-    if (!assetMatches.has(match.assetId)) {
-      assetMatches.set(match.assetId, {
-        asset: getAssetById(match.assetId),
-        matches: [],
-        totalScore: 0,
-      });
-    }
-    const entry = assetMatches.get(match.assetId)!;
-    const existing = entry.matches.find((m) => m.captionId === match.captionId);
-    if (existing) {
-      existing.score += match.similarity * 0.4;
-    } else {
-      entry.matches.push({
-        captionId: match.captionId,
-        caption: match.caption,
-        frameTime: match.frameTime,
-        score: match.similarity * 0.4,
-      });
-    }
-    entry.totalScore += match.similarity * 0.4;
-  }
-
-  for (const entry of assetMatches.values()) {
-    entry.matches.sort((a, b) => b.score - a.score);
-  }
-
-  return Array.from(assetMatches.values())
-    .filter((entry): entry is typeof entry & { asset: Asset } => entry.asset != null)
-    .map((entry) => ({
-      asset: entry.asset,
-      matches: entry.matches,
-      totalScore: entry.totalScore,
-    }))
-    .sort((a, b) => b.totalScore - a.totalScore)
-    .slice(0, limit);
-}
-
-/**
  * Hybrid search combining FTS and vector similarity
  */
 export function hybridSearch(
@@ -1799,7 +1407,6 @@ export function hybridSearch(
   queryEmbedding?: Float32Array, 
   limit = 20
 ): SearchResult[] {
-  const database = getDatabase();
   
   // Get FTS results
   const ftsResults = searchAssets(query, limit * 2);

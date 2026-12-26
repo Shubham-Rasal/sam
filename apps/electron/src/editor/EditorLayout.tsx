@@ -24,7 +24,6 @@ interface PanelSlots {
   centerPanel: React.ReactNode;
   agentPanel: React.ReactNode;
   propertiesPanel: React.ReactNode;
-  toolbar: React.ReactNode;
   transport: React.ReactNode;
   timeline: React.ReactNode;
   playgroundPanel: React.ReactNode;
@@ -35,7 +34,6 @@ const PanelSlotsContext = createContext<PanelSlots>({
   centerPanel: null,
   agentPanel: null,
   propertiesPanel: null,
-  toolbar: null,
   transport: null,
   timeline: null,
   playgroundPanel: null,
@@ -74,12 +72,10 @@ const PropertiesPanelComponent: React.FC<IDockviewPanelProps> = () => {
     </div>
   );
 };
-
 const TimelinePanelComponent: React.FC<IDockviewPanelProps> = () => {
-  const { toolbar, transport, timeline } = useContext(PanelSlotsContext);
+  const { transport, timeline } = useContext(PanelSlotsContext);
   return (
     <div className="dv-editor-panel dv-editor-panel--timeline">
-      {toolbar}
       {transport}
       <div className="dv-editor-timeline-inner">{timeline}</div>
     </div>
@@ -154,7 +150,6 @@ export interface EditorLayoutProps {
   centerPanel: React.ReactNode;
   agentPanel: React.ReactNode;
   propertiesPanel: React.ReactNode;
-  toolbar: React.ReactNode;
   transport: React.ReactNode;
   timeline: React.ReactNode;
   /** Secondary scratch timeline — toggled via parent; not part of default layout. */
@@ -172,11 +167,6 @@ export interface EditorLayoutProps {
   chatColumnStyle?: React.CSSProperties;
   bottomAreaStyle?: React.CSSProperties;
 
-  // Legacy no-op resize callbacks kept for API compatibility.
-  onLeftPanelResizeStart?: (e: React.MouseEvent) => void;
-  onChatResizeStart?: (e: React.MouseEvent) => void;
-  onTimelineResizeStart?: (e: React.MouseEvent) => void;
-
   /** Increment (e.g. parent `setSeq(s => s + 1)`) to clear DockView and restore default panels. */
   layoutResetSeq?: number;
 }
@@ -188,7 +178,6 @@ export function EditorLayout({
   centerPanel,
   agentPanel,
   propertiesPanel,
-  toolbar,
   transport,
   timeline,
   playgroundPanel = null,
@@ -204,7 +193,6 @@ export function EditorLayout({
     centerPanel,
     agentPanel,
     propertiesPanel,
-    toolbar,
     transport,
     timeline,
     playgroundPanel,

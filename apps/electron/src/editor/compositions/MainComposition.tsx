@@ -556,24 +556,11 @@ function TextClipLayer({
         align={tc.align ?? 'center'}
       />
     );
-    if (!anim) {
-      return wrapFrame(<AbsoluteFill style={innerStyle}>{row}</AbsoluteFill>);
-    }
     return wrapFrame(
       <AnimatedTextContent clip={tc} durationInFrames={durationInFrames} innerStyle={innerStyle}>
         {row}
       </AnimatedTextContent>
     );
-  }
-
-  const plain = (
-    <AbsoluteFill style={innerStyle}>
-      <div style={textStyle}>{tc.text}</div>
-    </AbsoluteFill>
-  );
-
-  if (!anim) {
-    return wrapFrame(plain);
   }
 
   return wrapFrame(

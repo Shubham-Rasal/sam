@@ -27,7 +27,6 @@ import { PREVIEW_FRAME_HEIGHT, PREVIEW_FRAME_WIDTH } from './preview-constants';
 
 interface CaptionOverlayInspectorProps {
   item: TextClip;
-  type: 'textClip';
   onChange: (updates: Partial<TextClip>) => void;
   spec?: EditSpec;
   /** Must match PlayerPanel composition so preview matches video output. */

@@ -401,21 +401,3 @@ export async function transcribeAudioLocal(
     return { segments, fullText };
   });
 }
-
-/**
- * Simple convenience wrapper that returns just the full transcript text —
- * compatible with the existing `transcribeAudioFileWithGemini` signature.
- */
-export async function transcribeAudioFileLocal(
-  audioPath: string,
-  startTimeSec = 0,
-  options: {
-    modelName?: string;
-    language?: string;
-    threads?: number;
-    useGpu?: boolean;
-  } = {}
-): Promise<string> {
-  const result = await transcribeAudioLocal(audioPath, startTimeSec, options);
-  return result.fullText;
-}

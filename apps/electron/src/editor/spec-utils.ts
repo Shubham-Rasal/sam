@@ -190,40 +190,6 @@ export function getAudioTracks(spec: EditSpec): Track[] {
   return (spec.tracks ?? []).filter((t) => t.type === 'audio').sort((a, b) => a.order - b.order);
 }
 
-/**
- * Returns the audio track ID that corresponds to the given video track (by index).
- * Video track 1 → Audio track 1, Video track 2 → Audio track 2, etc.
- * Creates the audio track if it doesn't exist.
- */
-export function getOrCreateAudioTrackForVideoTrack(
-  spec: EditSpec,
-  videoTrackId: string
-): { audioTrackId: string; tracks: Track[] } {
-  const videoTracks = getVideoTracks(spec);
-  const videoIdx = videoTracks.findIndex((t) => t.id === videoTrackId);
-  const audioTracks = getAudioTracks(spec);
-  let tracks = [...(spec.tracks ?? [])];
-
-  if (videoIdx < 0) {
-    return { audioTrackId: audioTracks[0]?.id ?? DEFAULT_AUDIO_TRACK_ID, tracks };
-  }
-
-  let audioTrack = audioTracks[videoIdx];
-  if (!audioTrack) {
-    const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
-    const newTrack: Track = {
-      id: `track_audio_${Date.now()}`,
-      type: 'audio',
-      name: `Audio ${audioTracks.length + 1}`,
-      order: maxOrder + 1,
-    };
-    tracks = [...tracks, newTrack];
-    audioTrack = newTrack;
-  }
-
-  return { audioTrackId: audioTrack.id, tracks };
-}
-
 export function getClipsForTrack(spec: EditSpec, trackId: string): Clip[] {
   return (spec.clips ?? []).filter((c) => c.trackId === trackId).sort((a, b) => a.timelineStart - b.timelineStart);
 }
@@ -250,10 +216,6 @@ export function isTrackLocked(spec: EditSpec, trackId: string): boolean {
 
 export function isTrackHidden(spec: EditSpec, trackId: string): boolean {
   return getTrack(spec, trackId)?.hidden === true;
-}
-
-export function isTrackMuted(spec: EditSpec, trackId: string): boolean {
-  return getTrack(spec, trackId)?.muted === true;
 }
 
 export type DeleteTrackResult = { ok: true; spec: EditSpec } | { ok: false; reason: string };
@@ -305,31 +267,6 @@ export function deleteTrackFromSpec(spec: EditSpec, trackId: string): DeleteTrac
   }
 
   return { ok: true, spec: { ...spec, tracks, clips, audioClips, textClips } };
-}
-
-/**
- * When video clips are removed, drop audio rows that were paired with those clips
- * (`linkedClipId`). Prevents deleted media paths from staying in the saved spec.
- * To keep only the audio, unlink first (see `unlinkAudioForVideoClip`).
- */
-export function unlinkAudioFromDeletedClips(
-  audioClips: AudioClip[] | undefined,
-  removedClipIds: Set<string>
-): AudioClip[] | undefined {
-  if (!audioClips?.length || removedClipIds.size === 0) return audioClips;
-  return audioClips.filter(
-    (a) => !(a.linkedClipId && removedClipIds.has(a.linkedClipId))
-  );
-}
-
-/** Clear `linkedClipId` on the audio row(s) tied to this video clip (keep both clips on the timeline). */
-export function unlinkAudioForVideoClip(spec: EditSpec, videoClipId: string): EditSpec {
-  return {
-    ...spec,
-    audioClips: (spec.audioClips ?? []).map((a) =>
-      a.linkedClipId === videoClipId ? { ...a, linkedClipId: undefined } : a
-    ),
-  };
 }
 
 /**

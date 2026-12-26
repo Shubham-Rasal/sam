@@ -2,7 +2,6 @@
  * Main-process waveform peak generation with disk cache (used by audio:getWaveformPeaks IPC).
  */
 import fs from 'node:fs/promises';
-import fsSync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -183,16 +182,4 @@ async function computePeaksFromFfmpeg(
   const p95Idx = Math.floor(sorted.length * 0.95);
   const p95 = Math.max(sorted[p95Idx] ?? sorted[0] ?? 0.001, 0.001);
   return bars.map((b) => Math.min(1, b / p95));
-}
-
-/** Clear old cache entries (optional housekeeping). */
-export async function pruneWaveformCache(maxFiles = 5000): Promise<void> {
-  const dir = getCacheDir();
-  if (!fsSync.existsSync(dir)) return;
-  const entries = await fs.readdir(dir);
-  if (entries.length <= maxFiles) return;
-  const toRemove = entries.slice(0, entries.length - maxFiles);
-  for (const f of toRemove) {
-    await fs.unlink(path.join(dir, f)).catch(() => undefined);
-  }
 }

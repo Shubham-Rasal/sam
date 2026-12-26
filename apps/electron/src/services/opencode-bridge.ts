@@ -17,7 +17,7 @@ import { getMediaDurationSec } from './video-understanding-service';
 import { generateEmbedding } from './embedding-service';
 import { parse } from 'node-html-parser';
 import type { Clip, EditSpec } from '../editor/types';
-import { createDefaultTracks, CAPTIONS_TRACK_ID } from '../editor/spec-utils';
+import { createDefaultTracks, } from '../editor/spec-utils';
 import { getClipTimelineEndSec } from '../editor/media-utils';
 import { getBridgeEditType, validateBridgeEditBody } from '../shared/edit-commands';
 import { computeSpecMetrics } from '../shared/spec-metrics';

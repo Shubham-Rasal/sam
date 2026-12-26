@@ -3,7 +3,6 @@ import {
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
   DEFAULT_GLOBAL_SETTINGS,
-  DEFAULT_ITEMS_PER_PAGE,
   LEFT_PANEL_WIDTH_MAX,
   LEFT_PANEL_WIDTH_MIN,
   TIMELINE_HEIGHT_MAX,
@@ -35,20 +34,13 @@ export interface SettingsModalProps {
 }
 
 const API_KEY_FIELDS: { key: string; label: string; use: string }[] = [
-  { key: 'GEMINI_API_KEY', label: 'Gemini', use: 'Understands your footage, and voiceovers' },
-  { key: 'ELEVENLABS_API_KEY', label: 'ElevenLabs', use: 'Voiceovers' },
-  { key: 'PEXELS_API_KEY', label: 'Pexels', use: 'Stock footage' },
+  { key: 'GEMINI_API_KEY', label: 'Gemini', use: 'Understands your footage' },
   { key: 'TAVILY_API_KEY', label: 'Tavily', use: 'Web search' },
   { key: 'ANTHROPIC_API_KEY', label: 'Anthropic', use: 'Claude Code, only when it is not signed in' },
   { key: 'OPENAI_API_KEY', label: 'OpenAI', use: 'OpenCode with OpenAI models' },
 ];
 
 export const SETTINGS_OPEN_EVENT = 'sam:open-settings';
-
-export function dispatchOpenSettings(): void {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(SETTINGS_OPEN_EVENT));
-}
 
 type LayoutFieldKey = keyof EditorLayoutPrefs;
 
@@ -355,22 +347,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Reset panel sizes
               </button>
               <hr />
-              <Field label="Files per page" hint="In the media library">
-                <NumberInput
-                  min={10}
-                  max={500}
-                  value={globalDraft.itemsPerPage}
-                  onChange={(n) => patch({ itemsPerPage: n ?? DEFAULT_ITEMS_PER_PAGE })}
-                />
-              </Field>
-              <Field label="Search delay" hint="Milliseconds after you stop typing">
-                <NumberInput
-                  min={0}
-                  max={5000}
-                  value={globalDraft.searchDebounceMs}
-                  onChange={(n) => patch({ searchDebounceMs: n ?? DEFAULT_GLOBAL_SETTINGS.searchDebounceMs })}
-                />
-              </Field>
               <Field label="Show frame rate" hint="For finding out why playback stutters">
                 <input
                   type="checkbox"

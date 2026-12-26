@@ -58,7 +58,6 @@ import {
   normalizeSpec,
   createDefaultTracks,
   getVideoTracks,
-  getAudioTracks,
   getTextTracks,
   CAPTIONS_TRACK_ID,
   addTrack,
@@ -134,8 +133,6 @@ import {
 import {
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
-  LEFT_PANEL_WIDTH_MAX,
-  LEFT_PANEL_WIDTH_MIN,
   TIMELINE_HEIGHT_MAX,
   TIMELINE_HEIGHT_MIN,
 } from '../settings/types';
@@ -611,73 +608,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     return () => window.removeEventListener(SETTINGS_OPEN_EVENT, onOpen);
   }, []);
 
-  const handleLeftPanelResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = leftPanelWidth;
-    const onMove = (ev: MouseEvent) => {
-      const delta = ev.clientX - startX;
-      setLeftPanelWidth((w) =>
-        Math.max(LEFT_PANEL_WIDTH_MIN, Math.min(LEFT_PANEL_WIDTH_MAX, startWidth + delta))
-      );
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.body.style.cursor = 'ew-resize';
-    document.body.style.userSelect = 'none';
-  }, [leftPanelWidth]);
-
-  /** Chat column on the left (timeline): drag the handle right to widen. */
-  const handleChatResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = chatWidth;
-    const onMove = (ev: MouseEvent) => {
-      const delta = ev.clientX - startX;
-      setChatWidth((w) =>
-        Math.max(CHAT_WIDTH_MIN, Math.min(CHAT_WIDTH_MAX, startWidth + delta))
-      );
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.body.style.cursor = 'ew-resize';
-    document.body.style.userSelect = 'none';
-  }, [chatWidth]);
-
-  const handleTimelineResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startHeight = timelineHeight;
-    const onMove = (ev: MouseEvent) => {
-      const delta = ev.clientY - startY;
-      setTimelineHeight((h) =>
-        Math.max(TIMELINE_HEIGHT_MIN, Math.min(TIMELINE_HEIGHT_MAX, startHeight - delta))
-      );
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.body.style.cursor = 'ns-resize';
-    document.body.style.userSelect = 'none';
-  }, [timelineHeight]);
-
   const viewRef = useRef(view);
   viewRef.current = view;
   // The colours follow the Mac, except beside the timeline, which is dark like any editing room.
@@ -783,8 +713,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   const activeScrubTime = previewTimeline === 'playground' ? playgroundCurrentTime : currentTimeState;
   const currentTime = hasPlayer && isPlaying ? livePlaybackForHooks : activeScrubTime;
-
-  const chatPlayheadTime = previewTimeline === 'playground' ? currentTimeState : currentTime;
 
   useLayoutEffect(() => {
     projectDigestInputsRef.current = {
@@ -3116,9 +3044,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   flexShrink: 0,
                 }}
                 topRowStyle={{ gridTemplateColumns: `${leftPanelWidth}px 1fr` }}
-                onLeftPanelResizeStart={handleLeftPanelResizeStart}
-                onChatResizeStart={handleChatResizeStart}
-                onTimelineResizeStart={handleTimelineResizeStart}
                 bottomAreaStyle={{
                   height: timelineHeight,
                   minHeight: TIMELINE_HEIGHT_MIN,
@@ -3210,7 +3135,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                     onProjectFontImported={handleProjectFontImported}
                   />
                 }
-                toolbar={null}
                 transport={
                   <TransportBar
                     currentTime={currentTime}

@@ -36,45 +36,6 @@ import { editSpecToFcpxml } from './editor/fcpxml-export';
  * On macOS, `nativeImage.createFromPath` often fails on newer `.icns` (`ic12`); prefer `icon.png`
  * for anything that goes through `nativeImage` (dock, BrowserWindow when using NativeImage).
  */
-function getAppIconPath(): string | undefined {
-  const candidates: string[] = [];
-
-  if (app.isPackaged) {
-    const res = path.join(process.resourcesPath, 'assets');
-    if (process.platform === 'darwin') {
-      candidates.push(path.join(res, 'icon.png'), path.join(res, 'icon.icns'));
-    } else {
-      candidates.push(path.join(res, 'icon.icns'), path.join(res, 'icon.png'));
-    }
-    candidates.push(path.join(res, 'icon.ico'));
-  } else {
-    const assetDirs = [
-      path.join(app.getAppPath(), 'assets'),
-      path.join(process.cwd(), 'assets'),
-      path.resolve(__dirname, '../../assets'),
-    ];
-    const prefer = (base: string) => {
-      if (process.platform === 'darwin') {
-        // PNG first: Electron loads it reliably; some .icns (e.g. ic12) fail in nativeImage.
-        candidates.push(path.join(base, 'icon.png'), path.join(base, 'icon.icns'));
-      } else if (process.platform === 'win32') {
-        candidates.push(path.join(base, 'icon.ico'), path.join(base, 'icon.png'));
-      } else {
-        candidates.push(path.join(base, 'icon.png'));
-      }
-    };
-    for (const dir of assetDirs) {
-      prefer(dir);
-    }
-  }
-
-  for (const p of candidates) {
-    if (fsSync.existsSync(p)) return p;
-  }
-  console.warn('[SAM] App icon not found (checked assets/icon.* under project and resources).');
-  return undefined;
-}
-
 /** First icon path that `nativeImage` can decode (PNG preferred on macOS). */
 function getAppIconNativeImage(): Electron.NativeImage | undefined {
   const dirs: string[] = [];
@@ -121,15 +82,6 @@ import {
   initDatabase, 
   closeDatabase,
   getAssetsWithTags,
-  getAssetByPath,
-  getAssetById,
-  getTagsForAsset,
-  getCaptionsForAsset,
-  getVideoUnderstandingStatus,
-  getAssetPreviewDetails,
-  getSegmentsForPaths,
-  hybridSearch,
-  hybridKeyframeSearch,
   resetProcessingStatus,
   upsertWorkspace,
   getAllWorkspaces,
@@ -140,12 +92,6 @@ import {
   upsertAsset,
   updateWorkspaceAssetCount,
   getProjectAssets,
-  updateAssetDisplayName,
-  addTranscriptSegments,
-  deleteTranscriptsForAsset,
-  updateFTSIndex,
-  deleteVideoSegmentForAsset,
-  type Workspace,
   type AssetMediaType,
 } from './database';
 import {
@@ -155,9 +101,6 @@ import {
   classifyMediaType,
   removeAssetFromProject,
 } from './services/project-service';
-import { randomUUID } from 'node:crypto';
-import { parsePromptToJson } from './services/gemini-service';
-import { generateEmbedding } from './services/embedding-service';
 import {
   startBridge,
   updateBridgeState,
@@ -169,14 +112,8 @@ import { allProviders } from './services/agent-registry';
 import { noteKeyAddedBySam } from './services/agent-env';
 import { registerAgentIpc } from './services/agent-ipc';
 import {
-  getMediaDurationSec,
   retryVideoSegment,
 } from './services/video-understanding-service';
-import {
-  getWhisperModelStatus,
-  downloadWhisperModel,
-  DEFAULT_MODEL_NAME,
-} from './services/local-transcription-service';
 import { transcribeMediaFileRange } from './services/transcribe-media-range';
 import {
   clearQueue as clearAnalysisQueue,
@@ -213,9 +150,7 @@ const API_KEY_NAMES = [
   'GEMINI_API_KEY',
   'ANTHROPIC_API_KEY',
   'OPENAI_API_KEY',
-  'ELEVENLABS_API_KEY',
   'TAVILY_API_KEY',
-  'PEXELS_API_KEY',
 ] as const;
 type ApiKeyName = (typeof API_KEY_NAMES)[number];
 
@@ -477,37 +412,6 @@ function registerIpcHandlers() {
     }
   });
 
-  ipcMain.handle('fs:readDirectory', async (_event, folderPath: string) => {
-    try {
-      if (!folderPath || typeof folderPath !== 'string') {
-        throw new Error('Invalid folder path');
-      }
-      const files = await fs.readdir(folderPath);
-      const fileDetails = await Promise.all(
-        files.map(async (fileName) => {
-          const filePath = path.join(folderPath, fileName);
-          try {
-            const stats = await fs.stat(filePath);
-            return {
-              name: fileName,
-              path: filePath,
-              isDirectory: stats.isDirectory(),
-              size: stats.size,
-              modified: stats.mtime,
-            };
-          } catch (error) {
-            console.error(`Error getting stats for ${filePath}:`, error);
-            return null;
-          }
-        })
-      );
-      return fileDetails.filter((file) => file !== null);
-    } catch (error) {
-      console.error('Error reading directory:', error);
-      return [];
-    }
-  });
-
   ipcMain.handle('fs:readDirectoryRecursive', async (_event, folderPath: string) => {
     try {
       if (!folderPath || typeof folderPath !== 'string') {
@@ -566,23 +470,6 @@ function registerIpcHandlers() {
     } catch (error) {
       console.error('Error reading directory recursively:', error);
       return [];
-    }
-  });
-
-  ipcMain.handle('fs:getFileStats', async (_event, filePath: string) => {
-    try {
-      if (!filePath || typeof filePath !== 'string') {
-        throw new Error('Invalid file path');
-      }
-      const stats = await fs.stat(filePath);
-      return {
-        size: stats.size,
-        modified: stats.mtime,
-        isDirectory: stats.isDirectory(),
-      };
-    } catch (error) {
-      console.error('Error getting file stats:', error);
-      return null;
     }
   });
 
@@ -954,19 +841,6 @@ function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle(
-    'assets:updateDisplayName',
-    (_event, payload: { assetId: number; displayName: string | null }) => {
-      try {
-        updateAssetDisplayName(payload.assetId, payload.displayName ?? null);
-        return { success: true };
-      } catch (e) {
-        console.error('[assets:updateDisplayName]', e);
-        return { success: false, error: e instanceof Error ? e.message : String(e) };
-      }
-    }
-  );
-
   // Video Editor IPC handlers — Remotion export cancel (see editor:render / editor:cancelRender)
   let currentRenderCancel: (() => void) | null = null;
 
@@ -1017,17 +891,6 @@ function registerIpcHandlers() {
   // Local Whisper model management IPC
   // ---------------------------------------------------------------------------
 
-  ipcMain.handle('whisper:getModelStatus', (_e, modelName?: string) => {
-    return getWhisperModelStatus(modelName ?? DEFAULT_MODEL_NAME);
-  });
-
-  ipcMain.handle('whisper:downloadModel', async (event, modelName?: string) => {
-    const name = modelName ?? DEFAULT_MODEL_NAME;
-    return downloadWhisperModel(name, (downloaded, total) => {
-      event.sender.send('whisper:downloadProgress', { modelName: name, downloaded, total });
-    });
-  });
-
   /**
    * Transcribe a clip from a video/audio file using local Whisper.
    * Extracts the requested time range as 16 kHz mono WAV via ffmpeg,
@@ -1054,79 +917,6 @@ function registerIpcHandlers() {
       return transcribeMediaFileRange(videoPath, clipStart, clipEnd, modelName);
     }
   );
-
-  /**
-   * Full-file STT for an asset in the library: Whisper → transcript rows in DB + FTS update.
-   * Progress: `whisper:assetTranscribeProgress` { phase, message? }.
-   */
-  ipcMain.handle(
-    'whisper:transcribeAndSaveToAsset',
-    async (
-      event,
-      payload: {
-        filePath: string;
-        assetId?: number;
-        modelName?: string;
-      }
-    ) => {
-      try {
-        const asset =
-          payload.assetId != null ? getAssetById(payload.assetId) : getAssetByPath(payload.filePath);
-        if (!asset) {
-          return {
-            ok: false as const,
-            error:
-              'This file is not in the project library. Use “Add assets” or index the project, then try again.',
-          };
-        }
-        if (asset.type !== 'video' && asset.type !== 'audio') {
-          return { ok: false as const, error: 'Transcription is only available for video and audio files.' };
-        }
-
-        const mediaPath = asset.path;
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'preparing', message: 'Preparing audio…' });
-
-        let clipEnd: number | undefined;
-        const dur = await getMediaDurationSec(mediaPath);
-        if (dur != null && dur > 0) clipEnd = dur;
-
-        const modelLabel = payload.modelName ?? DEFAULT_MODEL_NAME;
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'model', message: 'Checking Whisper model…' });
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'transcribing', message: 'Running speech recognition…' });
-        const segments = await transcribeMediaFileRange(mediaPath, 0, clipEnd, payload.modelName, (downloaded, total) => {
-          event.sender.send('whisper:downloadProgress', { modelName: modelLabel, downloaded, total });
-        });
-
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'saving', message: 'Saving transcript…' });
-        deleteTranscriptsForAsset(asset.id);
-        if (segments.length > 0) {
-          addTranscriptSegments(
-            asset.id,
-            segments.map((s) => ({ text: s.text, start_time: s.start, end_time: s.end })),
-            'local_whisper'
-          );
-        }
-        updateFTSIndex(asset.id);
-
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'done' });
-        return { ok: true as const, segmentCount: segments.length };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error('[whisper:transcribeAndSaveToAsset]', err);
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'error', message: msg });
-        return { ok: false as const, error: msg };
-      }
-    }
-  );
-
-  ipcMain.handle('editor:parsePrompt', async (_event, prompt: string) => {
-    try {
-      return await parsePromptToJson(prompt);
-    } catch (error) {
-      console.error('Error parsing prompt with Gemini:', error);
-      throw error;
-    }
-  });
 
   registerAgentIpc();
 
@@ -1243,39 +1033,6 @@ function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle(
-    'video:enqueueUnderstanding',
-    async (
-      _event,
-      payload: { assetPath: string; workspaceId?: number | null; workspaceFolder?: string | null }
-    ) => {
-      const { assetPath, workspaceId, workspaceFolder } = payload;
-      if (!assetPath || typeof assetPath !== 'string') {
-        throw new Error('assetPath is required');
-      }
-      const workspace = workspaceFolder ? getWorkspaceByPath(workspaceFolder) : undefined;
-      const contextPrompt = workspace?.context_prompt ?? null;
-      const win = BrowserWindow.getAllWindows()[0];
-      const sendProgress: QueueProgressCallback = (p) => {
-        if (win && !win.isDestroyed()) {
-          win.webContents.send('video:understanding:progress', p);
-        }
-      };
-      return enqueueAnalysis(
-        {
-          assetPath,
-          workspaceId: workspaceId ?? workspace?.id ?? null,
-          contextPrompt,
-        },
-        sendProgress
-      );
-    }
-  );
-
-  ipcMain.handle('video:getUnderstandingStatus', (_event, assetPath: string) => {
-    return getVideoUnderstandingStatus(assetPath);
-  });
-
   ipcMain.handle('video:getQueueStatus', () => {
     return getAnalysisQueue();
   });
@@ -1291,27 +1048,6 @@ function registerIpcHandlers() {
   ipcMain.handle('video:clearQueue', () => {
     return clearAnalysisQueue();
   });
-
-  ipcMain.handle(
-    'video:deleteSegment',
-    (
-      _event,
-      payload: { assetPath: string; segmentIndex: number }
-    ): { ok: true } | { ok: false; error: string } => {
-      const { assetPath, segmentIndex } = payload ?? {};
-      if (!assetPath || typeof assetPath !== 'string') {
-        return { ok: false, error: 'assetPath is required' };
-      }
-      if (typeof segmentIndex !== 'number' || segmentIndex < 0 || !Number.isFinite(segmentIndex)) {
-        return { ok: false, error: 'segmentIndex is required' };
-      }
-      const asset = getAssetByPath(assetPath);
-      if (!asset) {
-        return { ok: false, error: 'Asset not found' };
-      }
-      return deleteVideoSegmentForAsset(asset.id, Math.floor(segmentIndex));
-    }
-  );
 
   ipcMain.handle(
     'video:retrySegment',
@@ -1345,78 +1081,6 @@ function registerIpcHandlers() {
 
   ipcMain.handle('assets:getWithTags', (_event, paths: string[]) => {
     return getAssetsWithTags(Array.isArray(paths) ? paths : []);
-  });
-
-  ipcMain.handle('assets:getUnderstandingStatuses', (_event, paths: string[]) => {
-    const pathList = Array.isArray(paths) ? paths : [];
-    const result: Record<string, { hasUnderstanding: boolean; segmentCount: number; processingStatus: string }> = {};
-    for (const p of pathList) {
-      result[p] = getVideoUnderstandingStatus(p);
-    }
-    return result;
-  });
-
-  ipcMain.handle('assets:getPreviewDetails', (_event, assetPath: string) => {
-    if (!assetPath || typeof assetPath !== 'string') {
-      return {
-        inDatabase: false,
-        tags: [],
-        captions: [],
-        transcriptPreview: '',
-        understanding: { hasUnderstanding: false, segmentCount: 0, processingStatus: 'pending' },
-      };
-    }
-    return getAssetPreviewDetails(assetPath);
-  });
-
-  ipcMain.handle('assets:getSegmentsForPaths', (_event, paths: string[]) => {
-    try {
-      return getSegmentsForPaths(Array.isArray(paths) ? paths : []);
-    } catch (err) {
-      console.error('[assets:getSegmentsForPaths]', err);
-      return [];
-    }
-  });
-
-  ipcMain.handle('assets:hybridSearch', async (_event, query: string) => {
-    const q = typeof query === 'string' ? query.trim() : '';
-    if (!q) return [];
-    let embedding: Float32Array | undefined;
-    try {
-      embedding = await generateEmbedding(q);
-    } catch {
-      // FTS-only search
-    }
-    const rows = hybridSearch(q, embedding, 50);
-    return rows
-      .filter((r) => /\.(mp4|webm|mov|avi|mkv|ogg)$/i.test(r.asset.path))
-      .map((r) => ({
-        path: r.asset.path,
-        tags: r.tags.map((t) => t.tag),
-        caption: r.captions[0]?.caption ?? null,
-        score: r.score,
-      }));
-  });
-
-  ipcMain.handle('assets:keyframeSearch', async (_event, query: string) => {
-    const q = typeof query === 'string' ? query.trim() : '';
-    if (!q) return [];
-    let embedding: Float32Array | undefined;
-    try {
-      embedding = await generateEmbedding(q);
-    } catch {
-      // FTS-only search
-    }
-    const results = hybridKeyframeSearch(q, embedding, 20);
-    return results
-      .filter((r) => /\.(mp4|webm|mov|avi|mkv|ogg)$/i.test(r.asset.path))
-      .map((r) => ({
-        path: r.asset.path,
-        matches: r.matches.slice(0, 3).map((m) => ({
-          frameTime: m.frameTime,
-          caption: m.caption,
-        })),
-      }));
   });
 
   ipcMain.handle('editor:selectOutputPath', async (_event, name: unknown) => {
@@ -1488,46 +1152,6 @@ function registerIpcHandlers() {
       }
     } catch (error) {
       console.error('Error in editor:showItemInFolder:', error);
-    }
-  });
-
-  ipcMain.handle('editor:selectAudioFile', async () => {
-    try {
-      const result = await dialog.showOpenDialog({
-        title: 'Add Audio File',
-        properties: ['openFile'],
-        filters: [
-          { name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'm4b', 'aac', 'ogg', 'flac', 'opus'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      });
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0];
-      }
-      return null;
-    } catch (error) {
-      console.error('Error in editor:selectAudioFile:', error);
-      return null;
-    }
-  });
-
-  ipcMain.handle('editor:selectImageFile', async () => {
-    try {
-      const result = await dialog.showOpenDialog({
-        title: 'Add Image to Timeline',
-        properties: ['openFile'],
-        filters: [
-          { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      });
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0];
-      }
-      return null;
-    } catch (error) {
-      console.error('Error in editor:selectImageFile:', error);
-      return null;
     }
   });
 
@@ -2148,16 +1772,6 @@ function createMenu() {
         },
         { type: 'separator' },
         {
-          label: 'Asset grid',
-          accelerator: 'CmdOrCtrl+1',
-          click: async () => {
-            if (mainWindow) {
-              mainWindow.webContents.send('menu:setViewMode', 'grid');
-            }
-          }
-        },
-        { type: 'separator' },
-        {
           label: 'Focus Search',
           accelerator: 'CmdOrCtrl+F',
           click: async () => {
@@ -2266,7 +1880,6 @@ function createMenu() {
 
 const createWindow = async () => {
   try {
-    const iconPath = getAppIconPath();
     const iconImage = getAppIconNativeImage();
     setDockIconIfNeeded();
 
@@ -2279,7 +1892,7 @@ const createWindow = async () => {
       // The app draws its own top bar around the window buttons.
       ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 18 } }),
       backgroundColor: windowBackground(),
-      icon: iconImage ?? iconPath,
+      icon: iconImage,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         contextIsolation: true,
@@ -2353,9 +1966,6 @@ const createWindow = async () => {
   }
 };
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
 // Store main window reference
 let mainWindow: BrowserWindow | null = null;
 
@@ -2426,5 +2036,3 @@ app.on('activate', () => {
   }
 });
 
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and import them here.

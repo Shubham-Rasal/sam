@@ -72,12 +72,8 @@ export async function detectSilenceRegions(
     proc.stdout.resume(); // drain stdout (it's /dev/null output but let's be safe)
 
     proc.on('error', reject);
-    proc.on('close', (code) => {
-      // ffmpeg exits non-zero with -f null on some versions — that's OK
-      if (code !== 0 && code !== null) {
-        // Still try to parse — silencedetect output may be present even on non-zero exit
-      }
-
+    proc.on('close', () => {
+      // Some ffmpeg versions exit non-zero with -f null, but the silencedetect output is still there.
       const stderr = Buffer.concat(stderrChunks).toString('utf-8');
       const regions: SilenceRegion[] = [];
 

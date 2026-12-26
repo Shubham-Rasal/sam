@@ -196,7 +196,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       <div className="editor-properties-panel">
         <CaptionOverlayInspector
           item={selectedTextClip}
-          type="textClip"
           onChange={onChange}
           spec={spec}
           aspectRatio={aspectRatio}

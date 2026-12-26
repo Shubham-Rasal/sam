@@ -76,19 +76,6 @@ export const IconRotateCcw: React.FC<React.SVGProps<SVGSVGElement>> = (props) =>
   </svg>
 );
 
-export const IconHeart: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
-  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
-    <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z" fill="currentColor" stroke="none" />
-  </svg>
-);
-
-export const IconHome: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
-  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
-    <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-    <path d="M9 22V12h6v10" />
-  </svg>
-);
-
 export const IconSettings: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
   <svg {...defaultProps} {...props} viewBox="0 0 24 24">
     <circle cx="12" cy="12" r="3" />
@@ -245,13 +232,6 @@ export const IconFilm: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
     <line x1="2" y1="17" x2="7" y2="17" />
     <line x1="17" y1="17" x2="22" y2="17" />
     <line x1="17" y1="7" x2="22" y2="7" />
-  </svg>
-);
-
-export const IconArrowLeft: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
-  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
-    <line x1="19" y1="12" x2="5" y2="12" />
-    <polyline points="12 19 5 12 12 5" />
   </svg>
 );
 

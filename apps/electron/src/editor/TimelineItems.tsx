@@ -192,7 +192,6 @@ export const AudioItem = React.memo(function AudioItem(
     <div {...frame}>
       {width >= 16 && (
         <AudioWaveform
-          src={getFileUrl(clip.audioPath)}
           filePath={clip.audioPath}
           trimStartSec={trimStartSec}
           trimEndSecExclusive={trimEndSecExclusive}

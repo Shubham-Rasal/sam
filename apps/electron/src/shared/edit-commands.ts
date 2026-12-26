@@ -37,10 +37,6 @@ export const BRIDGE_EDIT_ROUTES: Record<string, string> = {
   '/api/update-track': 'update_track',
 };
 
-export const BRIDGE_EDIT_TYPES = new Set(Object.values(BRIDGE_EDIT_ROUTES));
-
-export type BridgeEditType = (typeof BRIDGE_EDIT_ROUTES)[keyof typeof BRIDGE_EDIT_ROUTES];
-
 /** Parsed body for a bridge edit POST (loose — renderer applies with existing handlers). */
 export type BridgeEditPayload = Record<string, unknown>;
 
