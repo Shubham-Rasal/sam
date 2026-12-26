@@ -1,13 +1,17 @@
 import './index.css';
+import './simple.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Agentation } from 'agentation';
 import { VideoEditor } from './editor/VideoEditor';
 import { SettingsModal } from './editor/SettingsModal';
-import type { AgentMainContext } from './services/agent-provider';
+import type { AgentChatApi } from './shared/agent-api';
+import type { Theme } from './shared/theme';
 import { readGlobalSettings } from './settings/global-settings';
 import { relativePathFromWorkspace } from './editor/workspace-path-utils';
 import { navIcons } from './nav-icons';
+import { StartScreen } from './shell/StartScreen';
+import { nameFor, type FirstRun, type NewProject, type ProjectsApi } from './shell/projects';
 
 console.log('Renderer script loaded!');
 
@@ -111,7 +115,8 @@ declare global {
       project?: {
         create: (
           name: string,
-          parentDir?: string | null
+          parentDir?: string | null,
+          unique?: boolean
         ) => Promise<
           | { success: true; folderPath: string; workspace: Workspace }
           | { success: false; error: string }
@@ -155,6 +160,8 @@ declare global {
           selectedClipId?: string | null;
           selectedTrackId?: string | null;
           selectedClipIds?: string[];
+          aspectRatio?: string;
+          mediaPaths?: string[];
         }) => Promise<void>;
         render: (
           spec: import('./editor/types').EditSpec,
@@ -170,7 +177,7 @@ declare global {
           | { success: false; cancelled?: boolean; error?: string }
         >;
         onProgress: (callback: (data: import('./editor/types').RenderProgress) => void) => () => void;
-        selectOutputPath: () => Promise<string | null>;
+        selectOutputPath: (name?: string) => Promise<string | null>;
         showItemInFolder: (filePath: string) => Promise<void>;
         selectAudioFile: () => Promise<string | null>;
         selectImageFile: () => Promise<string | null>;
@@ -216,94 +223,7 @@ declare global {
         }) => Promise<{ voiceover: unknown }>;
         onStudioContextUpdate: (cb: (patch: unknown) => void) => () => void;
       };
-      agent?: {
-        getModels?: (ctx: AgentMainContext) => Promise<string[]>;
-        getCurrentModel?: (ctx: AgentMainContext) => Promise<string>;
-        setModel?: (modelId: string, ctx: AgentMainContext) => Promise<{ success: boolean; error?: string }>;
-        send: (params: {
-          prompt: string;
-          sessionId: string;
-          spec: unknown;
-          currentTime: number;
-          workspaceFolder: string | null;
-          agentMode?: 'explore' | 'edit' | 'studio';
-          studioContext?: unknown;
-          agentContext: AgentMainContext;
-        }) => Promise<void>;
-        fetchHistory?: (
-          workspaceFolder: string | null,
-          ctx: AgentMainContext
-        ) => Promise<{
-          sessionId: string;
-          messages: Array<{
-            role: 'user' | 'assistant' | 'tool';
-            text: string;
-            toolName?: string;
-            toolStatus?: 'completed' | 'error';
-            toolInput?: Record<string, unknown>;
-            toolOutput?: string;
-            toolError?: string;
-          }>;
-        }>;
-        listSessions?: (
-          workspaceFolder: string | null,
-          ctx: AgentMainContext
-        ) => Promise<Array<{ id: string; title: string; updatedAt: number }>>;
-        loadSession?: (payload: {
-          sessionId: string;
-          workspaceFolder: string | null;
-          agentContext: AgentMainContext;
-        }) => Promise<{
-          sessionId: string;
-          messages: Array<{
-            role: 'user' | 'assistant' | 'tool';
-            text: string;
-            toolName?: string;
-            toolStatus?: 'completed' | 'error';
-            toolInput?: Record<string, unknown>;
-            toolOutput?: string;
-            toolError?: string;
-          }>;
-        }>;
-        cancel: (ctx: AgentMainContext) => Promise<void>;
-        newSession: (sessionId: string, ctx: AgentMainContext) => Promise<void>;
-        getCurrentSessionId?: (ctx: AgentMainContext) => Promise<string | null>;
-        getProviderStatus?: (ctx: AgentMainContext) => Promise<{
-          kind: string;
-          installed: boolean;
-          version: string | null;
-          authenticated: boolean | null;
-          message?: string;
-        }>;
-        permissionResponse?: (params: {
-          sessionId: string;
-          permissionId: string;
-          response: 'once' | 'always' | 'reject';
-          agentContext: AgentMainContext;
-        }) => Promise<void>;
-        onStreamDelta?: (callback: (data: { kind?: 'text' | 'reasoning'; text?: string; delta?: string }) => void) => () => void;
-        onPart?: (callback: (data: { type: string; text?: string }) => void) => () => void;
-        onTodo?: (callback: (data: { items: Array<{ id?: string; content?: string; status?: string }> }) => void) => () => void;
-        onDone?: (callback: (data?: { cancelled?: boolean }) => void) => () => void;
-        onError?: (callback: (data: { error: string }) => void) => () => void;
-        onTool?: (
-          callback: (data: {
-            tool: string;
-            status: string;
-            title: string;
-            input: Record<string, unknown>;
-            output?: string;
-            error?: string;
-          }) => void
-        ) => () => void;
-        onPermissionPending?: (callback: (data: {
-          permissionId: string;
-          sessionId: string;
-          title: string;
-          type: string;
-          metadata: Record<string, unknown>;
-          promptBody?: string;
-        }) => void) => () => void;
+      agent?: AgentChatApi & {
         onApplyEdit?: (
           callback: (data: { requestId?: string; type: string; params: unknown }) => void
         ) => () => void;
@@ -336,7 +256,10 @@ declare global {
       apiKeys?: {
         get: () => Promise<Record<string, string>>;
         set: (keys: Record<string, string>) => Promise<{ success: boolean; error?: string }>;
-        onOpenSettings: (callback: (data: { tab: string }) => void) => () => void;
+      };
+      theme?: {
+        get: () => Promise<Theme>;
+        set: (theme: Theme) => Promise<void>;
       };
       /** Local Whisper (editor timeline transcription + model download). */
       whisper?: {
@@ -429,11 +352,8 @@ class SamApp {
   /** When false, the analysis queue popover is open. Default closed (compact trigger only). */
   private queuePanelCollapsed = true;
 
-  /** Next `render()` of the main app adds a one-shot enter animation (after home exit transition). */
-  private animateWorkspaceEnterNext = false;
-
-  /** Filters project cards on the home dashboard (persisted while on home). */
-  private homeProjectSearchQuery = '';
+  /** What a project made on the start page begins with, until its editor has taken it. */
+  private firstRun: FirstRun | null = null;
 
   // Search timestamp matches (for expand-timeline UI)
   private timestampSearchResults: Array<{ path: string; matches: Array<unknown> }> = [];
@@ -478,23 +398,10 @@ class SamApp {
     });
   };
 
-  private closeHomeProjectMenus(): void {
-    document.querySelectorAll('.home-project-card__menu-popover.is-open').forEach((node) => {
-      node.classList.remove('is-open');
-      (node as HTMLElement).hidden = true;
-    });
-    document.querySelectorAll('.home-project-card__menu-btn[aria-expanded="true"]').forEach((b) => {
-      b.setAttribute('aria-expanded', 'false');
-    });
-  }
-
   /** Stable refs so we can remove listeners — avoids duplicate handlers when `attachEventListeners` runs repeatedly. */
   private readonly handleGlobalDocumentClick = (e: MouseEvent): void => {
     const el = this.resolveEventTargetElement(e);
     if (!el) return;
-    if (!this.currentWorkspace && !el.closest('.home-project-card__sheet')) {
-      this.closeHomeProjectMenus();
-    }
     if (el.closest('.expand-timeline-btn')) return;
 
     const queueToggle = el.closest('[data-action="toggle-queue-panel"]');
@@ -667,11 +574,6 @@ class SamApp {
 
   private readonly handleGlobalEscapeKey = (e: KeyboardEvent): void => {
     if (e.key !== 'Escape') return;
-    if (!this.currentWorkspace && document.querySelector('.home-project-card__menu-popover.is-open')) {
-      this.closeHomeProjectMenus();
-      e.preventDefault();
-      return;
-    }
     if (!this.queuePanelCollapsed) {
       this.queuePanelCollapsed = true;
       queueMicrotask(() => {
@@ -1055,24 +957,13 @@ class SamApp {
 
   private setupMenuEventListeners() {
     // File menu
-    window.electronAPI.on?.('menu:newWorkspace', () => {
-      this.handleSelectFolder();
-    });
+    window.electronAPI.on?.('menu:newWorkspace', () => void this.goToStart());
 
     window.electronAPI.on?.('menu:openWorkspace', () => {
       this.handleSelectFolder();
     });
 
-    window.electronAPI.on?.('menu:closeWorkspace', () => {
-      this.currentWorkspace = null;
-      this.currentFolder = null;
-      this.mediaFiles = [];
-      this.featuredFile = null;
-      this.featuredSeekToSeconds = null;
-      this.assetDetailTab = 'original';
-      this.render();
-      this.attachEventListeners();
-    });
+    window.electronAPI.on?.('menu:closeWorkspace', () => void this.goToStart());
 
     window.electronAPI.on?.('menu:importFolder', () => {
       this.handleSelectFolder();
@@ -1124,9 +1015,9 @@ class SamApp {
       alert(`Keyboard Shortcuts:
 
 File:
-  Ctrl/Cmd+N - New Workspace
-  Ctrl/Cmd+O - Open Workspace
-  Ctrl/Cmd+W - Close Workspace
+  Ctrl/Cmd+N - New Video
+  Ctrl/Cmd+O - Open Folder
+  Ctrl/Cmd+W - Close Video
   Ctrl/Cmd+I - Import Folder
 
 View:
@@ -1146,15 +1037,13 @@ View:
 
     // Show home screen if no workspace is selected
     if (!this.currentWorkspace) {
-      app.innerHTML = this.renderHomeScreen();
+      this.renderStartScreen(app);
       return;
     }
 
-    const workEnterClass = this.animateWorkspaceEnterNext ? ' sam-app--enter' : '';
-    this.animateWorkspaceEnterNext = false;
-
+    this.closeStartScreen();
     app.innerHTML = `
-      <div class="sam-app${workEnterClass}">
+      <div class="sam-app">
         <!-- Unified thin navbar -->
         <div class="unified-nav">
           <button id="homeBtn" class="unified-nav-home nav-icon-btn nav-icon-btn--minimal" type="button" title="Home" aria-label="Home">${navIcons.home}</button>
@@ -1187,57 +1076,108 @@ View:
     return `${this.formatTimestamp(startSec)} – ${this.formatTimestamp(endSec)}`;
   }
 
-  private workspacesMatchingHomeSearch(): Workspace[] {
-    const q = this.homeProjectSearchQuery.trim().toLowerCase();
-    if (!q) return this.workspaces;
-    return this.workspaces.filter(
-      (w) => w.name.toLowerCase().includes(q) || w.folder_path.toLowerCase().includes(q)
-    );
-  }
+  // ---- Start page and the list of videos ----
 
-  /** Relative label for `last_accessed` / `created_at` ISO strings. */
-  /** Thumbnail area: project video frame when indexed, else placeholder image. */
-  private homeProjectThumbInner(workspace: Workspace): string {
-    const raw = workspace.preview_video_path?.trim();
-    if (raw && window.electronAPI?.getFileUrl) {
-      const url = window.electronAPI.getFileUrl(raw);
-      const safe = this.escapeHtml(url);
-      return `<video class="home-project-card__thumb-video" muted playsinline preload="metadata" src="${safe}" data-home-preview="1" aria-hidden="true"></video>`;
+  private startRoot: ReturnType<typeof createRoot> | null = null;
+
+  private renderStartScreen(app: HTMLElement): void {
+    document.documentElement.dataset.view = 'simple';
+    if (!this.startRoot) {
+      app.innerHTML = '<div id="start-root"></div>';
+      this.startRoot = createRoot(document.getElementById('start-root')!);
     }
-    return `<img class="home-project-card__thumb-img" src="/home-project-thumb-placeholder.png" alt="" loading="lazy" draggable="false" />`;
+    this.startRoot.render(React.createElement(StartScreen, { projects: this.projectsApi() }));
   }
 
-  /** Seek home-card videos to a mid-ish frame so previews are not black. */
-  private attachHomeProjectMenus(): void {
-    document.querySelectorAll<HTMLButtonElement>('[data-action="home-project-menu"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        const pop = btn.nextElementSibling as HTMLElement | null;
-        const wasOpen = pop?.classList.contains('is-open') ?? false;
-        this.closeHomeProjectMenus();
-        if (!wasOpen && pop) {
-          pop.classList.add('is-open');
-          pop.hidden = false;
-          btn.setAttribute('aria-expanded', 'true');
-        }
-      });
-    });
-    document.querySelectorAll<HTMLButtonElement>('[data-action="home-delete-project"]').forEach((btn) => {
-      btn.addEventListener('click', (e) => {
-        e.stopPropagation();
-        e.preventDefault();
-        const id = parseInt(btn.getAttribute('data-workspace-id') || '0', 10);
-        const ws = this.workspaces.find((w) => w.id === id);
-        if (ws) void this.confirmDeleteProject(ws);
-      });
-    });
+  private closeStartScreen(): void {
+    this.startRoot?.unmount();
+    this.startRoot = null;
+  }
+
+  private async goToStart(): Promise<void> {
+    if (this.currentWorkspace) {
+      this.unmountVideoEditor();
+      this.currentWorkspace = null;
+      this.currentFolder = null;
+      this.firstRun = null;
+      this.mediaFiles = [];
+      this.featuredFile = null;
+      this.featuredSeekToSeconds = null;
+      this.assetDetailTab = 'original';
+    }
+    await this.loadWorkspaces();
+    this.render();
+    this.attachEventListeners();
+  }
+
+  /** Shows the list of videos again after it changed, wherever it is on screen. */
+  private refreshProjects(): void {
+    if (this.currentWorkspace) this.mountVideoEditor();
+    else this.render();
+  }
+
+  private projectsApi(): ProjectsApi {
+    const find = (id: number) => this.workspaces.find((w) => w.id === id);
+    return {
+      list: this.workspaces.map((w) => ({
+        id: w.id,
+        name: w.name,
+        folder: w.folder_path,
+        openedAt: w.last_accessed || w.created_at,
+        previewVideo: w.preview_video_path ?? null,
+      })),
+      currentId: this.currentWorkspace?.id ?? null,
+      open: (id) => {
+        const workspace = find(id);
+        if (!workspace) return;
+        this.firstRun = null;
+        void this.openWorkspace(workspace);
+      },
+      startNew: () => void this.goToStart(),
+      create: (project) => this.createProject(project),
+      openFolder: () => void this.handleSelectFolder(),
+      rename: async (id, name) => {
+        const workspace = find(id);
+        if (!workspace) return;
+        await window.electronAPI.workspace.updateName(id, name);
+        workspace.name = name;
+        if (this.currentWorkspace?.id === id) this.currentWorkspace = { ...this.currentWorkspace, name };
+        this.refreshProjects();
+      },
+      remove: async (id) => {
+        const workspace = find(id);
+        if (workspace) await this.confirmDeleteProject(workspace);
+      },
+      openSettings: () => {
+        if (this.currentWorkspace) window.dispatchEvent(new CustomEvent('sam:open-settings'));
+        else this.openSettingsModal();
+      },
+    };
+  }
+
+  private async createProject(project: NewProject): Promise<void> {
+    const api = window.electronAPI.project;
+    if (!api) throw new Error('This version of SAM cannot make projects.');
+    const made = await api.create(nameFor(project), null, true);
+    if (made.success === false) throw new Error(made.error);
+    let files: string[] = [];
+    if (project.files.length) {
+      const res = await api.addAssets(made.workspace.id, made.folderPath, project.files);
+      files = res.imported.map((f) => f.path);
+      if (!files.length) {
+        // Nothing to work with: do not leave an empty project behind in the list.
+        await window.electronAPI.workspace.delete(made.workspace.id);
+        throw new Error(res.error ?? res.errors[0] ?? 'The footage could not be copied.');
+      }
+    }
+    await this.loadWorkspaces();
+    this.firstRun = { files, message: project.message };
+    await this.openWorkspace(this.workspaces.find((w) => w.id === made.workspace.id) ?? made.workspace);
   }
 
   private async confirmDeleteProject(workspace: Workspace): Promise<void> {
-    this.closeHomeProjectMenus();
     const ok = confirm(
-      `Remove “${workspace.name}” from SAM?\n\nYour project folder and files on disk are not deleted — only this entry and its library index.`
+      `Remove “${workspace.name}” from SAM?\n\nThe folder with your footage and the edit stays on this Mac.`
     );
     if (!ok) return;
     try {
@@ -1246,184 +1186,12 @@ View:
         this.showNotification((res as { error?: string })?.error ?? 'Could not remove project');
         return;
       }
+      if (this.currentWorkspace?.id === workspace.id) return void (await this.goToStart());
       await this.loadWorkspaces();
-      this.render();
-      this.attachEventListeners();
-      this.showNotification('Project removed from SAM');
+      this.refreshProjects();
     } catch (err) {
       this.showNotification(err instanceof Error ? err.message : 'Could not remove project');
     }
-  }
-
-  private primeHomeProjectCardVideos(): void {
-    document.querySelectorAll<HTMLVideoElement>('video.home-project-card__thumb-video[data-home-preview]').forEach((video) => {
-      if (video.dataset.homePreviewPrimed === '1') return;
-      video.dataset.homePreviewPrimed = '1';
-
-      const showFallback = (): void => {
-        const parent = video.parentElement;
-        if (!parent || parent.querySelector('.home-project-card__thumb-img')) return;
-        const img = document.createElement('img');
-        img.className = 'home-project-card__thumb-img';
-        img.src = '/home-project-thumb-placeholder.png';
-        img.alt = '';
-        img.draggable = false;
-        video.remove();
-        parent.appendChild(img);
-      };
-
-      video.addEventListener('error', showFallback, { once: true });
-
-      const runSeek = (): void => {
-        const d = video.duration;
-        const t =
-          Number.isFinite(d) && d > 0 ? Math.min(0.5, Math.max(0.05, d * 0.02)) : 0.1;
-        const onSeeked = (): void => {
-          video.pause();
-          video.removeEventListener('seeked', onSeeked);
-        };
-        video.addEventListener('seeked', onSeeked);
-        try {
-          video.currentTime = t;
-        } catch {
-          showFallback();
-        }
-      };
-
-      if (video.readyState >= HTMLMediaElement.HAVE_METADATA) {
-        runSeek();
-      } else {
-        video.addEventListener('loadedmetadata', runSeek, { once: true });
-      }
-    });
-  }
-
-  private formatLastEdited(iso: string): string {
-    const t = Date.parse(iso);
-    if (!Number.isFinite(t)) return '';
-    const diff = Date.now() - t;
-    if (diff < 0) return 'Just now';
-    const sec = Math.floor(diff / 1000);
-    if (sec < 60) return 'Just now';
-    const min = Math.floor(sec / 60);
-    if (min < 60) return `${min} min ago`;
-    const hr = Math.floor(min / 60);
-    if (hr < 24) return `${hr} hour${hr === 1 ? '' : 's'} ago`;
-    const day = Math.floor(hr / 24);
-    if (day < 14) return `${day} day${day === 1 ? '' : 's'} ago`;
-    return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
-  }
-
-  private renderHomeScreen(): string {
-    const sorted = [...this.workspacesMatchingHomeSearch()].sort((a, b) => {
-      const tb = Date.parse(b.last_accessed || b.created_at) || 0;
-      const ta = Date.parse(a.last_accessed || a.created_at) || 0;
-      return tb - ta;
-    });
-
-    const menuDotsSvg =
-      '<svg class="home-project-card__dots" width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>';
-
-    const projectCards = sorted
-      .map((workspace) => {
-        const edited = this.formatLastEdited(workspace.last_accessed || workspace.created_at);
-        const meta = edited ? `last edited ${edited}` : `last edited ${this.shortenPath(workspace.folder_path)}`;
-        return `
-          <div
-            class="home-project-card"
-            data-workspace-id="${workspace.id}"
-            tabindex="0"
-            aria-label="Open ${this.escapeHtml(workspace.name)}"
-          >
-            <div class="home-project-card__thumb">
-              <div class="home-project-card__thumb-inner">
-                ${this.homeProjectThumbInner(workspace)}
-              </div>
-              <div class="home-project-card__sheet">
-                <button
-                  type="button"
-                  class="home-project-card__menu-btn"
-                  data-action="home-project-menu"
-                  data-workspace-id="${workspace.id}"
-                  aria-label="Project menu"
-                  aria-haspopup="menu"
-                  aria-expanded="false"
-                >${menuDotsSvg}</button>
-                <div class="home-project-card__menu-popover" hidden role="menu">
-                  <button
-                    type="button"
-                    class="home-project-card__menu-item home-project-card__menu-item--danger"
-                    role="menuitem"
-                    data-action="home-delete-project"
-                    data-workspace-id="${workspace.id}"
-                  >Delete project…</button>
-                </div>
-              </div>
-            </div>
-            <div class="home-project-card__body">
-              <div class="home-project-card__title">${this.escapeHtml(workspace.name)}</div>
-              <div class="home-project-card__meta">${this.escapeHtml(meta)}</div>
-            </div>
-          </div>`;
-      })
-      .join('');
-
-    const searchVal = this.escapeHtml(this.homeProjectSearchQuery);
-    const hasWorkspaces = this.workspaces.length > 0;
-    const emptyMessage = !hasWorkspaces
-      ? `<p class="home-dashboard__empty" role="status">No projects yet — use New project to get started.</p>`
-      : sorted.length === 0
-        ? `<p class="home-dashboard__empty" role="status">No projects match your search.</p>`
-        : '';
-
-    return `
-      <div class="home-screen home-screen--cursor home-dashboard">
-        <header class="home-dashboard__top">
-          <label class="home-dashboard__search" aria-label="Search projects">
-            <span class="home-dashboard__search-icon">${navIcons.search}</span>
-            <input
-              id="homeProjectSearch"
-              class="home-dashboard__search-input"
-              type="search"
-              placeholder="Search projects..."
-              autocomplete="off"
-              value="${searchVal}"
-            />
-          </label>
-          <button type="button" class="home-dashboard__settings" id="homeSettingsLink" aria-label="Settings" title="Settings">
-            ${navIcons.settings}
-          </button>
-        </header>
-        <main class="home-dashboard__main">
-          <div class="home-project-grid" aria-label="Projects">
-            <button type="button" id="createWorkspaceBtn" class="home-project-card home-project-card--new" title="Create a new project">
-              <div class="home-project-card__thumb home-project-card__thumb--new" aria-hidden="true">
-                <span class="home-project-card__new-icon">${navIcons.plus}</span>
-              </div>
-              <div class="home-project-card__body">
-                <div class="home-project-card__title">New project</div>
-                <div class="home-project-card__meta">Choose a folder or name to get started</div>
-              </div>
-            </button>
-            ${projectCards}
-          </div>
-          ${emptyMessage}
-        </main>
-      </div>
-    `;
-  }
-
-  /** Fade out home UI; sets one-shot editor enter animation. No-op if not on home. */
-  private async maybeTransitionHomeExit(): Promise<void> {
-    const home = document.querySelector('.home-screen');
-    if (!home) return;
-    home.classList.add('home-screen--leaving');
-    await new Promise<void>((resolve) => {
-      const done = (): void => resolve();
-      home.addEventListener('transitionend', done, { once: true });
-      window.setTimeout(done, 420);
-    });
-    this.animateWorkspaceEnterNext = true;
   }
 
   private shortenPath(path: string): string {
@@ -1445,31 +1213,35 @@ View:
   }
 
   private videoEditorRoot: ReturnType<typeof createRoot> | null = null;
+  private videoEditorRootEl: HTMLElement | null = null;
 
   private mountVideoEditor(): void {
     const el = document.getElementById('video-editor-root');
     if (!el || !window.electronAPI?.isVideo) return;
-    if (this.videoEditorRoot) {
+    // Updating in place keeps undo history, selection and unsaved edits when only the tags changed.
+    if (!this.videoEditorRoot || this.videoEditorRootEl !== el) {
       this.unmountVideoEditor();
+      this.videoEditorRoot = createRoot(el);
+      this.videoEditorRootEl = el;
     }
-    this.videoEditorRoot = createRoot(el);
     this.videoEditorRoot.render(
       React.createElement(VideoEditor, {
+        key: this.currentFolder ?? 'none',
         videoAssets: [],
         assetTags: this.editorAssetTags,
         workspaceFolder: this.currentFolder,
         workspaceName: this.currentWorkspace?.name ?? '',
         workspaceId: this.currentWorkspace?.id ?? null,
+        projects: this.projectsApi(),
+        firstRun: this.firstRun,
       })
     );
   }
 
   private unmountVideoEditor(): void {
-    const el = document.getElementById('video-editor-root');
-    if (el && this.videoEditorRoot) {
-      this.videoEditorRoot.unmount();
-      this.videoEditorRoot = null;
-    }
+    this.videoEditorRoot?.unmount();
+    this.videoEditorRoot = null;
+    this.videoEditorRootEl = null;
   }
 
   private renderContent(): string {
@@ -2054,74 +1826,12 @@ View:
     document.removeEventListener('keydown', this.handleGlobalEscapeKey);
     document.querySelector('.analysis-queue-anchor')?.removeEventListener('click', this.handleQueueAnchorClick);
 
-    // Home screen event listeners
-    if (!this.currentWorkspace) {
-      document.getElementById('createWorkspaceBtn')?.addEventListener('click', () => this.showNewProjectModal());
-
-      document.getElementById('homeSettingsLink')?.addEventListener('click', (e) => {
-        e.preventDefault();
-        this.openSettingsModal();
-      });
-
-      const homeSearch = document.getElementById('homeProjectSearch') as HTMLInputElement | null;
-      homeSearch?.addEventListener('input', (e) => {
-        const el = e.target as HTMLInputElement;
-        const start = el.selectionStart;
-        const end = el.selectionEnd;
-        this.homeProjectSearchQuery = el.value;
-        this.render();
-        this.attachEventListeners();
-        requestAnimationFrame(() => {
-          const next = document.getElementById('homeProjectSearch') as HTMLInputElement | null;
-          if (next) {
-            next.focus();
-            if (start != null && end != null) next.setSelectionRange(start, end);
-          }
-        });
-      });
-
-      document.querySelectorAll('.home-project-card:not(.home-project-card--new)').forEach((cardEl) => {
-        const workspaceId = parseInt(cardEl.getAttribute('data-workspace-id') || '0', 10);
-        const workspace = this.workspaces.find((w) => w.id === workspaceId);
-        if (!workspace) return;
-
-        const openIfNotMenu = (e: Event): void => {
-          const t = e.target;
-          if (t instanceof Element && t.closest('.home-project-card__sheet')) return;
-          e.preventDefault();
-          void this.openWorkspace(workspace);
-        };
-
-        cardEl.addEventListener('click', openIfNotMenu);
-        cardEl.addEventListener('keydown', (e) => {
-          if (e.key !== 'Enter' && e.key !== ' ') return;
-          const t = e.target;
-          if (t instanceof Element && t.closest('.home-project-card__sheet')) return;
-          e.preventDefault();
-          void this.openWorkspace(workspace);
-        });
-      });
-
-      this.attachHomeProjectMenus();
-      this.primeHomeProjectCardVideos();
-
-      return; // Don't attach other listeners when showing home screen
-    }
+    // The start page looks after itself.
+    if (!this.currentWorkspace) return;
 
     // Home button
     const homeBtn = document.getElementById('homeBtn');
-    homeBtn?.addEventListener('click', () => {
-      this.unmountVideoEditor();
-      this.currentWorkspace = null;
-      this.currentFolder = null;
-      this.homeProjectSearchQuery = '';
-      this.mediaFiles = [];
-      this.featuredFile = null;
-      this.featuredSeekToSeconds = null;
-      this.assetDetailTab = 'original';
-      this.render();
-      this.attachEventListeners();
-    });
+    homeBtn?.addEventListener('click', () => void this.goToStart());
 
     // Select folder button (for adding assets to current workspace)
     const selectFolderBtn = document.getElementById('selectFolderBtn');
@@ -2852,8 +2562,9 @@ View:
       this.featuredSeekToSeconds = null;
       this.assetDetailTab = 'original';
 
+      // Counts as opened now, for the order of the list.
+      void window.electronAPI.workspace.upsert(workspace.folder_path);
       await this.loadMediaFiles(workspace.folder_path);
-      await this.maybeTransitionHomeExit();
       this.render();
       this.attachEventListeners();
     } catch (error) {
@@ -2877,7 +2588,6 @@ View:
         
         await this.loadMediaFiles(folderPath);
         await this.loadWorkspaces(); // Refresh workspace list
-        await this.maybeTransitionHomeExit();
         this.render();
         this.attachEventListeners();
       }
@@ -2974,73 +2684,6 @@ View:
     if (file.processingStatus === 'completed') return 'Indexed';
     if (file.processingStatus === 'pending') return 'Not indexed';
     return st?.hasUnderstanding ? 'Indexed' : '—';
-  }
-
-  private showNewProjectModal() {
-    const modal = document.createElement('div');
-    modal.className = 'preferences-modal preferences-modal--new-project active';
-    modal.innerHTML = `
-      <div class="preferences-content preferences-content--new-project">
-        <div class="preferences-header preferences-header--new-project">
-          <h2 id="new-project-title">New project</h2>
-          <button class="preferences-close preferences-close--new-project" type="button" aria-label="Close">&times;</button>
-        </div>
-        <div class="preferences-body preferences-body--new-project">
-          <label class="preference-item preference-item--new-project" for="newProjectName">
-            <span class="new-project-label">Name</span>
-            <input id="newProjectName" class="preference-input preference-input--new-project" type="text" placeholder="My video project" autocomplete="off" />
-          </label>
-          <p class="preference-description new-project-hint">Creates a folder in Documents using this name (invalid characters become dashes).</p>
-        </div>
-        <div class="preferences-footer preferences-footer--new-project">
-          <button class="new-project-btn new-project-btn--ghost preferences-cancel" type="button">Cancel</button>
-          <button class="new-project-btn new-project-btn--primary preferences-save" type="button">Create</button>
-        </div>
-      </div>
-    `;
-    document.body.appendChild(modal);
-
-    const close = () => modal.remove();
-    modal.querySelector('.preferences-close')?.addEventListener('click', close);
-    modal.querySelector('.preferences-cancel')?.addEventListener('click', close);
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) close();
-    });
-
-    const saveBtn = modal.querySelector('.preferences-save');
-    saveBtn?.addEventListener('click', async () => {
-      const input = modal.querySelector('#newProjectName') as HTMLInputElement;
-      const name = input?.value?.trim();
-      if (!name) {
-        this.showNotification('Enter a project name');
-        return;
-      }
-      try {
-        const res = await window.electronAPI.project?.create(name, null);
-        if (!res || !('success' in res) || !res.success) {
-          this.showNotification((res as { error?: string })?.error ?? 'Could not create project');
-          return;
-        }
-        close();
-        this.currentFolder = res.folderPath;
-        this.currentWorkspace = res.workspace;
-        this.featuredFile = null;
-        this.featuredSeekToSeconds = null;
-        this.assetDetailTab = 'original';
-        await this.loadWorkspaces();
-        await this.loadMediaFiles(res.folderPath);
-        await this.maybeTransitionHomeExit();
-        this.render();
-        this.attachEventListeners();
-        this.showNotification('Project created — use the library in the editor to add files and index.');
-      } catch (e) {
-        this.showNotification(String(e));
-      }
-    });
-
-    setTimeout(() => {
-      (modal.querySelector('#newProjectName') as HTMLInputElement | null)?.focus();
-    }, 100);
   }
 
   /**

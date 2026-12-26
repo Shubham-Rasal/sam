@@ -218,7 +218,7 @@ export const DraggableVideoOverlay = React.memo(function DraggableVideoOverlay({
             top: `${py}%`,
             width: '100%',
             height: '100%',
-            transform: `translate(-50%, -50%) scale(${sc})`,
+            transform: `translate(-50%, -50%) scale(${sc}) rotate(${selectedClip.rotation ?? 0}deg)`,
             transformOrigin: 'center center',
             pointerEvents: 'none',
           }}

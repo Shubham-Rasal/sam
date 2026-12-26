@@ -330,14 +330,6 @@ export const CaptionOverlayInspector: React.FC<CaptionOverlayInspectorProps> = (
               }
             />
           </InspectorSection>
-
-          <InspectorSection title="Rotation">
-            <ClipPropertyRow label="Angle" value={0} unit="°" decimals={1} disabled />
-          </InspectorSection>
-
-          <InspectorSection title="Opacity">
-            <ClipPropertyRow label="Opacity" value={100} unit="%" disabled />
-          </InspectorSection>
         </>
       )}
 

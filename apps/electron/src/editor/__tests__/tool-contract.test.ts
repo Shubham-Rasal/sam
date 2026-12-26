@@ -73,6 +73,11 @@ describe('bridge edit contract', () => {
         expect(v.ok).toBe(true);
         continue;
       }
+      if (type === 'set_aspect_ratio') {
+        expect(validateBridgeEditBody(pathname, JSON.stringify({ aspectRatio: '9:16' })).ok).toBe(true);
+        expect(validateBridgeEditBody(pathname, JSON.stringify({ aspectRatio: '4:5' })).ok).toBe(false);
+        continue;
+      }
       if (type === 'trim_clip') {
         const v = validateBridgeEditBody(
           pathname,
@@ -167,6 +172,17 @@ describe('bridge edit contract', () => {
           JSON.stringify({ audioClipId: 'a1', trimBefore: 0, trimAfter: 12 })
         );
         expect(v.ok).toBe(true);
+        continue;
+      }
+      const minimal: Record<string, unknown> = {
+        update_clip: { clipId: 'c1', updates: { timelineStart: 2 } },
+        update_audio_clip: { audioClipId: 'a1', updates: { volume: 0.5 } },
+        add_track: { type: 'video' },
+        delete_track: { trackId: 't1' },
+        update_track: { trackId: 't1', updates: { name: 'B-roll' } },
+      };
+      if (minimal[type]) {
+        expect(validateBridgeEditBody(pathname, JSON.stringify(minimal[type])), type).toMatchObject({ ok: true });
         continue;
       }
       throw new Error(`unhandled type in test: ${type} for ${pathname}`);

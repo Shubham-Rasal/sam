@@ -1,6 +1,6 @@
 import { useCallback, useRef, useSyncExternalStore } from 'react';
 import type { EditSpec } from './types';
-import { createEditStore, type EditStore } from './edit-store';
+import { createEditStore, type CommitOptions, type EditStore } from './edit-store';
 
 /**
  * React binding for {@link createEditStore}. One store instance per VideoEditor mount.
@@ -15,8 +15,8 @@ export function useEditStore(initialSpec: EditSpec) {
   const spec = useSyncExternalStore(store.subscribe, store.getSpec, store.getSpec);
 
   const commit = useCallback(
-    (updater: EditSpec | ((prev: EditSpec) => EditSpec)) => {
-      store.commit(updater);
+    (updater: EditSpec | ((prev: EditSpec) => EditSpec), options?: CommitOptions) => {
+      store.commit(updater, options);
     },
     [store]
   );

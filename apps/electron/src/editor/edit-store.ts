@@ -1,8 +1,14 @@
 import type { EditSpec } from './types';
 import { normalizeSpec } from './spec-utils';
 
-const MAX_HISTORY = 50;
+const MAX_HISTORY = 200;
+/** Rapid changes with the same key (a slider, an on-canvas drag) become one undo step. */
+const COALESCE_MS = 800;
 const AGENT_UNDO_STACK_MAX = 40;
+
+export interface CommitOptions {
+  coalesceKey?: string;
+}
 
 export type EditStore = ReturnType<typeof createEditStore>;
 
@@ -15,15 +21,32 @@ export function createEditStore(initialSpec: EditSpec) {
   let historyIndex = 0;
   const listeners = new Set<() => void>();
   let agentUndoStack: EditSpec[] = [];
+  let lastKey: string | null = null;
+  let lastKeyAt = 0;
 
   const notify = () => {
     listeners.forEach((l) => l());
   };
 
-  const commit = (updater: EditSpec | ((prev: EditSpec) => EditSpec)) => {
+  const commit = (
+    updater: EditSpec | ((prev: EditSpec) => EditSpec),
+    options: CommitOptions = {}
+  ) => {
     const raw = typeof updater === 'function' ? updater(spec) : updater;
+    if (raw === spec) return; // Nothing changed: no empty undo step.
     const next = normalizeSpec(raw);
-    const newHist = [...history.slice(0, historyIndex + 1), next].slice(-MAX_HISTORY);
+    const now = Date.now();
+    const key = options.coalesceKey ?? null;
+    const merge =
+      key != null &&
+      key === lastKey &&
+      now - lastKeyAt < COALESCE_MS &&
+      historyIndex > 0 &&
+      historyIndex === history.length - 1;
+    lastKey = key;
+    lastKeyAt = now;
+    const keepTo = merge ? historyIndex : historyIndex + 1;
+    const newHist = [...history.slice(0, keepTo), next].slice(-MAX_HISTORY);
     history = newHist;
     historyIndex = newHist.length - 1;
     spec = next;
@@ -39,6 +62,7 @@ export function createEditStore(initialSpec: EditSpec) {
   };
 
   const loadProject = (loaded: EditSpec) => {
+    lastKey = null;
     spec = normalizeSpec(loaded);
     history = [spec];
     historyIndex = 0;
@@ -48,6 +72,7 @@ export function createEditStore(initialSpec: EditSpec) {
 
   const undo = () => {
     if (historyIndex <= 0) return;
+    lastKey = null;
     historyIndex--;
     spec = history[historyIndex];
     notify();
@@ -55,6 +80,7 @@ export function createEditStore(initialSpec: EditSpec) {
 
   const redo = () => {
     if (historyIndex >= history.length - 1) return;
+    lastKey = null;
     historyIndex++;
     spec = history[historyIndex];
     notify();

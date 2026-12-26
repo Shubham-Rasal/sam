@@ -3,20 +3,11 @@ import { claudeProvider } from './claude-agent';
 import { codexProvider } from './codex-agent';
 import { openCodeProvider } from './opencode-agent';
 
-const registry = new Map<ProviderKind, AgentProvider>([
-  ['opencode', openCodeProvider],
-  ['codex', codexProvider],
-  ['claude', claudeProvider],
-]);
+const providers: Record<ProviderKind, AgentProvider> = {
+  claude: claudeProvider,
+  codex: codexProvider,
+  opencode: openCodeProvider,
+};
 
-export function getProvider(kind: ProviderKind): AgentProvider {
-  const p = registry.get(kind);
-  if (!p) {
-    throw new Error(`Unknown agent provider: ${String(kind)}`);
-  }
-  return p;
-}
-
-export function listProviderKinds(): ProviderKind[] {
-  return [...registry.keys()];
-}
+export const getProvider = (kind: ProviderKind): AgentProvider => providers[kind];
+export const allProviders = (): AgentProvider[] => Object.values(providers);

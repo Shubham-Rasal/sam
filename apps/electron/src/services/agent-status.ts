@@ -1,116 +1,92 @@
-/**
- * Lightweight CLI probes for install / version (and auth where available).
- */
-import { spawn } from 'node:child_process';
+/** Is each agent installed and signed in, and if not, which command fixes it. */
+import type { AgentProviderKind, ProviderStatus } from '../shared/agent-chat';
+import { agentEnvironment, cleanCliText, resolveCommand, runCommand } from './agent-env';
+import type { AgentMainContext } from './agent-provider';
 
-import type { AgentMainContext, ProviderKind, ProviderStatus } from './agent-provider';
-import { normalizeProviderKind } from './agent-provider';
-
-function runCapture(binary: string, args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
-  return new Promise((resolve, reject) => {
-    const chunks: Buffer[] = [];
-    const errs: Buffer[] = [];
-    const child = spawn(binary, args, { shell: process.platform === 'win32' });
-    child.stdout?.on('data', (d: Buffer) => chunks.push(d));
-    child.stderr?.on('data', (d: Buffer) => errs.push(d));
-    child.on('error', (e) => reject(e));
-    child.on('close', (code) => {
-      resolve({
-        code: code ?? 1,
-        stdout: Buffer.concat(chunks).toString('utf-8'),
-        stderr: Buffer.concat(errs).toString('utf-8'),
-      });
-    });
-  });
-}
-
-function firstLineVersion(text: string): string | null {
-  const line = text.split('\n').map((s) => s.trim()).find(Boolean);
-  return line && line.length > 0 ? line : null;
-}
-
-const HELP = {
-  opencode: 'OpenCode is not installed. In Terminal run `brew install opencode`, then restart SAM.',
-  codex: 'Codex is not installed. In Terminal run `npm install -g @openai/codex` and `codex login`, then restart SAM.',
-  claude:
-    'Claude Code is not installed. In Terminal run `curl -fsSL https://claude.ai/install.sh | bash` and `claude auth login`, then restart SAM.',
+const INSTALL: Record<AgentProviderKind, string> = {
+  claude: 'curl -fsSL https://claude.ai/install.sh | bash',
+  codex: 'npm install -g @openai/codex',
+  opencode: 'curl -fsSL https://opencode.ai/install | bash',
+};
+const SIGN_IN: Record<AgentProviderKind, string> = {
+  claude: 'claude auth login',
+  codex: 'codex login',
+  opencode: 'opencode auth login',
 };
 
-export async function checkProviderStatus(
-  kind: ProviderKind,
-  ctx: AgentMainContext
-): Promise<ProviderStatus> {
-  const k = normalizeProviderKind(kind);
+const title = (word: string) => word.charAt(0).toUpperCase() + word.slice(1);
+
+export function readClaudeAuth(stdout: string): { signedIn: boolean | null; account?: string } {
   try {
-    if (k === 'opencode') {
-      const r = await runCapture('opencode', ['--version']);
-      const installed = r.code === 0 || r.stdout.length > 0;
-      return {
-        kind: k,
-        installed,
-        version: firstLineVersion(`${r.stdout}\n${r.stderr}`),
-        authenticated: null,
-        ...(installed ? {} : { message: HELP.opencode }),
-      };
-    }
-    if (k === 'codex') {
-      const bin = ctx.codexBinaryPath.trim() || 'codex';
-      const r = await runCapture(bin, ['--version']);
-      const installed = r.code === 0 || r.stdout.length > 0;
-      let authenticated: boolean | null = null;
-      if (installed) {
-        const auth = await runCapture(bin, ['login', 'status']);
-        if (`${auth.stdout}\n${auth.stderr}`.toLowerCase().includes('not logged in')) authenticated = false;
-        else if (auth.code === 0) authenticated = true;
-      }
-      return {
-        kind: k,
-        installed,
-        version: firstLineVersion(`${r.stdout}\n${r.stderr}`),
-        authenticated,
-        message: !installed
-          ? HELP.codex
-          : authenticated === false
-            ? 'Codex is not signed in. In Terminal run `codex login`.'
-            : undefined,
-      };
-    }
-    const bin = ctx.claudeBinaryPath.trim() || 'claude';
-    const ver = await runCapture(bin, ['--version']);
-    const installed = ver.code === 0 || ver.stdout.length > 0;
-    let authenticated: boolean | null = null;
-    let message: string | undefined;
-    if (installed) {
-      try {
-        const auth = await runCapture(bin, ['auth', 'status']);
-        const combined = `${auth.stdout}\n${auth.stderr}`.toLowerCase();
-        if (/"loggedin":\s*false|not logged|login required/.test(combined)) {
-          authenticated = false;
-          message = 'Claude Code is not signed in. In Terminal run `claude auth login`.';
-        } else if (auth.code === 0) {
-          authenticated = true;
-        }
-      } catch {
-        authenticated = null;
-      }
-    } else {
-      message = HELP.claude;
+    const status = JSON.parse(stdout) as { loggedIn?: boolean; subscriptionType?: string; authMethod?: string };
+    if (typeof status.loggedIn !== 'boolean') return { signedIn: null };
+    if (!status.loggedIn) return { signedIn: false };
+    return {
+      signedIn: true,
+      account: status.subscriptionType ? `Claude ${title(status.subscriptionType)}` : 'API key',
+    };
+  } catch {
+    if (/not logged in/i.test(stdout)) return { signedIn: false };
+    return { signedIn: null };
+  }
+}
+
+/** Remembered for a minute, because every message needs it. */
+let claudeSignIn: { file: string; at: number; signedIn: boolean } | null = null;
+export async function claudeIsSignedIn(file: string): Promise<boolean> {
+  if (claudeSignIn?.file === file && Date.now() - claudeSignIn.at < 60_000) return claudeSignIn.signedIn;
+  let signedIn = false;
+  try {
+    // Asked without SAM's own API key, which would otherwise count as being signed in.
+    const auth = await runCommand(file, ['auth', 'status'], { env: agentEnvironment({ withoutSamKeys: true }) });
+    signedIn = readClaudeAuth(auth.stdout).signedIn === true;
+  } catch {
+    /* treat as signed out: a key from Settings may still work */
+  }
+  claudeSignIn = { file, at: Date.now(), signedIn };
+  return signedIn;
+}
+
+async function signIn(kind: AgentProviderKind, file: string): Promise<{ signedIn: boolean | null; account?: string }> {
+  if (kind === 'claude') {
+    claudeSignIn = null;
+    return readClaudeAuth((await runCommand(file, ['auth', 'status'])).stdout);
+  }
+  if (kind === 'codex') {
+    const { code, stdout, stderr } = await runCommand(file, ['login', 'status']);
+    const text = `${stdout}\n${stderr}`;
+    if (/not logged in/i.test(text)) return { signedIn: false };
+    if (code !== 0) return { signedIn: null };
+    return { signedIn: true, account: /logged in using (.+)/i.exec(text)?.[1]?.replace(/ - .*/, '').trim() };
+  }
+  // OpenCode also works without an account, on its free models.
+  const text = cleanCliText((await runCommand(file, ['auth', 'list'])).stdout);
+  const count = Number(/(\d+) credential/.exec(text)?.[1] ?? 0);
+  return { signedIn: true, account: count > 0 ? `${count} account${count === 1 ? '' : 's'}` : 'Free models' };
+}
+
+export async function checkProviderStatus(kind: AgentProviderKind, ctx: AgentMainContext): Promise<ProviderStatus> {
+  const command = kind === 'claude' ? ctx.claudeBinaryPath : kind === 'codex' ? ctx.codexBinaryPath : 'opencode';
+  const file = resolveCommand(command);
+  if (!file) return { kind, state: 'missing', version: null, command: INSTALL[kind] };
+  try {
+    const [version, auth] = await Promise.all([
+      runCommand(file, ['--version']),
+      // Not knowing is no reason to stop anyone: a real sign-in problem shows up with the first message.
+      signIn(kind, file).catch(() => ({ signedIn: null, account: undefined })),
+    ]);
+    if (version.code !== 0) {
+      const message = cleanCliText(version.stderr || version.stdout) || `It stopped with code ${version.code}.`;
+      return { kind, state: 'problem', version: null, message };
     }
     return {
-      kind: k,
-      installed,
-      version: firstLineVersion(`${ver.stdout}\n${ver.stderr}`),
-      authenticated,
-      message,
+      kind,
+      state: auth.signedIn === false ? 'signed-out' : 'ready',
+      version: /\d+\.\d+[\w.-]*/.exec(version.stdout)?.[0] ?? null,
+      account: auth.account,
+      ...(auth.signedIn === false ? { command: SIGN_IN[kind] } : {}),
     };
-  } catch (e) {
-    const isEnoent = e && typeof e === 'object' && (e as NodeJS.ErrnoException).code === 'ENOENT';
-    return {
-      kind: k,
-      installed: false,
-      version: null,
-      authenticated: null,
-      message: isEnoent ? HELP[k] : e instanceof Error ? e.message : String(e),
-    };
+  } catch (err) {
+    return { kind, state: 'problem', version: null, message: err instanceof Error ? err.message : String(err) };
   }
 }

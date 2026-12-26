@@ -1,8 +1,5 @@
-/**
- * Claude Code agent via @anthropic-ai/claude-agent-sdk (uses installed `claude` CLI).
- */
-import fs from 'node:fs/promises';
-import path from 'node:path';
+/** Claude Code, through the Agent SDK. It runs the person's installed `claude` with their own sign-in. */
+import os from 'node:os';
 import {
   query,
   type Options,
@@ -11,348 +8,270 @@ import {
   type SDKMessage,
 } from '@anthropic-ai/claude-agent-sdk';
 
-import type { AgentMainContext, AgentProvider, ChatMessage, RunAgentParams, SessionSummary } from './agent-provider';
-import {
-  appendUserAndAssistant,
-  getResumeId,
-  getStoredMessages,
-  listThreadsForProvider,
-  loadSessionsFile,
-  newUiSessionId,
-  setResumeId,
-  upsertThread,
-} from './agent-session-store';
+import { applyAgentEvent, type AgentEmit, type AgentModel, type ChatItem } from '../shared/agent-chat';
+import { agentEnvironment, cleanCliText, resolveCommand } from './agent-env';
+import { EDITOR_MCP_NAME, editorMcpUrl } from './agent-instructions';
+import type { AgentMainContext, AgentProvider, PermissionResponse, RunAgentParams } from './agent-provider';
+import { getResumeId, latestChat, listChats, loadChat, newSessionId, saveTurn } from './agent-session-store';
+import { claudeIsSignedIn } from './agent-status';
 
-const SAM_BRIDGE_MCP_URL = 'http://127.0.0.1:7824/mcp';
+type Query = ReturnType<typeof query>;
 
-const DEFAULT_MODELS = ['claude-opus-4-6', 'claude-sonnet-4-6', 'claude-haiku-4-5'];
+let active: { query: Query; cancelled: boolean } | null = null;
 
-let currentUiSessionId: string | null = null;
-
-type QueryHandle = AsyncIterable<SDKMessage> & {
-  interrupt: () => Promise<void>;
-  close: () => void;
-};
-
-let activeQuery: QueryHandle | null = null;
-
-const pendingPermission = new Map<
+const waiting = new Map<
   string,
-  {
-    resolve: (r: PermissionResult) => void;
-    toolInput: Record<string, unknown>;
-    options: Parameters<NonNullable<Options['canUseTool']>>[2];
-  }
+  { resolve: (r: PermissionResult) => void; input: Record<string, unknown>; suggestions?: PermissionUpdate[] }
 >();
 
-function log(msg: string, ...args: unknown[]) {
-  console.log(`[ClaudeAgent] ${msg}`, ...args);
+const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
+
+/** `mcp__sam_editor__split_at_time` → `split_at_time` */
+export function shortToolName(name: string): string {
+  return name.replace(new RegExp(`^(mcp__)?${EDITOR_MCP_NAME}(__|_|\\.)`), '');
 }
 
-function modelPath(workspaceFolder: string | null): string | null {
-  const base = workspaceFolder?.trim();
-  if (!base) return null;
-  return path.join(base, '.sam', 'claude-model.txt');
+function resultText(content: unknown): string {
+  if (typeof content === 'string') return content;
+  if (!Array.isArray(content)) return '';
+  return content.map((c) => (isRecord(c) && typeof c.text === 'string' ? c.text : '')).filter(Boolean).join('\n');
 }
 
-async function readModel(ctx: AgentMainContext, workspaceFolder: string | null): Promise<string> {
-  if (ctx.defaultModelId.trim()) return ctx.defaultModelId.trim();
-  const p = modelPath(workspaceFolder);
-  if (!p) return DEFAULT_MODELS[1]!;
-  try {
-    const t = (await fs.readFile(p, 'utf-8')).trim();
-    return t || DEFAULT_MODELS[1]!;
-  } catch {
-    return DEFAULT_MODELS[1]!;
-  }
-}
+/** Turns the SDK's messages into chat events. Returns an error message when the turn failed. */
+export function createClaudeReader(emit: AgentEmit): (msg: SDKMessage) => string | undefined {
+  let streamed = false;
+  return (msg) => {
+    // Messages from helper agents carry the id of the tool that started them; only their results matter here.
+    if ((msg as { parent_tool_use_id?: string | null }).parent_tool_use_id) return undefined;
 
-async function writeModel(workspaceFolder: string | null, model: string): Promise<void> {
-  const p = modelPath(workspaceFolder);
-  if (!p) return;
-  await fs.mkdir(path.dirname(p), { recursive: true });
-  await fs.writeFile(p, model, 'utf-8');
-}
-
-function isRecord(v: unknown): v is Record<string, unknown> {
-  return typeof v === 'object' && v !== null;
-}
-
-function handleStreamEventMessage(msg: SDKMessage, send: RunAgentParams['send']): void {
-  if (msg.type !== 'stream_event') return;
-  const ev = (msg as { event?: unknown }).event;
-  if (!isRecord(ev)) return;
-
-  if (ev.type === 'content_block_delta' && isRecord(ev.delta)) {
-    const d = ev.delta;
-    if (d.type === 'text_delta' && typeof d.text === 'string' && d.text.length > 0) {
-      send('agent:stream:delta', { kind: 'text', delta: d.text });
-    }
-    if (d.type === 'thinking_delta') {
-      const thinking =
-        typeof d.thinking === 'string'
-          ? d.thinking
-          : typeof (d as { text?: string }).text === 'string'
-            ? (d as { text: string }).text
-            : '';
-      if (thinking.length > 0) {
-        send('agent:stream:delta', { kind: 'reasoning', delta: thinking });
+    if (msg.type === 'stream_event') {
+      const event = msg.event as unknown;
+      if (!isRecord(event) || event.type !== 'content_block_delta' || !isRecord(event.delta)) return undefined;
+      const { type, text, thinking } = event.delta;
+      if (type === 'text_delta' && typeof text === 'string') {
+        streamed = true;
+        emit({ type: 'text', delta: text });
+      } else if (type === 'thinking_delta' && typeof thinking === 'string') {
+        emit({ type: 'reasoning', delta: thinking });
       }
+      return undefined;
     }
-  }
 
-  if (ev.type === 'content_block_start' && isRecord(ev.content_block)) {
-    const block = ev.content_block;
-    if (block.type === 'tool_use' && typeof block.name === 'string') {
-      const input =
-        typeof block.input === 'object' && block.input !== null
-          ? (block.input as Record<string, unknown>)
-          : {};
-      send('agent:tool', {
-        tool: block.name,
-        status: 'running',
-        title: block.name,
-        input,
-      });
+    if (msg.type === 'assistant') {
+      for (const block of msg.message.content as unknown[]) {
+        if (!isRecord(block)) continue;
+        if (block.type === 'text' && !streamed && typeof block.text === 'string') {
+          emit({ type: 'text', delta: block.text });
+        }
+        if (block.type === 'tool_use' && typeof block.id === 'string') {
+          emit({
+            type: 'tool',
+            id: block.id,
+            name: shortToolName(String(block.name)),
+            status: 'running',
+            input: isRecord(block.input) ? block.input : undefined,
+          });
+        }
+      }
+      streamed = false;
+      return undefined;
     }
-  }
+
+    if (msg.type === 'user' && Array.isArray(msg.message.content)) {
+      for (const block of msg.message.content as unknown[]) {
+        if (!isRecord(block) || block.type !== 'tool_result' || typeof block.tool_use_id !== 'string') continue;
+        const text = resultText(block.content);
+        emit(
+          block.is_error
+            ? { type: 'tool', id: block.tool_use_id, name: '', status: 'error', error: text || 'Failed' }
+            : { type: 'tool', id: block.tool_use_id, name: '', status: 'completed', output: text }
+        );
+      }
+      return undefined;
+    }
+
+    if (msg.type === 'result') {
+      if (msg.subtype !== 'success') {
+        if (msg.subtype === 'error_max_turns') return 'Claude Code stopped after too many steps. Ask it to continue.';
+        const errors = (msg as { errors?: string[] }).errors ?? [];
+        return errors.join('\n') || 'Claude Code stopped because of an error.';
+      }
+      if (msg.is_error) return msg.result || 'Claude Code stopped because of an error.';
+    }
+    return undefined;
+  };
 }
 
-export async function runClaudeAgent(params: RunAgentParams): Promise<void> {
-  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit', ctx } = params;
-  const cwd = workspaceFolder || process.cwd();
-  const binaryPath = ctx.claudeBinaryPath.trim() || 'claude';
-  const model = (await readModel(ctx, workspaceFolder)).trim() || DEFAULT_MODELS[1]!;
+function commandPath(ctx: AgentMainContext): string {
+  const file = resolveCommand(ctx.claudeBinaryPath);
+  if (!file) throw new Error('Claude Code is not installed.');
+  return file;
+}
 
-  if (sessionId) currentUiSessionId = sessionId;
+async function runClaudeAgent(params: RunAgentParams): Promise<{ cancelled: boolean }> {
+  const { prompt, workspaceFolder, agentMode, ctx } = params;
+  if (active) throw new Error('Claude Code is still working on the last message.');
+  const file = commandPath(ctx);
+  const sessionId = params.sessionId || newSessionId();
+  params.emit({ type: 'session', sessionId });
 
-  const fullPrompt = prompt;
-
-  const resumeId = sessionId ? await getResumeId(workspaceFolder, sessionId) : undefined;
-
-  let accumulatedText = '';
-  let accumulatedReasoning = '';
-
-  const canUseTool: NonNullable<Options['canUseTool']> = async (toolName, input, options) => {
-    const permissionId = options.toolUseID;
-    return new Promise<PermissionResult>((resolve) => {
-      pendingPermission.set(permissionId, { resolve, toolInput: input, options });
-      send('agent:permission_pending', {
-        permissionId,
-        sessionId: sessionId || '',
-        title: options.title ?? options.displayName ?? toolName,
-        type: 'tool',
-        metadata: {
-          toolName,
-          input,
-          ...(options.decisionReason ? { decisionReason: options.decisionReason } : {}),
-        },
-        promptBody:
-          options.title ??
-          options.description ??
-          `${toolName}: ${JSON.stringify(input).slice(0, 500)}`,
-      });
-    });
+  let items: ChatItem[] = [{ kind: 'user', text: prompt }];
+  const emit: AgentEmit = (event) => {
+    items = applyAgentEvent(items, event);
+    params.emit(event);
   };
 
-  const permissionMode = agentMode === 'explore' ? 'plan' : 'bypassPermissions';
+  const canUseTool: NonNullable<Options['canUseTool']> = (toolName, input, options) =>
+    new Promise((resolve) => {
+      const id = options.toolUseID;
+      waiting.set(id, { resolve, input, suggestions: options.suggestions });
+      options.signal.addEventListener('abort', () => {
+        waiting.delete(id);
+        resolve({ behavior: 'deny', message: 'Stopped.' });
+      });
+      const detail = typeof input.command === 'string' ? input.command : JSON.stringify(input, null, 2);
+      emit({
+        type: 'permission',
+        permission: { id, sessionId, title: options.title ?? `Use ${shortToolName(toolName)}?`, detail: detail.slice(0, 2000) },
+      });
+    });
 
-  const q = query({
-    prompt: fullPrompt,
-    options: {
-      cwd,
-      pathToClaudeCodeExecutable: binaryPath,
-      model,
-      ...(resumeId ? { resume: resumeId } : {}),
-      includePartialMessages: true,
-      env: process.env,
-      canUseTool,
-      permissionMode,
-      ...(permissionMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true } : {}),
-      mcpServers: {
-        sam: { type: 'http', url: SAM_BRIDGE_MCP_URL },
+  let stderr = '';
+  let claudeSession: string | undefined;
+
+  const run = async (resume: string | undefined): Promise<void> => {
+    const readMessage = createClaudeReader(emit);
+    const q = query({
+      prompt,
+      options: {
+        cwd: workspaceFolder || os.homedir(),
+        pathToClaudeCodeExecutable: file,
+        ...(ctx.modelId ? { model: ctx.modelId } : {}),
+        ...(resume ? { resume } : {}),
+        includePartialMessages: true,
+        env: agentEnvironment({ withoutSamKeys: await claudeIsSignedIn(file) }),
+        systemPrompt: { type: 'preset', preset: 'claude_code', append: params.instructions },
+        canUseTool,
+        // The timeline is undoable, so SAM's tools never ask. Anything else, like a command, does.
+        permissionMode: 'default',
+        allowedTools: [`mcp__${EDITOR_MCP_NAME}`, 'Read', 'Glob', 'Grep', 'WebSearch', 'WebFetch'],
+        disallowedTools: [
+          // SAM has no form for these; the agent asks in plain text instead.
+          'AskUserQuestion',
+          'EnterPlanMode',
+          'ExitPlanMode',
+          ...(agentMode === 'explore' ? ['Bash', 'Write', 'Edit', 'NotebookEdit'] : []),
+        ],
+        mcpServers: { [EDITOR_MCP_NAME]: { type: 'http', url: editorMcpUrl(agentMode) } },
+        stderr: (text) => {
+          stderr = (stderr + text).slice(-4000);
+        },
       },
-    },
-  }) as QueryHandle;
-
-  activeQuery = q;
-
-  let sdkSessionId: string | undefined;
-
-  try {
+    });
+    active = { query: q, cancelled: false };
+    let failure: string | undefined;
     for await (const msg of q) {
-      if (typeof (msg as { session_id?: string }).session_id === 'string') {
-        sdkSessionId = (msg as { session_id: string }).session_id;
-      }
-
-      handleStreamEventMessage(msg, send);
-
-      if (msg.type === 'stream_event') {
-        const ev = (msg as { event?: unknown }).event;
-        if (isRecord(ev) && ev.type === 'content_block_delta' && isRecord(ev.delta)) {
-          const d = ev.delta;
-          if (d.type === 'text_delta' && typeof d.text === 'string') {
-            accumulatedText += d.text;
-          }
-          if (d.type === 'thinking_delta') {
-            const th =
-              typeof d.thinking === 'string'
-                ? d.thinking
-                : typeof (d as { text?: string }).text === 'string'
-                  ? (d as { text: string }).text
-                  : '';
-            accumulatedReasoning += th;
-          }
-        }
-      }
-
-      if (msg.type === 'result' && msg.subtype !== 'success') {
-        const errText =
-          'errors' in msg && Array.isArray((msg as { errors?: string[] }).errors)
-            ? (msg as { errors: string[] }).errors.join('; ')
-            : 'Claude error';
-        // Save resume ID before returning so the next message can still resume.
-        if (sessionId && sdkSessionId) {
-          await setResumeId(workspaceFolder, sessionId, sdkSessionId);
-        }
-        send('agent:stream:error', { error: errText });
-        return;
-      }
+      const id = (msg as { session_id?: string }).session_id;
+      if (id) claudeSession = id;
+      failure = readMessage(msg) ?? failure;
     }
+    if (failure) throw new Error(failure);
+  };
 
-    if (sessionId && sdkSessionId) {
-      await setResumeId(workspaceFolder, sessionId, sdkSessionId);
+  let cancelled = false;
+  try {
+    const resume = params.sessionId ? await getResumeId(workspaceFolder, sessionId) : undefined;
+    try {
+      await run(resume);
+    } catch (err) {
+      const text = `${err instanceof Error ? err.message : String(err)}\n${stderr}`;
+      // The CLI clears old sessions after a while: carry on in a new one rather than failing for good.
+      if (!resume || !/No conversation found/i.test(text)) throw err;
+      claudeSession = undefined;
+      await run(undefined);
     }
-
-    if (sessionId && workspaceFolder) {
-      const title = prompt.slice(0, 80).trim() || 'Chat';
-      await upsertThread(workspaceFolder, 'claude', sessionId, title);
-      const assistantOut = [accumulatedReasoning && `(thought)\n${accumulatedReasoning}\n\n`, accumulatedText]
-        .filter(Boolean)
-        .join('');
-      if (assistantOut.trim()) {
-        await appendUserAndAssistant(workspaceFolder, sessionId, prompt, assistantOut.trim());
-      }
-    }
-
-    send('agent:stream:done', { cancelled: false });
+    cancelled = active?.cancelled ?? false;
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
-    send('agent:stream:error', { error: message });
-    throw err;
+    cancelled = active?.cancelled ?? false;
+    if (!cancelled) {
+      const message = err instanceof Error ? err.message : String(err);
+      const detail = /exited with code/.test(message) ? cleanCliText(stderr) : '';
+      const failure = new Error(detail || message);
+      items = applyAgentEvent(items, { type: 'error', message: failure.message });
+      throw failure;
+    }
   } finally {
-    activeQuery = null;
-    pendingPermission.clear();
+    active = null;
+    waiting.clear();
+    if (cancelled) items = applyAgentEvent(items, { type: 'done', cancelled: true });
+    await saveTurn(workspaceFolder, 'claude', sessionId, items, claudeSession).catch(() => undefined);
   }
+  return { cancelled };
 }
 
 async function cancelClaudeAgent(): Promise<void> {
-  if (activeQuery) {
-    try {
-      await activeQuery.interrupt();
-    } catch {
-      /* ignore */
-    }
-    try {
-      activeQuery.close();
-    } catch {
-      /* ignore */
-    }
-    activeQuery = null;
-  }
+  if (!active) return;
+  active.cancelled = true;
+  const { query: q } = active;
+  // interrupt() waits for the CLI to answer; do not let a stuck one keep Stop from working.
+  await Promise.race([q.interrupt().catch(() => undefined), new Promise((r) => setTimeout(r, 1500))]);
+  q.close();
 }
 
-export async function respondToClaudePermission(
-  _sessionId: string,
-  permissionId: string,
-  response: 'once' | 'always' | 'reject'
-): Promise<void> {
-  const p = pendingPermission.get(permissionId);
-  if (!p) {
-    log('No pending permission for', permissionId);
-    return;
-  }
-  pendingPermission.delete(permissionId);
-  const { resolve, toolInput, options } = p;
-
+async function respondToPermission(_session: string, id: string, response: PermissionResponse): Promise<void> {
+  const request = waiting.get(id);
+  if (!request) return;
+  waiting.delete(id);
   if (response === 'reject') {
-    resolve({
-      behavior: 'deny',
-      message: 'User declined tool execution.',
-    });
+    request.resolve({ behavior: 'deny', message: 'The person said no to this.' });
     return;
   }
-
-  const suggestions = options.suggestions as PermissionUpdate[] | undefined;
-
-  if (response === 'always' && suggestions && suggestions.length > 0) {
-    resolve({
-      behavior: 'allow',
-      updatedInput: toolInput,
-      updatedPermissions: suggestions,
-    });
-    return;
-  }
-
-  resolve({
+  request.resolve({
     behavior: 'allow',
-    updatedInput: toolInput,
+    updatedInput: request.input,
+    ...(response === 'always' && request.suggestions?.length ? { updatedPermissions: request.suggestions } : {}),
   });
+}
+
+/** Asks the installed CLI which models this account can use. It costs nothing: no message is sent. */
+async function getAvailableModels(ctx: AgentMainContext): Promise<AgentModel[]> {
+  const abort = new AbortController();
+  const silent = (async function* (): AsyncGenerator<never> {
+    await new Promise<void>((resolve) => abort.signal.addEventListener('abort', () => resolve()));
+  })();
+  const q = query({
+    prompt: silent,
+    options: { pathToClaudeCodeExecutable: commandPath(ctx), abortController: abort, cwd: os.tmpdir(), env: agentEnvironment() },
+  });
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const models = await Promise.race([
+      q.supportedModels(),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Claude Code did not answer in time.')), 15000);
+      }),
+    ]);
+    return models
+      .filter((m) => m.value !== 'default')
+      .map((m) => ({
+        id: m.value,
+        label: m.displayName,
+        note: m.description,
+        ...((m as { overflow?: boolean }).overflow ? { more: true } : {}),
+      }));
+  } finally {
+    clearTimeout(timer);
+    abort.abort();
+  }
 }
 
 export const claudeProvider: AgentProvider = {
   kind: 'claude',
-
-  async fetchSessionHistory(workspaceFolder) {
-    const data = await loadSessionsFile(workspaceFolder);
-    const threads = data.threads.filter((t) => t.provider === 'claude');
-    if (threads.length === 0) {
-      const id = newUiSessionId();
-      currentUiSessionId = id;
-      await upsertThread(workspaceFolder, 'claude', id, 'New chat');
-      return { sessionId: id, messages: [] };
-    }
-    const top = threads[0]!;
-    currentUiSessionId = top.id;
-    const stored = await getStoredMessages(workspaceFolder, top.id);
-    return { sessionId: top.id, messages: stored ?? [] };
-  },
-
-  async listWorkspaceSessions(workspaceFolder) {
-    return listThreadsForProvider(workspaceFolder, 'claude');
-  },
-
-  async loadSession(sessionId, workspaceFolder) {
-    const list = await listThreadsForProvider(workspaceFolder, 'claude');
-    if (!list.some((s) => s.id === sessionId)) {
-      throw new Error('Session not found for this workspace');
-    }
-    currentUiSessionId = sessionId;
-    const stored = await getStoredMessages(workspaceFolder, sessionId);
-    return { sessionId, messages: stored ?? [] };
-  },
-
-  newSession() {
-    currentUiSessionId = null;
-  },
-
-  getCurrentSessionId() {
-    return currentUiSessionId;
-  },
-
   runAgent: runClaudeAgent,
-
   cancelAgent: cancelClaudeAgent,
-
-  respondToPermission: respondToClaudePermission,
-
-  async getAvailableModels() {
-    return [...DEFAULT_MODELS];
-  },
-
-  getCurrentModel: (ctx) => readModel(ctx, null),
-
-  async setModel(modelId: string, _ctx: AgentMainContext) {
-    await writeModel(null, modelId);
-  },
+  respondToPermission,
+  fetchSessionHistory: (folder) => latestChat(folder, 'claude'),
+  listWorkspaceSessions: (folder) => listChats(folder, 'claude'),
+  loadSession: (id, folder) => loadChat(folder, id),
+  getAvailableModels,
 };

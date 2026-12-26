@@ -8,3 +8,6 @@ if (typeof ResizeObserver === 'undefined') {
     disconnect() {}
   };
 }
+
+// jsdom has no canvas; components already handle a missing context.
+if (typeof HTMLCanvasElement !== 'undefined') HTMLCanvasElement.prototype.getContext = () => null;

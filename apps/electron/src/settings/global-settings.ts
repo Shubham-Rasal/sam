@@ -123,7 +123,17 @@ export function migrateLegacyGlobalSettings(): void {
 
 function parseAgentProvider(value: unknown): AgentProviderKind {
   if (value === 'opencode' || value === 'codex' || value === 'claude') return value;
-  return 'opencode';
+  return DEFAULT_GLOBAL_SETTINGS.agentProvider;
+}
+
+function parseAgentModels(o: Partial<GlobalSettings> & { defaultModelId?: unknown }): GlobalSettings['agentModels'] {
+  if (o.agentModels && typeof o.agentModels === 'object') {
+    const entries = Object.entries(o.agentModels).filter(([, id]) => typeof id === 'string');
+    return Object.fromEntries(entries) as GlobalSettings['agentModels'];
+  }
+  // One model used to be shared by all agents. Only OpenCode's ids ("provider/model") are still valid.
+  const old = o.defaultModelId;
+  return typeof old === 'string' && old.includes('/') ? { opencode: old } : {};
 }
 
 function parseGlobalSettings(raw: string | null): GlobalSettings | null {
@@ -148,7 +158,9 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
       performanceOverlayEnabled: Boolean(o.performanceOverlayEnabled),
       editorLayout: clampEditorLayoutPrefs(o.editorLayout ?? DEFAULT_EDITOR_LAYOUT),
       agentProvider: parseAgentProvider(o.agentProvider),
-      defaultModelId: typeof o.defaultModelId === 'string' ? o.defaultModelId : '',
+      // OpenCode was the default, so only another agent was certainly picked by hand.
+      agentChosen: o.agentChosen ?? (o.agentProvider === 'codex' || o.agentProvider === 'claude'),
+      agentModels: parseAgentModels(o),
       claudeBinaryPath:
         typeof o.claudeBinaryPath === 'string' && o.claudeBinaryPath.trim()
           ? o.claudeBinaryPath.trim()
@@ -208,9 +220,6 @@ export function patchGlobalSettings(partial: Partial<GlobalSettings>): GlobalSet
       ? clampEditorLayoutPrefs({ ...cur.editorLayout, ...partial.editorLayout })
       : cur.editorLayout,
   };
-  if (partial.defaultModelId !== undefined) {
-    next.defaultModelId = partial.defaultModelId;
-  }
   if (partial.agentProvider !== undefined) {
     next.agentProvider = parseAgentProvider(partial.agentProvider);
   }
@@ -238,13 +247,13 @@ export function isPerformanceOverlayEnabled(): boolean {
   return readGlobalSettings().performanceOverlayEnabled;
 }
 
-/** Snapshot for main-process agent IPC (OpenCode / Codex / Claude). */
+/** The agent settings the main process needs with every request. */
 export function getAgentMainContext(): AgentMainContext {
   const g = readGlobalSettings();
   return {
     providerKind: g.agentProvider,
     claudeBinaryPath: g.claudeBinaryPath,
     codexBinaryPath: g.codexBinaryPath,
-    defaultModelId: g.defaultModelId,
+    modelId: g.agentModels[g.agentProvider] ?? '',
   };
 }

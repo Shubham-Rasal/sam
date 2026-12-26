@@ -1,9 +1,10 @@
 import React, { createContext, useContext } from 'react';
+import type { CommitOptions } from './edit-store';
 import type { EditSpec } from './types';
 
 export interface EditorProjectValue {
   spec: EditSpec;
-  commit: (updater: EditSpec | ((prev: EditSpec) => EditSpec)) => void;
+  commit: (updater: EditSpec | ((prev: EditSpec) => EditSpec), options?: CommitOptions) => void;
   undo: () => void;
   redo: () => void;
   canUndo: boolean;

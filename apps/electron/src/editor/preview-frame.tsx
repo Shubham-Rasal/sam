@@ -11,6 +11,10 @@ export interface PreviewFrameProps {
   previewScale?: number;
   /** Inset crop as % of the layer box (same as video). */
   crop?: ClipCrop;
+  /** Clockwise degrees around the center. */
+  rotation?: number;
+  /** 0–1. */
+  opacity?: number;
   children: React.ReactNode;
 }
 
@@ -23,6 +27,8 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
   previewY = 50,
   previewScale = 1,
   crop,
+  rotation = 0,
+  opacity,
   children,
 }) => {
   const px = previewX ?? 50;
@@ -48,9 +54,10 @@ export const PreviewFrame: React.FC<PreviewFrameProps> = ({
           top: `${py}%`,
           width: '100%',
           height: '100%',
-          transform: `translate(-50%, -50%) scale(${sc})`,
+          transform: `translate(-50%, -50%) scale(${sc})${rotation ? ` rotate(${rotation}deg)` : ''}`,
           transformOrigin: 'center center',
           clipPath,
+          opacity,
         }}
       >
         <AbsoluteFill>{children}</AbsoluteFill>

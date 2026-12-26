@@ -8,6 +8,13 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 
 ## Features
 
+### Say what to change
+
+- Drop in footage, say what you want, and the agent makes the first cut
+- Press **M** while watching to comment on that moment, or **Shift**-drag the bar to comment on a stretch. The comments go to the agent with their times
+- **Edit by hand** opens the full timeline when you want it
+- Light and dark mode: follow the Mac, or pick one in **Settings > General** or with the button under your videos
+
 ### Timeline Editor
 
 **Tracks**
@@ -295,7 +302,7 @@ Add to `.vscode/mcp.json`:
 | **Clips** | `add_clip`, `add_audio_clip`, `delete_clip`, `trim_clip`, `move_clip`, `split_at_time`, `replace_clip`, `update_clip`, `update_audio_clip` |
 | **Text** | `add_text_clip`, `update_text_clip`, `delete_text_clip`, `add_caption`, `add_overlay` |
 | **Audio** | `set_volume`, `set_track_muted`, `set_clip_speed`, `set_audio_fade`, `trim_audio_clip`, `remove_silence` |
-| **Effects** | `apply_color_grade`, `set_transition` |
+| **Effects** | `apply_color_grade`, `set_transition`, `set_aspect_ratio` |
 | **Tracks** | `add_track`, `delete_track`, `update_track`, `reorder_track` |
 | **Perception** | `extract_frame`, `extract_video_clip` |
 | **Playback** | `seek_to`, `set_in_point`, `set_out_point` |

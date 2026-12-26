@@ -266,7 +266,7 @@ export function EditorLayout({
       id: 'properties',
       component: 'properties',
       title: 'Properties',
-      position: { direction: 'left', referencePanel: 'clipbin' },
+      position: { direction: 'right', referencePanel: 'player' },
       initialWidth: v.transcript ? split.properties : 0,
     });
 
@@ -274,7 +274,7 @@ export function EditorLayout({
       id: 'agent',
       component: 'agent',
       title: 'Agent',
-      position: { direction: 'left', referencePanel: 'properties' },
+      position: { direction: 'left', referencePanel: 'clipbin' },
       initialWidth: v.ai ? split.agent : 0,
     });
 

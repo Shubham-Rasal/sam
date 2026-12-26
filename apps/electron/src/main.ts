@@ -13,6 +13,13 @@ import started from 'electron-squirrel-startup';
 import ffmpeg from 'fluent-ffmpeg';
 import ffmpegStaticPath from 'ffmpeg-static';
 import * as ffprobeStatic from 'ffprobe-static';
+import {
+  finishProjectWrites,
+  loadProjectFile,
+  saveProjectAssetsFile,
+  saveProjectFile,
+} from './services/project-file';
+import { startTheme, windowBackground } from './services/theme-service';
 import { getWaveformPeaksCached } from './services/waveform-peaks';
 import { detectSilenceRegions } from './services/silence-detection';
 import { makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
@@ -157,14 +164,9 @@ import {
   registerAgentEditResultHandler,
 } from './services/opencode-bridge';
 import { stopOpenCodeServer } from './services/opencode-service';
-import { getProvider } from './services/agent-registry';
-import { checkProviderStatus } from './services/agent-status';
-import {
-  defaultAgentMainContext,
-  normalizeProviderKind,
-  type AgentMainContext,
-  type ProviderKind,
-} from './services/agent-provider';
+import { allProviders } from './services/agent-registry';
+import { noteKeyAddedBySam } from './services/agent-env';
+import { registerAgentIpc } from './services/agent-ipc';
 import {
   getMediaDurationSec,
   retryVideoSegment,
@@ -241,13 +243,9 @@ function loadPersistedApiKeys(): void {
   for (const key of API_KEY_NAMES) {
     if (!process.env[key] && stored[key]) {
       process.env[key] = stored[key];
+      noteKeyAddedBySam(key);
     }
   }
-}
-
-/** Returns true if at least one of the required keys is configured. */
-function hasCriticalApiKey(): boolean {
-  return Boolean(process.env.GEMINI_API_KEY || process.env.ANTHROPIC_API_KEY || process.env.OPENAI_API_KEY);
 }
 
 // Disable sandbox on Linux to avoid SUID sandbox helper issues
@@ -437,6 +435,7 @@ function registerIpcHandlers() {
         if (keys[key] !== undefined) {
           const val = keys[key]!.trim();
           merged[key] = val;
+          if (val && process.env[key] !== val) noteKeyAddedBySam(key);
           process.env[key] = val; // hot-patch for current session
         }
       }
@@ -854,13 +853,13 @@ function registerIpcHandlers() {
 
   ipcMain.handle(
     'project:create',
-    async (_event, payload: { name: string; parentDir?: string | null }) => {
+    async (_event, payload: { name: string; parentDir?: string | null; unique?: boolean }) => {
       try {
-        const { name, parentDir } = payload ?? { name: '' };
+        const { name, parentDir, unique } = payload ?? { name: '' };
         if (!name || typeof name !== 'string') {
           return { success: false as const, error: 'Project name required' };
         }
-        const r = await createProject(name, parentDir ?? undefined);
+        const r = await createProject(name, parentDir ?? undefined, unique === true);
         return { success: true as const, folderPath: r.folderPath, workspace: r.workspace };
       } catch (e) {
         console.error('[project:create]', e);
@@ -1138,187 +1137,7 @@ function registerIpcHandlers() {
     }
   });
 
-  // Multi-provider agent IPC (OpenCode / Codex / Claude Code)
-  ipcMain.handle(
-    'agent:send',
-    async (
-      event,
-      params: {
-        prompt: string;
-        sessionId: string;
-        spec: unknown;
-        currentTime: number;
-        workspaceFolder: string | null;
-        agentMode?: 'explore' | 'edit';
-        agentContext?: AgentMainContext;
-      }
-    ) => {
-      const send = (channel: string, data: unknown) => {
-        event.sender.send(channel, data);
-      };
-      const ctx = params.agentContext ?? defaultAgentMainContext();
-      const kind = normalizeProviderKind(ctx.providerKind);
-      const provider = getProvider(kind);
-      try {
-        await provider.runAgent({
-          send,
-          prompt: params.prompt,
-          sessionId: params.sessionId,
-          workspaceFolder: params.workspaceFolder,
-          agentMode: params.agentMode,
-          modelId: ctx.defaultModelId || undefined,
-          ctx,
-        });
-      } catch (err) {
-        if ((err as Error).name !== 'AbortError') {
-          const msg = err instanceof Error ? err.message : String(err);
-          if (
-            msg.includes('binary not found') ||
-            msg.includes('ENOENT') ||
-            msg.includes('not found') ||
-            msg.includes('OpenCode binary') ||
-            msg.includes('Codex CLI')
-          ) {
-            const label =
-              kind === 'opencode' ? 'OpenCode' : kind === 'codex' ? 'Codex' : 'Claude Code';
-            dialog.showErrorBox(
-              `${label} not available`,
-              `${label} is required for the AI assistant.\n\nInstall the CLI and ensure it is on your PATH, then restart SAM.`
-            );
-          }
-          send('agent:stream:error', { error: msg });
-        }
-      }
-    }
-  );
-
-  ipcMain.handle('agent:getModels', async (_e, ctx: AgentMainContext | undefined) => {
-    const c = ctx ?? defaultAgentMainContext();
-    try {
-      return await getProvider(normalizeProviderKind(c.providerKind)).getAvailableModels(c);
-    } catch (err) {
-      console.error('[Agent] getModels failed:', err);
-      return [];
-    }
-  });
-
-  ipcMain.handle('agent:getCurrentModel', async (_e, ctx: AgentMainContext | undefined) => {
-    const c = ctx ?? defaultAgentMainContext();
-    try {
-      return await getProvider(normalizeProviderKind(c.providerKind)).getCurrentModel(c);
-    } catch (err) {
-      console.error('[Agent] getCurrentModel failed:', err);
-      return '';
-    }
-  });
-
-  ipcMain.handle('agent:setModel', async (_event, payload: { modelId: string; agentContext?: AgentMainContext }) => {
-    const c = payload.agentContext ?? defaultAgentMainContext();
-    try {
-      await getProvider(normalizeProviderKind(c.providerKind)).setModel(payload.modelId, c);
-      stopOpenCodeServer();
-      return { success: true };
-    } catch (err) {
-      console.error('[Agent] setModel failed:', err);
-      return { success: false, error: String(err) };
-    }
-  });
-
-  ipcMain.handle(
-    'agent:fetch_history',
-    async (_event, payload: { workspaceFolder: string | null; agentContext?: AgentMainContext }) => {
-      const c = payload.agentContext ?? defaultAgentMainContext();
-      try {
-        return await getProvider(normalizeProviderKind(c.providerKind)).fetchSessionHistory(
-          payload.workspaceFolder,
-          c
-        );
-      } catch (err) {
-        console.error('[Agent] fetchSessionHistory failed:', err);
-        throw err;
-      }
-    }
-  );
-
-  ipcMain.handle(
-    'agent:list_sessions',
-    async (_event, payload: { workspaceFolder: string | null; agentContext?: AgentMainContext }) => {
-      const c = payload.agentContext ?? defaultAgentMainContext();
-      try {
-        return await getProvider(normalizeProviderKind(c.providerKind)).listWorkspaceSessions(
-          payload.workspaceFolder,
-          c
-        );
-      } catch (err) {
-        console.error('[Agent] list_sessions failed:', err);
-        return [];
-      }
-    }
-  );
-
-  ipcMain.handle(
-    'agent:load_session',
-    async (
-      _event,
-      payload: {
-        sessionId: string;
-        workspaceFolder: string | null;
-        agentContext?: AgentMainContext;
-      }
-    ) => {
-      const c = payload.agentContext ?? defaultAgentMainContext();
-      try {
-        return await getProvider(normalizeProviderKind(c.providerKind)).loadSession(
-          payload.sessionId,
-          payload.workspaceFolder,
-          c
-        );
-      } catch (err) {
-        console.error('[Agent] load_session failed:', err);
-        throw err;
-      }
-    }
-  );
-
-  ipcMain.handle('agent:cancel', async (_e, ctx: AgentMainContext | undefined) => {
-    const c = ctx ?? defaultAgentMainContext();
-    await getProvider(normalizeProviderKind(c.providerKind)).cancelAgent();
-  });
-
-  ipcMain.handle('agent:new_session', (_event, payload: { sessionId: string; agentContext?: AgentMainContext }) => {
-    const c = payload.agentContext ?? defaultAgentMainContext();
-    getProvider(normalizeProviderKind(c.providerKind)).newSession(payload.sessionId);
-  });
-
-  ipcMain.handle('agent:get_current_session', (_e, ctx: AgentMainContext | undefined) => {
-    const c = ctx ?? defaultAgentMainContext();
-    return getProvider(normalizeProviderKind(c.providerKind)).getCurrentSessionId();
-  });
-
-  ipcMain.handle(
-    'agent:permission_response',
-    async (
-      _event,
-      params: {
-        sessionId: string;
-        permissionId: string;
-        response: 'once' | 'always' | 'reject';
-        agentContext?: AgentMainContext;
-      }
-    ) => {
-      const c = params.agentContext ?? defaultAgentMainContext();
-      await getProvider(normalizeProviderKind(c.providerKind)).respondToPermission(
-        params.sessionId,
-        params.permissionId,
-        params.response
-      );
-    }
-  );
-
-  ipcMain.handle('agent:provider_status', async (_e, ctx: AgentMainContext | undefined) => {
-    const c = ctx ?? defaultAgentMainContext();
-    return checkProviderStatus(normalizeProviderKind(c.providerKind), c);
-  });
+  registerAgentIpc();
 
   // Editor spec sync for OpenCode bridge
   ipcMain.handle(
@@ -1332,6 +1151,8 @@ function registerIpcHandlers() {
         selectedClipId?: string | null;
         selectedTrackId?: string | null;
         selectedClipIds?: string[];
+        aspectRatio?: string;
+        mediaPaths?: string[];
       }
     ) => {
       updateBridgeState({
@@ -1341,6 +1162,8 @@ function registerIpcHandlers() {
         selectedClipId: payload.selectedClipId ?? null,
         selectedTrackId: payload.selectedTrackId ?? null,
         selectedClipIds: payload.selectedClipIds ?? [],
+        ...(payload.aspectRatio && { aspectRatio: payload.aspectRatio }),
+        ...(payload.mediaPaths && { mediaPaths: payload.mediaPaths }),
       });
     }
   );
@@ -1605,11 +1428,14 @@ function registerIpcHandlers() {
       }));
   });
 
-  ipcMain.handle('editor:selectOutputPath', async () => {
+  ipcMain.handle('editor:selectOutputPath', async (_event, name: unknown) => {
     try {
       const result = await dialog.showSaveDialog({
-        title: 'Save Rendered Video',
-        defaultPath: path.join(os.homedir(), 'rendered-video.mp4'),
+        title: 'Save the video',
+        defaultPath: path.join(
+          os.homedir(),
+          `${(typeof name === 'string' && name.replace(/[/\\:]/g, '-').trim()) || 'rendered-video'}.mp4`
+        ),
         filters: [{ name: 'Video', extensions: ['mp4'] }],
       });
       if (!result.canceled && result.filePath) {
@@ -1756,20 +1582,12 @@ function registerIpcHandlers() {
     }
   );
 
-  const PROJECT_FILE = '.sam/project.json';
-
   ipcMain.handle('editor:saveProject', async (_event, workspaceFolder: string | null, state: unknown) => {
+    if (!workspaceFolder || typeof workspaceFolder !== 'string') {
+      return { success: false, error: 'No workspace folder' };
+    }
     try {
-      if (!workspaceFolder || typeof workspaceFolder !== 'string') {
-        return { success: false, error: 'No workspace folder' };
-      }
-      const projectDir = path.join(workspaceFolder, '.sam');
-      await fs.mkdir(projectDir, { recursive: true });
-      const projectPath = path.join(projectDir, 'project.json');
-      const json = JSON.stringify(state, null, 2);
-      const tmpPath = path.join(projectDir, `project.json.${process.pid}.${Date.now()}.tmp`);
-      await fs.writeFile(tmpPath, json, 'utf-8');
-      await fs.rename(tmpPath, projectPath);
+      await saveProjectFile(workspaceFolder, state);
       return { success: true };
     } catch (error) {
       console.error('Error saving project:', error);
@@ -1781,29 +1599,11 @@ function registerIpcHandlers() {
   ipcMain.handle(
     'editor:saveProjectAssets',
     async (_event, workspaceFolder: string | null, videoAssets: unknown) => {
+      if (!workspaceFolder || typeof workspaceFolder !== 'string') {
+        return { success: false as const, error: 'No workspace folder' };
+      }
       try {
-        if (!workspaceFolder || typeof workspaceFolder !== 'string') {
-          return { success: false as const, error: 'No workspace folder' };
-        }
-        const projectDir = path.join(workspaceFolder, '.sam');
-        await fs.mkdir(projectDir, { recursive: true });
-        const projectPath = path.join(projectDir, 'project.json');
-        let existing: Record<string, unknown> = {};
-        try {
-          const data = await fs.readFile(projectPath, 'utf-8');
-          existing = JSON.parse(data) as Record<string, unknown>;
-        } catch {
-          existing = { version: 1 };
-        }
-        existing.videoAssets = videoAssets;
-        existing.savedAt = new Date().toISOString();
-        if (typeof existing.version !== 'number') {
-          existing.version = 1;
-        }
-        const json = JSON.stringify(existing, null, 2);
-        const tmpPath = path.join(projectDir, `project.json.${process.pid}.${Date.now()}.tmp`);
-        await fs.writeFile(tmpPath, json, 'utf-8');
-        await fs.rename(tmpPath, projectPath);
+        await saveProjectAssetsFile(workspaceFolder, videoAssets);
         return { success: true as const };
       } catch (error) {
         console.error('Error saving project assets:', error);
@@ -1812,22 +1612,10 @@ function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle('editor:loadProject', async (_event, workspaceFolder: string | null) => {
-    try {
-      if (!workspaceFolder || typeof workspaceFolder !== 'string') {
-        return null;
-      }
-      const projectPath = path.join(workspaceFolder, PROJECT_FILE);
-      const data = await fs.readFile(projectPath, 'utf-8');
-      return JSON.parse(data) as unknown;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        return null;
-      }
-      console.error('Error loading project:', err);
-      return null;
-    }
-  });
+  // A read error is passed on to the editor, which must not treat it as an empty project.
+  ipcMain.handle('editor:loadProject', (_event, workspaceFolder: string | null) =>
+    workspaceFolder && typeof workspaceFolder === 'string' ? loadProjectFile(workspaceFolder) : null
+  );
 
   let cachedRemotionBundlePath: string | null = null;
 
@@ -2240,7 +2028,7 @@ function createMenu() {
       label: 'File',
       submenu: [
         {
-          label: 'New Workspace',
+          label: 'New Video',
           accelerator: 'CmdOrCtrl+N',
           click: async () => {
             if (mainWindow) {
@@ -2249,7 +2037,7 @@ function createMenu() {
           }
         },
         {
-          label: 'Open Workspace',
+          label: 'Open Folder…',
           accelerator: 'CmdOrCtrl+O',
           click: async () => {
             if (mainWindow) {
@@ -2258,7 +2046,7 @@ function createMenu() {
           }
         },
         {
-          label: 'Close Workspace',
+          label: 'Close Video',
           accelerator: 'CmdOrCtrl+W',
           click: async () => {
             if (mainWindow) {
@@ -2497,8 +2285,13 @@ const createWindow = async () => {
 
     // Create the browser window.
     mainWindow = new BrowserWindow({
-      width: 1200,
-      height: 800,
+      width: 1320,
+      height: 860,
+      minWidth: 820,
+      minHeight: 560,
+      // The app draws its own top bar around the window buttons.
+      ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 18 } }),
+      backgroundColor: windowBackground(),
       icon: iconImage ?? iconPath,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
@@ -2601,17 +2394,9 @@ app.whenReady().then(async () => {
   await new Promise(resolve => setTimeout(resolve, 100));
 
   registerIpcHandlers();
+  startTheme();
   await createWindow();
 
-  // First-run: if no AI API key is configured, prompt the user to add one
-  if (!hasCriticalApiKey() && mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.once('did-finish-load', () => {
-      // Small delay so the React app has rendered
-      setTimeout(() => {
-        mainWindow?.webContents.send('app:open-settings', { tab: 'api-keys' });
-      }, 1500);
-    });
-  }
 }).catch((error) => {
   console.error('Error in app.whenReady():', error);
 });
@@ -2627,17 +2412,23 @@ app.on('window-all-closed', () => {
 
 // Close database, stop agent backends, and OpenCode HTTP server when app quits
 app.on('before-quit', () => {
-  const kinds: ProviderKind[] = ['opencode', 'codex', 'claude'];
-  for (const k of kinds) {
-    try {
-      void getProvider(k).cancelAgent();
-    } catch {
-      /* ignore */
-    }
-  }
+  for (const provider of allProviders()) void provider.cancelAgent().catch(() => undefined);
   stopOpenCodeServer();
   stopBridge();
   closeDatabase();
+});
+
+// The editor saves as its window closes; let that reach the disk before the process ends.
+let projectWritesFinished = false;
+app.on('will-quit', (event) => {
+  if (projectWritesFinished) return;
+  event.preventDefault();
+  const giveUp = new Promise<void>((resolve) => setTimeout(resolve, 3000));
+  void Promise.race([finishProjectWrites(), giveUp]).then(() => {
+    projectWritesFinished = true;
+    // Electron ignores quit() until this event has been fully handled.
+    setTimeout(() => app.quit(), 0);
+  });
 });
 
 app.on('activate', () => {

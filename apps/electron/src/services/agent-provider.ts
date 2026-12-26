@@ -1,106 +1,59 @@
-/**
- * Shared agent provider contract for OpenCode, Codex CLI, and Claude Code (SDK).
- * Main process routes IPC to the implementation selected via {@link AgentMainContext}.
- */
-
-import type { AgentProviderKind } from '../settings/types';
+/** What every agent (Claude Code, Codex, OpenCode) must be able to do. The main process picks one per request. */
+import type {
+  AgentEmit,
+  AgentHistory,
+  AgentModel,
+  AgentProviderKind,
+  AgentSessionSummary,
+} from '../shared/agent-chat';
 
 export type ProviderKind = AgentProviderKind;
-
+/** `explore` may look but not change anything; `edit` may change the timeline. */
 export type AgentMode = 'explore' | 'edit';
 
-export interface SessionSummary {
-  id: string;
-  title: string;
-  updatedAt: number;
-}
-
-/** Chat line persisted / shown in the sidebar (aligned with OpenCode history shape). */
-export interface ChatMessage {
-  role: 'user' | 'assistant' | 'tool';
-  text: string;
-  toolName?: string;
-  toolStatus?: 'completed' | 'error';
-  toolInput?: Record<string, unknown>;
-  toolOutput?: string;
-  toolError?: string;
-}
-
-export interface ProviderStatus {
-  kind: ProviderKind;
-  installed: boolean;
-  version: string | null;
-  authenticated: boolean | null;
-  message?: string;
-}
-
-export type SendToRenderer = (channel: string, data: unknown) => void;
-
-/** Passed from renderer on every agent IPC so main does not need its own settings store. */
+/** The person's agent settings, sent with every request so the main process keeps no copy. */
 export interface AgentMainContext {
   providerKind: ProviderKind;
-  /** Default `claude` on PATH. */
+  /** A command on PATH, or a full path. */
   claudeBinaryPath: string;
-  /** Default `codex` on PATH. */
   codexBinaryPath: string;
-  /** Provider-specific default model id (OpenCode id or slug for Codex/Claude). */
-  defaultModelId: string;
+  /** Empty means the agent's own default. */
+  modelId: string;
 }
 
-export function defaultAgentMainContext(): AgentMainContext {
+export function normalizeAgentContext(value: Partial<AgentMainContext> | undefined): AgentMainContext {
+  const kind = value?.providerKind;
   return {
-    providerKind: 'opencode',
-    claudeBinaryPath: 'claude',
-    codexBinaryPath: 'codex',
-    defaultModelId: '',
+    providerKind: kind === 'codex' || kind === 'claude' ? kind : 'opencode',
+    claudeBinaryPath: value?.claudeBinaryPath?.trim() || 'claude',
+    codexBinaryPath: value?.codexBinaryPath?.trim() || 'codex',
+    modelId: value?.modelId?.trim() ?? '',
   };
 }
 
-export function normalizeProviderKind(value: unknown): ProviderKind {
-  if (value === 'codex' || value === 'claude' || value === 'opencode') return value;
-  return 'opencode';
-}
-
 export interface RunAgentParams {
-  send: SendToRenderer;
+  emit: AgentEmit;
   prompt: string;
+  /** Empty for a new chat; the provider reports the id it gave it with a `session` event. */
   sessionId: string;
   workspaceFolder: string | null;
-  agentMode?: AgentMode;
-  /** Resolved default model for Codex/Claude (from global settings). */
-  modelId?: string;
+  agentMode: AgentMode;
+  /** What SAM tells the agent about itself and the open project. */
+  instructions: string;
   ctx: AgentMainContext;
 }
 
 export interface AgentProvider {
   readonly kind: ProviderKind;
-
-  fetchSessionHistory(
-    workspaceFolder: string | null,
-    ctx: AgentMainContext
-  ): Promise<{ sessionId: string; messages: ChatMessage[] }>;
-
-  listWorkspaceSessions(workspaceFolder: string | null, ctx: AgentMainContext): Promise<SessionSummary[]>;
-
-  loadSession(
-    sessionId: string,
-    workspaceFolder: string | null,
-    ctx: AgentMainContext
-  ): Promise<{ sessionId: string; messages: ChatMessage[] }>;
-
-  newSession(sessionId: string): void;
-  getCurrentSessionId(): string | null;
-
-  runAgent(params: RunAgentParams): Promise<void>;
+  /** Resolves when the turn is over and rejects if it failed. `done` and `error` events are the caller's job. */
+  runAgent(params: RunAgentParams): Promise<{ cancelled: boolean }>;
   cancelAgent(): Promise<void>;
-
-  respondToPermission(
-    sessionId: string,
-    permissionId: string,
-    response: 'once' | 'always' | 'reject'
-  ): Promise<void>;
-
-  getAvailableModels(ctx: AgentMainContext): Promise<string[]>;
-  getCurrentModel(ctx: AgentMainContext): Promise<string>;
-  setModel(modelId: string, ctx: AgentMainContext): Promise<void>;
+  respondToPermission(sessionId: string, permissionId: string, response: PermissionResponse): Promise<void>;
+  /** The latest chat for this project, or an empty one. */
+  fetchSessionHistory(workspaceFolder: string | null): Promise<AgentHistory>;
+  listWorkspaceSessions(workspaceFolder: string | null): Promise<AgentSessionSummary[]>;
+  loadSession(sessionId: string, workspaceFolder: string | null): Promise<AgentHistory>;
+  getAvailableModels(ctx: AgentMainContext, workspaceFolder: string | null): Promise<AgentModel[]>;
 }
+
+export type PermissionResponse = 'once' | 'always' | 'reject';

@@ -1,18 +1,17 @@
 /**
- * OpenCode SDK-based service. Spawns opencode serve with project cwd, uses createOpencodeClient.
- *
- * After the process logs that it is listening, we poll the /health endpoint with
- * exponential back-off to confirm the HTTP server is actually accepting connections
- * before we hand the client to callers. This prevents "Unable to connect" errors
- * that happened when the client was returned before the HTTP server was ready.
+ * Runs `opencode serve` for the open project and talks to it over HTTP.
+ * The server belongs to SAM alone: it gets a free port and a one-time password.
  */
-import { spawn } from 'node:child_process';
-import path from 'node:path';
-import fs from 'node:fs/promises';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import fsSync from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
 import { app } from 'electron';
-import { createOpencodeClient } from '@opencode-ai/sdk';
-import type { OpencodeClient } from '@opencode-ai/sdk';
+
+import { agentEnvironment, cleanCliText, resolveCommand } from './agent-env';
+import { EDITOR_MCP_NAME, editorMcpUrl } from './agent-instructions';
 
 /** OpenCode writes into its config folder, so installed copies use one outside the app bundle. */
 function getOpenCodeDir(): string {
@@ -26,268 +25,153 @@ function getOpenCodeDir(): string {
   return dir;
 }
 
-export function getOpenCodeConfigPath(): string {
-  return path.join(getOpenCodeDir(), 'opencode.json');
+export interface OpenCodeServer {
+  /** Throws with OpenCode's own message when a request fails. */
+  request<T>(method: 'GET' | 'POST', url: string, body?: unknown): Promise<T>;
+  /** Live events. Ends when the signal aborts or the server stops. */
+  events(signal: AbortSignal): Promise<AsyncGenerator<{ type: string; properties: Record<string, unknown> }>>;
 }
 
-// Try ports in order; 4096/4097 often used by OpenCode GUI or other instances
-// 4098–4102 may be taken by other opencode serve instances
-const PORTS_TO_TRY = [4098, 4099, 4100, 4101, 4102, 4103, 4104, 4105];
-
-let serverProcess: ReturnType<typeof spawn> | null = null;
-let client: OpencodeClient | null = null;
-let currentPort: number | null = null;
-let serverCwd: string | null = null;
-// If a start is already in flight, return the same promise so concurrent
-// callers don't spawn multiple server processes.
-let startPromise: Promise<{ client: OpencodeClient }> | null = null;
-
-function log(msg: string, ...args: unknown[]) {
-  console.log(`[OpenCode] ${msg}`, ...args);
+interface Running {
+  cwd: string;
+  process: ChildProcess;
+  server: OpenCodeServer;
 }
 
-/**
- * Poll the health endpoint until the server responds or we time out.
- */
-async function waitForHealthy(baseUrl: string, timeoutMs = 20000): Promise<void> {
-  const deadline = Date.now() + timeoutMs;
-  let attempt = 0;
-  let delay = 200;
+let running: Running | null = null;
+let starting: { cwd: string; promise: Promise<Running> } | null = null;
 
-  log(`Polling health endpoint ${baseUrl}/global/health ...`);
-
-  while (Date.now() < deadline) {
-    attempt++;
-    try {
-      const res = await fetch(`${baseUrl}/global/health`, { signal: AbortSignal.timeout(2000) });
-      log(`Health check attempt #${attempt}: HTTP ${res.status}`);
-      if (res.ok || res.status < 500) {
-        log(`Server healthy after ${attempt} attempts`);
-        return;
-      }
-      log(`Non-OK status ${res.status}, retrying...`);
-    } catch (err) {
-      log(`Health check attempt #${attempt} failed: ${err instanceof Error ? err.message : String(err)}`);
-    }
-    await new Promise<void>((r) => setTimeout(r, delay));
-    delay = Math.min(delay * 1.5, 2000);
-  }
-
-  throw new Error(`OpenCode HTTP server did not become ready within ${timeoutMs}ms (${attempt} attempts)`);
-}
-
-export async function startOpenCodeServer(cwd: string): Promise<{ client: OpencodeClient }> {
-  const resolvedCwd = cwd || process.cwd();
-
-  // Already running for this workspace — reuse
-  if (serverProcess && client && serverCwd === resolvedCwd) {
-    log('Server already running for this workspace, reusing client');
-    return { client };
-  }
-
-  // Another call already starting — share its promise
-  if (startPromise) {
-    log('Server start already in progress, waiting for it...');
-    return startPromise;
-  }
-
-  // Workspace changed: stop old server before starting new one
-  if (serverProcess && serverCwd !== resolvedCwd) {
-    log(`Workspace changed (${serverCwd} → ${resolvedCwd}), restarting server`);
-    stopOpenCodeServer();
-  }
-
-  startPromise = _doStart(cwd).finally(() => {
-    startPromise = null;
+function freePort(): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const { port } = probe.address() as net.AddressInfo;
+      probe.close(() => resolve(port));
+    });
   });
-
-  return startPromise;
 }
 
-async function _doStart(cwd: string): Promise<{ client: OpencodeClient }> {
-  const projectDir = cwd || process.cwd();
-  const appOpenCodeDir = getOpenCodeDir();
-  const configPath = path.join(appOpenCodeDir, 'opencode.json');
-  const baseEnv = {
-    ...process.env,
-    SAM_BRIDGE_URL: 'http://127.0.0.1:7824',
-    OPENCODE_CONFIG_DIR: appOpenCodeDir,
-    OPENCODE_CONFIG: configPath,
-    OPENCODE_DISABLE_AUTOUPDATE: '1',
-    OPENCODE_DISABLE_MODELS_FETCH: '1',
-  };
-
-  let lastError: Error | null = null;
-  for (const port of PORTS_TO_TRY) {
-    const baseUrl = `http://127.0.0.1:${port}`;
-    log(`Trying port ${port}...`);
-
-    try {
-      // Step 1: spawn and wait for "listening"
-      await new Promise<void>((resolve, reject) => {
-        const proc = spawn('opencode', ['serve', `--port=${port}`], {
-          cwd: projectDir,
-          env: { ...baseEnv },
-        });
-        let output = '';
-        let resolved = false;
-
-        const timeout = setTimeout(() => {
-          if (!resolved) {
-            proc.kill();
-            reject(new Error(`Timeout on port ${port}\nOutput:\n${output}`));
-          }
-        }, 15000);
-
-        const onData = (chunk: Buffer | string) => {
-          const text = chunk.toString();
-          output += text;
-          for (const line of text.split('\n')) {
-            if (line.trim()) log(`[serve] ${line}`);
-          }
-          if (
-            !resolved &&
-            (output.includes('opencode server listening') ||
-              output.includes('listening on') ||
-              output.includes(':' + port))
-          ) {
-            resolved = true;
-            clearTimeout(timeout);
-            proc.stdout?.removeListener('data', onData);
-            proc.stderr?.removeListener('data', onData);
-            serverProcess = proc;
-            currentPort = port;
-            log(`Listening on port ${port}`);
-            resolve();
-          }
-        };
-
-        proc.stdout?.on('data', onData);
-        proc.stderr?.on('data', onData);
-
-        proc.on('exit', (code, signal) => {
-          clearTimeout(timeout);
-          if (!resolved) {
-            const err = new Error(`OpenCode exited (code=${code}) on port ${port}\nOutput:\n${output}`);
-            (err as Error & { output?: string }).output = output;
-            reject(err);
-          }
-          serverProcess = null;
-          client = null;
-          currentPort = null;
-          serverCwd = null;
-        });
-
-        proc.on('error', (err) => {
-          clearTimeout(timeout);
-          if (!resolved) {
-            if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-              reject(new Error('OpenCode binary not found. Install with: brew install opencode'));
-            } else {
-              reject(err);
+function connect(baseUrl: string, password: string): OpenCodeServer {
+  const headers = { authorization: `Basic ${Buffer.from(`opencode:${password}`).toString('base64')}` };
+  return {
+    async request<T>(method: 'GET' | 'POST', url: string, body?: unknown) {
+      const res = await fetch(baseUrl + url, {
+        method,
+        headers: { ...headers, 'content-type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+      });
+      const text = await res.text();
+      let data: unknown;
+      try {
+        data = text ? JSON.parse(text) : undefined;
+      } catch {
+        data = undefined;
+      }
+      if (!res.ok) {
+        const error = data as { message?: string; data?: { message?: string } } | undefined;
+        throw new Error(error?.data?.message ?? error?.message ?? `OpenCode answered with error ${res.status}.`);
+      }
+      return data as T;
+    },
+    async events(signal) {
+      const res = await fetch(`${baseUrl}/event`, { headers, signal });
+      if (!res.ok || !res.body) throw new Error(`OpenCode did not open its event stream (${res.status}).`);
+      const reader = res.body.getReader();
+      return (async function* () {
+        const decoder = new TextDecoder();
+        let buffer = '';
+        try {
+          for (;;) {
+            const { value, done } = await reader.read();
+            if (done) return;
+            buffer += decoder.decode(value, { stream: true });
+            const blocks = buffer.split('\n\n');
+            buffer = blocks.pop() ?? '';
+            for (const block of blocks) {
+              const data = block.split('\n').filter((l) => l.startsWith('data:')).map((l) => l.slice(5)).join('\n');
+              if (data) yield JSON.parse(data) as { type: string; properties: Record<string, unknown> };
             }
           }
-        });
-      });
+        } catch (err) {
+          if (!signal.aborted) throw err;
+        }
+      })();
+    },
+  };
+}
 
-      // Step 2: health check
-      await waitForHealthy(baseUrl);
+async function start(cwd: string): Promise<Running> {
+  const file = resolveCommand('opencode');
+  if (!file) throw new Error('OpenCode is not installed.');
+  const port = await freePort();
+  const password = randomBytes(18).toString('hex');
+  const configDir = getOpenCodeDir();
+  const child = spawn(file, ['serve', '--hostname=127.0.0.1', `--port=${port}`], {
+    cwd,
+    env: {
+      ...agentEnvironment(),
+      OPENCODE_SERVER_PASSWORD: password,
+      OPENCODE_CONFIG_DIR: configDir,
+      OPENCODE_CONFIG: path.join(configDir, 'opencode.json'),
+      // Added to the person's own configuration, not written into it.
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        mcp: { [EDITOR_MCP_NAME]: { type: 'remote', url: editorMcpUrl('edit'), enabled: true } },
+      }),
+      OPENCODE_DISABLE_AUTOUPDATE: '1',
+      OPENCODE_DISABLE_MODELS_FETCH: '1',
+    } as NodeJS.ProcessEnv,
+  });
+  let output = '';
+  const collect = (chunk: Buffer) => {
+    output = (output + chunk.toString()).slice(-4000);
+  };
+  child.stdout.on('data', collect);
+  child.stderr.on('data', collect);
 
-      // Step 3: create client
-      client = createOpencodeClient({ baseUrl, directory: projectDir });
-      serverCwd = projectDir;
-      try {
-        await client.global.health();
-      } catch {
-        /* ignore */
-      }
-      log(`Server ready at ${baseUrl}`);
-      return { client };
-    } catch (err) {
-      lastError = err instanceof Error ? err : new Error(String(err));
-      const output = (lastError as Error & { output?: string }).output ?? lastError.message;
-      const portInUse = output.includes('Failed to start server on port') || output.includes('EADDRINUSE');
-      if (portInUse) {
-        log(`Port ${port} in use, trying next...`);
-      } else {
-        throw lastError;
-      }
+  let ended: Error | null = null;
+  child.on('error', (err) => {
+    ended = err;
+  });
+  child.on('exit', (code) => {
+    const reason = cleanCliText(output).split('\n').filter((l) => l.trim() && !/^Warning/i.test(l)).join(' ');
+    ended = new Error(`OpenCode could not start${code === null ? '' : ` (code ${code})`}. ${reason}`.trim());
+    if (running?.process === child) running = null;
+  });
+
+  const server = connect(`http://127.0.0.1:${port}`, password);
+  const deadline = Date.now() + 25000;
+  while (Date.now() < deadline) {
+    if (ended) throw ended;
+    try {
+      await server.request('GET', '/global/health');
+      return { cwd, process: child, server };
+    } catch {
+      await new Promise((r) => setTimeout(r, 150));
     }
   }
-
-  throw lastError ?? new Error('All ports failed');
+  child.kill();
+  throw ended ?? new Error('OpenCode did not start in time.');
 }
 
-export function getClient(): OpencodeClient | null {
-  return client;
-}
-
-export async function getAvailableModels(): Promise<string[]> {
-  return new Promise((resolve, reject) => {
-    const proc = spawn('opencode', ['models'], {
-      env: { ...process.env },
-      cwd: process.cwd(),
-    });
-    let output = '';
-    proc.stdout?.on('data', (chunk) => {
-      output += chunk.toString();
-    });
-    proc.stderr?.on('data', (chunk) => {
-      output += chunk.toString();
-    });
-    proc.on('close', (code) => {
-      if (code !== 0) {
-        reject(new Error(`opencode models exited with ${code}`));
-        return;
-      }
-      const models = output
-        .split('\n')
-        .map((s) => s.trim())
-        .filter((s) => s.length > 0 && !s.startsWith('#'));
-      resolve(models);
-    });
-    proc.on('error', (err) => {
-      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
-        reject(new Error('OpenCode not found. Install with: brew install opencode'));
-      } else {
-        reject(err);
-      }
-    });
-  });
-}
-
-export async function getCurrentModel(): Promise<string> {
-  const configPath = getOpenCodeConfigPath();
+/** The server for this project. Switching projects replaces it. */
+export async function getOpenCodeServer(workspaceFolder: string | null): Promise<OpenCodeServer> {
+  const cwd = workspaceFolder || os.homedir();
+  if (running?.cwd === cwd) return running.server;
+  if (starting?.cwd === cwd) return (await starting.promise).server;
+  if (starting) await starting.promise.catch(() => undefined);
+  stopOpenCodeServer();
+  const promise = start(cwd);
+  starting = { cwd, promise };
   try {
-    const raw = await fs.readFile(configPath, 'utf-8');
-    const config = JSON.parse(raw) as { model?: string };
-    return config.model ?? '';
-  } catch {
-    return '';
+    running = await promise;
+    return running.server;
+  } finally {
+    if (starting?.promise === promise) starting = null;
   }
-}
-
-export async function setOpenCodeModel(modelId: string): Promise<void> {
-  const configPath = getOpenCodeConfigPath();
-  let config: Record<string, unknown>;
-  try {
-    const raw = await fs.readFile(configPath, 'utf-8');
-    config = JSON.parse(raw) as Record<string, unknown>;
-  } catch {
-    config = {};
-  }
-  config.model = modelId;
-  await fs.mkdir(path.dirname(configPath), { recursive: true });
-  await fs.writeFile(configPath, JSON.stringify(config, null, 2), 'utf-8');
 }
 
 export function stopOpenCodeServer(): void {
-  if (serverProcess) {
-    serverProcess.kill();
-    serverProcess = null;
-    client = null;
-    currentPort = null;
-    serverCwd = null;
-    log('Server stopped');
-  }
+  running?.process.kill();
+  running = null;
 }

@@ -235,8 +235,11 @@ export interface AudioClip {
   fadeInDuration?: number;
   /** Fade-out duration in seconds before clip end. */
   fadeOutDuration?: number;
+  /** Source in/out points in seconds. */
   trimBefore?: number;
   trimAfter?: number;
+  /** Playback speed multiplier (1 = normal). Follows the linked video clip. */
+  speed?: number;
   /** When set, this AudioClip is the audio track for the video clip with this id. Video is muted and audio plays from here. */
   linkedClipId?: string;
 }
@@ -292,6 +295,10 @@ export interface Clip {
   previewScale?: number;
   /** Crop insets as percentages of the clip frame. */
   crop?: ClipCrop;
+  /** Clockwise rotation in degrees. Default 0. */
+  rotation?: number;
+  /** 0 (invisible) to 1 (solid). Default 1. */
+  opacity?: number;
 }
 
 export interface EditSpec {

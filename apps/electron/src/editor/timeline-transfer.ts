@@ -1,8 +1,7 @@
 import type { AudioClip, Clip, EditSpec, TextClip } from './types';
-import {
-  getOrCreateAudioTrackForVideoTrack,
-  normalizeSpec,
-} from './spec-utils';
+import { getClipTimelineDurationSec } from './media-utils';
+import { normalizeSpec } from './spec-utils';
+import { isVideoRangeUsed, pasteItems, shiftTextClip, type TimelineClipboard } from './timeline-ops';
 
 export const TIMELINE_CLIP_TRANSFER_MIME = 'application/x-sam-timeline-clip';
 
@@ -12,10 +11,6 @@ export type TimelineClipTransferPayload =
   | { source: TimelineTransferSource; kind: 'video'; clip: Clip; linkedAudio?: AudioClip }
   | { source: TimelineTransferSource; kind: 'audio'; clip: AudioClip }
   | { source: TimelineTransferSource; kind: 'text'; clip: TextClip };
-
-function genId(): string {
-  return `id_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-}
 
 export function serializeTimelineClipTransfer(p: TimelineClipTransferPayload): string {
   return JSON.stringify(p);
@@ -66,82 +61,21 @@ export function removeTransferPayloadFromSpec(
   });
 }
 
-/**
- * Insert payload at drop position. `trackId` is the target video/audio/text track from the drop zone.
- */
+/** Insert the payload at the drop position, on the track it was dropped on. */
 export function insertTransferPayloadIntoSpec(
   spec: EditSpec,
   p: TimelineClipTransferPayload,
   trackId: string,
   timelineStart: number
-): EditSpec {
-  const t0 = Math.max(0, timelineStart);
-
-  if (p.kind === 'video') {
-    const clip = p.clip as Clip;
-    const oldTl = clip.timelineStart;
-    const delta = t0 - oldTl;
-    const newVid = genId();
-    const nextClip: Clip = {
-      ...clip,
-      id: newVid,
-      trackId,
-      timelineStart: t0,
-    };
-    let nextSpec: EditSpec = {
-      ...spec,
-      clips: [...spec.clips, nextClip],
-    };
-    if (p.linkedAudio) {
-      const { audioTrackId, tracks: tr } = getOrCreateAudioTrackForVideoTrack(nextSpec, trackId);
-      const a = p.linkedAudio;
-      const newAid = genId();
-      const nextA: AudioClip = {
-        ...a,
-        id: newAid,
-        trackId: audioTrackId,
-        start: a.start + delta,
-        end: a.end + delta,
-        linkedClipId: newVid,
-      };
-      nextSpec = {
-        ...nextSpec,
-        tracks: tr,
-        audioClips: [...(nextSpec.audioClips ?? []), nextA],
-      };
-    }
-    return normalizeSpec(nextSpec);
-  }
-
-  if (p.kind === 'audio') {
-    const a = p.clip as AudioClip;
-    const dur = Math.max(0.001, a.end - a.start);
-    const newAid = genId();
-    const nextA: AudioClip = {
-      ...a,
-      id: newAid,
-      trackId,
-      start: t0,
-      end: t0 + dur,
-    };
-    return normalizeSpec({
-      ...spec,
-      audioClips: [...(spec.audioClips ?? []), nextA],
-    });
-  }
-
-  const tc = p.clip as TextClip;
-  const dur = Math.max(0.001, tc.end - tc.start);
-  const newId = genId();
-  const nextT: TextClip = {
-    ...tc,
-    id: newId,
-    trackId,
-    start: t0,
-    end: t0 + dur,
+): { spec: EditSpec; ids: string[] } {
+  const origin = p.kind === 'video' ? p.clip.timelineStart : p.clip.start;
+  const audio = p.kind === 'audio' ? { ...p.clip, trackId } : p.kind === 'video' ? p.linkedAudio : undefined;
+  const board: TimelineClipboard = {
+    clips: p.kind === 'video' ? [{ ...p.clip, trackId, timelineStart: 0 }] : [],
+    audioClips: audio ? [{ ...audio, start: audio.start - origin, end: audio.end - origin }] : [],
+    textClips: p.kind === 'text' ? [{ ...shiftTextClip(p.clip, -origin), trackId }] : [],
+    length: p.kind === 'video' ? getClipTimelineDurationSec(p.clip) : p.clip.end - p.clip.start,
   };
-  return normalizeSpec({
-    ...spec,
-    textClips: [...(spec.textClips ?? []), nextT],
-  });
+  const occupied = board.clips.length > 0 && isVideoRangeUsed(spec, trackId, timelineStart, timelineStart + board.length);
+  return pasteItems(spec, board, timelineStart, occupied ? 'insert' : 'overwrite');
 }

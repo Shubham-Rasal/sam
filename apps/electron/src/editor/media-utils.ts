@@ -13,8 +13,8 @@ export function getAudioClipWaveformTrimSeconds(clip: AudioClip): {
   trimEndSecExclusive: number;
 } {
   const trimBeforeSec = clip.trimBefore ?? 0;
-  const clipDurationSec = clip.end - clip.start;
-  const trimAfterSec = clip.trimAfter ?? trimBeforeSec + clipDurationSec;
+  const speed = clip.speed != null && clip.speed > 0 ? clip.speed : 1;
+  const trimAfterSec = clip.trimAfter ?? trimBeforeSec + (clip.end - clip.start) * speed;
   const trimBeforeFrames = Math.round(trimBeforeSec * TIMELINE_FPS);
   const trimAfterFrames = Math.round(trimAfterSec * TIMELINE_FPS);
   return {

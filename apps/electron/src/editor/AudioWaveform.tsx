@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 const waveformCache = new Map<string, number[]>();
 const CACHE_VERSION = 10;
@@ -272,6 +272,23 @@ export interface AudioWaveformProps {
 
 /** Max safe canvas width — WebKit silently fails above ~16384px. */
 const MAX_CANVAS_WIDTH_PX = 8192;
+/** While a clip is being trimmed, draw from the peaks we have and only then ask for new ones. */
+const REFETCH_DELAY_MS = 350;
+
+interface LoadedPeaks {
+  from: number;
+  to: number;
+  peaks: number[];
+}
+
+/** Peaks for [from, to) out of a wider or narrower loaded range; missing parts are silent. */
+export function slicePeaks(loaded: LoadedPeaks, from: number, to: number): number[] {
+  if (loaded.from === from && loaded.to === to) return loaded.peaks;
+  const rate = loaded.peaks.length / Math.max(1e-6, loaded.to - loaded.from);
+  const count = Math.max(1, Math.round((to - from) * rate));
+  const offset = Math.round((from - loaded.from) * rate);
+  return Array.from({ length: count }, (_, i) => loaded.peaks[offset + i] ?? 0);
+}
 
 export function AudioWaveform({
   src,
@@ -282,7 +299,13 @@ export function AudioWaveform({
   scrollRootElement,
   layoutWidthPx,
 }: AudioWaveformProps) {
-  const [heights, setHeights] = useState<number[] | null>(null);
+  const [loaded, setLoaded] = useState<LoadedPeaks | null>(null);
+  const loadedRef = useRef<LoadedPeaks | null>(null);
+  loadedRef.current = loaded;
+  const heights = useMemo(
+    () => (loaded ? slicePeaks(loaded, trimStartSec, trimEndSecExclusive) : null),
+    [loaded, trimStartSec, trimEndSecExclusive]
+  );
   const [error, setError] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -303,7 +326,6 @@ export function AudioWaveform({
     if (!isVisible) return;
     let cancelled = false;
     setError(false);
-    setHeights(null);
 
     const sourceDurationSec = Math.max(0.001, trimEndSecExclusive - trimStartSec);
     const extractionBarCount = Math.min(
@@ -311,25 +333,30 @@ export function AudioWaveform({
       Math.max(96, Math.ceil(sourceDurationSec * WAVEFORM_SAMPLES_PER_SECOND))
     );
 
-    decodeWaveform(
-      src,
-      trimStartSec,
-      trimEndSecExclusive,
-      sourceDurationSec,
-      extractionBarCount,
-      filePath ?? null
-    )
-      .then((h) => {
-        if (!cancelled) setHeights(h);
-      })
-      .catch(() => {
-        if (!cancelled) setError(true);
-      });
+    const load = () =>
+      decodeWaveform(
+        src,
+        trimStartSec,
+        trimEndSecExclusive,
+        sourceDurationSec,
+        extractionBarCount,
+        filePath ?? null
+      )
+        .then((peaks) => {
+          if (!cancelled) setLoaded({ from: trimStartSec, to: trimEndSecExclusive, peaks });
+        })
+        .catch(() => {
+          if (!cancelled) setError(true);
+        });
+    const timer = setTimeout(() => void load(), loadedRef.current ? REFETCH_DELAY_MS : 0);
 
     return () => {
       cancelled = true;
+      clearTimeout(timer);
     };
   }, [isVisible, src, filePath, trimStartSec, trimEndSecExclusive]);
+
+  useEffect(() => setLoaded(null), [src, filePath]);
 
   useLayoutEffect(() => {
     if (!heights?.length) return;

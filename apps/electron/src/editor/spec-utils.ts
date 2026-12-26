@@ -1,6 +1,5 @@
-import type { EditSpec, Track, Clip, AudioClip, TextClip, Caption, Overlay } from './types';
-import type { SilenceRegion } from '../services/silence-detection';
-import { isImageMediaPath } from './media-utils';
+import type { EditSpec, Track, TrackType, Clip, AudioClip, TextClip, Caption, Overlay } from './types';
+import { TIMELINE_FPS, getClipTimelineDurationSec, isImageMediaPath } from './media-utils';
 import { migrateTextClipToPreviewLayout } from './text-clip-layout';
 
 export const DEFAULT_VIDEO_TRACK_ID = 'track_video_0';
@@ -95,8 +94,13 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
   let timelinePos = 0;
   const migratedClips: Clip[] = clips.map((clip) => {
     const legacyClip = clip as Clip & { trackId?: string; timelineStart?: number };
+    // Already current: keep the same object so unchanged clips do not re-render after every edit.
+    if (legacyClip.trackId != null && legacyClip.timelineStart != null && clip.mediaType) {
+      timelinePos = clip.timelineStart + getClipTimelineDurationSec(clip);
+      return clip;
+    }
     const trackId = legacyClip.trackId ?? firstVideoTrackId;
-    const clipDuration = clip.end - clip.start;
+    const clipDuration = getClipTimelineDurationSec(clip);
     const timelineStart = legacyClip.timelineStart ?? timelinePos;
     timelinePos = timelineStart + clipDuration;
     const mediaType =
@@ -113,6 +117,7 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
   // Migrate audioClips: add trackId if missing
   const migratedAudioClips: AudioClip[] = audioClips.map((ac) => {
     const legacy = ac as AudioClip & { trackId?: string };
+    if (legacy.trackId != null) return ac;
     return {
       ...ac,
       trackId: legacy.trackId ?? firstAudioTrackId,
@@ -141,6 +146,34 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
 
 export function getVideoTracks(spec: EditSpec): Track[] {
   return (spec.tracks ?? []).filter((t) => t.type === 'video').sort((a, b) => a.order - b.order);
+}
+
+const TRACK_KIND_NAME: Record<TrackType, string> = { video: 'Video', audio: 'Audio', text: 'Text' };
+
+/**
+ * Add a track. A new video track goes on top, in front of the others: below them it would be
+ * covered and anything put on it would seem to vanish.
+ */
+export function addTrack(spec: EditSpec, type: TrackType, name?: string): { spec: EditSpec; trackId: string } {
+  const tracks = spec.tracks?.length ? spec.tracks : createDefaultTracks();
+  const orders = tracks.filter((t) => t.type === type).map((t) => t.order);
+  const kind = TRACK_KIND_NAME[type];
+  const taken = new Set(tracks.map((t) => t.name));
+  let n = orders.length + 1;
+  while (taken.has(`${kind} ${n}`)) n += 1;
+  const track: Track = {
+    id: `track_${type}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    type,
+    name: name ?? `${kind} ${n}`,
+    order: type === 'video' ? Math.min(1, ...orders) - 1 : Math.max(-1, ...orders) + 1,
+  };
+  return { spec: { ...spec, tracks: [...tracks, track] }, trackId: track.id };
+}
+
+/** Where clips go when no track was chosen: the main track, not an overlay track above it. */
+export function getMainVideoTrack(spec: EditSpec): Track | undefined {
+  const open = getVideoTracks(spec).filter((t) => !t.locked);
+  return open.find((t) => t.id === DEFAULT_VIDEO_TRACK_ID) ?? open[open.length - 1];
 }
 
 /**
@@ -299,193 +332,28 @@ export function unlinkAudioForVideoClip(spec: EditSpec, videoClipId: string): Ed
   };
 }
 
-/** Must match `FPS` in `MainComposition.tsx` for duration parity. */
-const EDIT_SPEC_DURATION_FPS = 30;
-
 /**
- * Total timeline length in frames (same logic as `getMainCompositionDuration` in MainComposition).
+ * Frames an item occupies. Start and end are rounded separately, so two items that touch in time
+ * also touch in frames (rounding the length instead leaves one-frame holes).
  */
+export function toFrameRange(startSec: number, endSec: number): { from: number; duration: number } {
+  const from = Math.round(startSec * TIMELINE_FPS);
+  return { from, duration: Math.max(1, Math.round(endSec * TIMELINE_FPS) - from) };
+}
+
+/** Total timeline length in frames, shared by the preview and the export. */
 export function getEditSpecDurationFrames(spec: EditSpec): number {
-  let maxEndFrame = 1;
-  for (const clip of spec.clips) {
-    const from = Math.round(clip.timelineStart * EDIT_SPEC_DURATION_FPS);
-    const trimB = Math.round(clip.start * EDIT_SPEC_DURATION_FPS);
-    const trimA = Math.round(clip.end * EDIT_SPEC_DURATION_FPS);
-    maxEndFrame = Math.max(maxEndFrame, from + Math.max(1, trimA - trimB));
-  }
-  for (const a of spec.audioClips ?? []) {
-    const from = Math.round(a.start * EDIT_SPEC_DURATION_FPS);
-    const trimBs = a.trimBefore ?? 0;
-    const trimAs = a.trimAfter ?? trimBs + (a.end - a.start);
-    const trimB = Math.round(trimBs * EDIT_SPEC_DURATION_FPS);
-    const trimA = Math.round(trimAs * EDIT_SPEC_DURATION_FPS);
-    maxEndFrame = Math.max(maxEndFrame, from + Math.max(1, trimA - trimB));
-  }
-  for (const tc of spec.textClips ?? []) {
-    const from = Math.round(tc.start * EDIT_SPEC_DURATION_FPS);
-    maxEndFrame = Math.max(
-      maxEndFrame,
-      from + Math.max(1, Math.round(tc.end * EDIT_SPEC_DURATION_FPS) - from)
-    );
-  }
-  return Math.max(1, maxEndFrame);
+  let last = 1;
+  const include = (start: number, end: number) => {
+    const r = toFrameRange(start, end);
+    last = Math.max(last, r.from + r.duration);
+  };
+  for (const c of spec.clips) include(c.timelineStart, c.timelineStart + getClipTimelineDurationSec(c));
+  for (const a of spec.audioClips ?? []) include(a.start, a.end);
+  for (const t of spec.textClips ?? []) include(t.start, t.end);
+  return last;
 }
 
 export function getEditSpecDurationSeconds(spec: EditSpec): number {
-  return getEditSpecDurationFrames(spec) / EDIT_SPEC_DURATION_FPS;
-}
-
-// ---------------------------------------------------------------------------
-// Silence removal
-// ---------------------------------------------------------------------------
-
-function generateSilenceId(): string {
-  return `id_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-}
-
-/**
- * Merge a sorted list of [start, end] intervals that overlap or are adjacent.
- */
-function mergeIntervals(intervals: [number, number][]): [number, number][] {
-  if (intervals.length === 0) return [];
-  const sorted = [...intervals].sort((a, b) => a[0] - b[0]);
-  const merged: [number, number][] = [sorted[0]];
-  for (let i = 1; i < sorted.length; i++) {
-    const last = merged[merged.length - 1];
-    const cur = sorted[i];
-    if (cur[0] <= last[1]) {
-      last[1] = Math.max(last[1], cur[1]);
-    } else {
-      merged.push([...cur]);
-    }
-  }
-  return merged;
-}
-
-/**
- * Apply silence cuts to a video clip (and any linked audio clips).
- * Splits the clip at each cut boundary, removes silent segments, and compacts
- * the timeline by shifting all subsequent clips left.
- */
-export function applySilenceCuts(
-  spec: EditSpec,
-  clip: Clip,
-  regions: SilenceRegion[],
-  paddingSec: number
-): EditSpec {
-  const speed = clip.speed ?? 1;
-  const MIN_KEEP = 0.05; // seconds — discard tiny slivers
-
-  // 1. Shrink each region by padding to preserve a bit of audio at boundaries
-  const cutIntervals: [number, number][] = [];
-  for (const r of regions) {
-    const cs = r.start + paddingSec;
-    const ce = r.end - paddingSec;
-    if (ce - cs >= 0.01) {
-      cutIntervals.push([cs, ce]);
-    }
-  }
-
-  if (cutIntervals.length === 0) return spec; // nothing to do
-
-  // 2. Sort + merge overlapping cuts
-  const cuts = mergeIntervals(cutIntervals);
-
-  // 3. Clamp cuts to clip source range
-  const srcStart = clip.start;
-  const srcEnd = clip.end;
-  const clampedCuts = cuts
-    .map(([s, e]) => [Math.max(s, srcStart), Math.min(e, srcEnd)] as [number, number])
-    .filter(([s, e]) => e - s >= 0.01);
-
-  if (clampedCuts.length === 0) return spec;
-
-  // 4. Invert cuts → keep intervals within [srcStart, srcEnd]
-  const keepIntervals: [number, number][] = [];
-  let cursor = srcStart;
-  for (const [cs, ce] of clampedCuts) {
-    if (cs > cursor + MIN_KEEP) {
-      keepIntervals.push([cursor, cs]);
-    }
-    cursor = ce;
-  }
-  if (srcEnd - cursor > MIN_KEEP) {
-    keepIntervals.push([cursor, srcEnd]);
-  }
-
-  // 5. Compute total source-time removed → timeline time removed
-  const totalCutSource = clampedCuts.reduce((acc, [s, e]) => acc + (e - s), 0);
-  const totalRemovedTimeline = totalCutSource / speed;
-
-  // 6. Build replacement clips
-  let accTimeline = clip.timelineStart;
-  const newClips: Clip[] = keepIntervals.map(([s, e]) => {
-    const newClip: Clip = {
-      ...clip,
-      id: generateSilenceId(),
-      start: s,
-      end: e,
-      timelineStart: accTimeline,
-    };
-    accTimeline += (e - s) / speed;
-    return newClip;
-  });
-
-  // 7. Handle linked audio clips (AudioClip.linkedClipId === clip.id)
-  const linkedAudio = (spec.audioClips ?? []).filter((ac) => ac.linkedClipId === clip.id);
-
-  // Build replacement audio clips using identical source-time keep intervals.
-  // AudioClip uses timeline start/end (not source trim), but linked audio is 1:1
-  // with the video clip's source audio, so same source intervals apply.
-  const newAudioClips: AudioClip[] = [];
-  for (const ac of linkedAudio) {
-    let accAudioTimeline = clip.timelineStart;
-    for (const [s, e] of keepIntervals) {
-      const dur = (e - s) / speed;
-      newAudioClips.push({
-        ...ac,
-        id: generateSilenceId(),
-        linkedClipId: undefined, // only first segment keeps the link; rest are standalone
-        start: accAudioTimeline,
-        end: accAudioTimeline + dur,
-        trimBefore: s,
-        trimAfter: undefined,
-      } as AudioClip);
-      accAudioTimeline += dur;
-    }
-  }
-  // Re-link the first new audio clip to the first new video clip (if any)
-  if (newAudioClips.length > 0 && newClips.length > 0) {
-    newAudioClips[0] = { ...newAudioClips[0], linkedClipId: newClips[0].id };
-  }
-
-  // 8. Replace original clip; shift subsequent clips
-  const clipTimelineEnd = clip.timelineStart + (srcEnd - srcStart) / speed;
-
-  const updatedClips = (spec.clips ?? [])
-    .filter((c) => c.id !== clip.id)
-    .map((c) => {
-      if (c.timelineStart >= clipTimelineEnd) {
-        return { ...c, timelineStart: c.timelineStart - totalRemovedTimeline };
-      }
-      return c;
-    });
-
-  // Insert new clips at the correct position (sorted by timelineStart)
-  const allClips = [...updatedClips, ...newClips].sort((a, b) => a.timelineStart - b.timelineStart);
-
-  // 9. Shift subsequent audio clips (non-linked)
-  const linkedAudioIds = new Set(linkedAudio.map((a) => a.id));
-  const updatedAudioClips = (spec.audioClips ?? [])
-    .filter((ac) => !linkedAudioIds.has(ac.id))
-    .map((ac) => {
-      if (ac.start >= clipTimelineEnd) {
-        return { ...ac, start: ac.start - totalRemovedTimeline, end: ac.end - totalRemovedTimeline };
-      }
-      return ac;
-    });
-
-  const allAudioClips = [...updatedAudioClips, ...newAudioClips];
-
-  return { ...spec, clips: allClips, audioClips: allAudioClips };
+  return getEditSpecDurationFrames(spec) / TIMELINE_FPS;
 }

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 
 export const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
@@ -84,39 +84,68 @@ export const ClipPropertyRow: React.FC<ClipPropertyRowProps> = ({
   onChange,
 }) => {
   const numeric = typeof value === 'number';
+  const editable = numeric && !disabled && onChange != null;
+  /** Text being typed. Applied on Enter or blur, so half-typed numbers never reach the timeline. */
+  const [draft, setDraft] = useState<string | null>(null);
+  const scrub = useRef<{ x: number; from: number } | null>(null);
   const displayValue = typeof value === 'number' ? value.toFixed(decimals) : value;
+
+  const apply = (next: number) => {
+    if (!editable || Number.isNaN(next)) return;
+    const rounded = Number(clamp(next, min ?? -Infinity, max ?? Infinity).toFixed(Math.max(decimals, 2)));
+    if (rounded.toFixed(decimals) !== displayValue) onChange(rounded);
+  };
+  const applyDraft = () => {
+    if (draft != null) apply(parseFloat(draft));
+    setDraft(null);
+  };
 
   return (
     <div className={`editor-property-row ${disabled ? 'is-disabled' : ''}`}>
-      <div className="editor-property-row-label">{label}</div>
+      <div
+        className={`editor-property-row-label${editable ? ' is-scrubbable' : ''}`}
+        title={editable ? 'Drag to change' : undefined}
+        onPointerDown={(e) => {
+          if (!editable) return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          scrub.current = { x: e.clientX, from: value };
+        }}
+        onPointerMove={(e) => {
+          if (scrub.current) apply(scrub.current.from + (e.clientX - scrub.current.x) * step * (e.shiftKey ? 10 : 1));
+        }}
+        onPointerUp={() => (scrub.current = null)}
+        onPointerCancel={() => (scrub.current = null)}
+      >
+        {label}
+      </div>
       <div className="editor-property-row-control">
         <div className="editor-property-input-shell">
           <input
-            type={numeric ? 'number' : 'text'}
+            type="text"
+            inputMode="decimal"
+            aria-label={label}
             className="editor-property-input"
-            value={displayValue}
-            min={min}
-            max={max}
-            step={step}
-            disabled={disabled || !onChange || !numeric}
-            onChange={(e) => {
-              if (!numeric || !onChange) return;
-              const next = parseFloat(e.target.value);
-              if (!Number.isNaN(next)) onChange(next);
+            value={draft ?? displayValue}
+            disabled={!editable}
+            onFocus={(e) => e.currentTarget.select()}
+            onChange={(e) => setDraft(e.target.value)}
+            onBlur={applyDraft}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                applyDraft();
+                e.currentTarget.blur();
+              } else if (e.key === 'Escape') {
+                setDraft(null);
+              } else if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && numeric) {
+                e.preventDefault();
+                const typed = parseFloat(draft ?? '');
+                const from = Number.isNaN(typed) ? value : typed;
+                setDraft(null);
+                apply(from + (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1));
+              }
             }}
           />
           {unit ? <span className="editor-property-unit">{unit}</span> : null}
-        </div>
-        <div className="editor-property-actions" aria-hidden="true">
-          <button type="button" className="editor-property-action-btn" disabled>
-            ‹
-          </button>
-          <button type="button" className="editor-property-action-btn editor-property-action-btn-diamond" disabled>
-            <span className="editor-property-diamond" />
-          </button>
-          <button type="button" className="editor-property-action-btn" disabled>
-            ›
-          </button>
         </div>
       </div>
     </div>

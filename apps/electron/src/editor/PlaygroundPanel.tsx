@@ -3,19 +3,13 @@ import { EditorTimelineThrottled } from './EditorTimelineThrottled';
 import { usePlaygroundProject } from './EditorContext';
 import type { TimelineClipTransferPayload } from './timeline-transfer';
 import {
+  addTrack,
   createDefaultTracks,
   deleteTrackFromSpec,
-  getAudioTracks,
-  getEditSpecDurationSeconds,
-  getTextTracks,
-  getVideoTracks,
   normalizeSpec,
 } from './spec-utils';
-import type { Track, TrackType } from './types';
-
-const TIMELINE_ZOOM_MIN = 0.05;
-const TIMELINE_ZOOM_MAX = 50;
-const TIMELINE_ZOOM_FACTOR = 1.12;
+import { getTimelineLength, type SourceDurationLookup } from './timeline-ops';
+import type { TrackType } from './types';
 
 const emptyPlaygroundSpec = normalizeSpec({
   tracks: createDefaultTracks(),
@@ -41,6 +35,11 @@ export interface PlaygroundPanelProps {
   onDropClip?: (path: string, timelineStart: number, trackId: string) => void;
   /** When false, playhead needle does not follow live playback (main timeline is driving preview). */
   isPlaying?: boolean;
+  selectedIds: Set<string>;
+  onSelectionChange: (ids: Set<string>, primaryId: string | null) => void;
+  snapping: boolean;
+  ripple: boolean;
+  sourceDurationOf: SourceDurationLookup;
 }
 
 /**
@@ -53,66 +52,28 @@ export const PlaygroundPanel: React.FC<PlaygroundPanelProps> = ({
   onDropTimelineClipTransfer,
   onDropClip,
   isPlaying = false,
+  selectedIds,
+  onSelectionChange,
+  snapping,
+  ripple,
+  sourceDurationOf,
 }) => {
   const { spec, commit, undo, redo, canUndo, canRedo } = usePlaygroundProject();
   const [timelineZoom, setTimelineZoom] = useState(1);
-  const [selectedClipId, setSelectedClipId] = useState<string | null>(null);
-  const [selectedAudioClipId, setSelectedAudioClipId] = useState<string | null>(null);
-  const [selectedTextClipId, setSelectedTextClipId] = useState<string | null>(null);
   const [selectedTrackId, setSelectedTrackId] = useState<string | null>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
 
-  const totalDuration = useMemo(() => getEditSpecDurationSeconds(spec), [spec]);
+  const totalDuration = useMemo(() => getTimelineLength(spec), [spec]);
 
   const handleClear = useCallback(() => {
     commit(emptyPlaygroundSpec);
     onSeek(0);
-    setSelectedClipId(null);
-    setSelectedAudioClipId(null);
-    setSelectedTextClipId(null);
+    onSelectionChange(new Set(), null);
     setSelectedTrackId(null);
-  }, [commit, onSeek]);
+  }, [commit, onSeek, onSelectionChange]);
 
   const handleAddTrack = useCallback(
-    (type: TrackType) => {
-      commit((prev) => {
-        const tracks = prev.tracks?.length ? prev.tracks : createDefaultTracks();
-        const specLike = { ...prev, tracks };
-        let newTrack: Track;
-        if (type === 'audio') {
-          const audioTracks = getAudioTracks(specLike);
-          const maxOrder = Math.max(-1, ...audioTracks.map((t) => t.order));
-          newTrack = {
-            id: `track_audio_${Date.now()}`,
-            type: 'audio',
-            name: `Audio ${audioTracks.length + 1}`,
-            order: maxOrder + 1,
-          };
-        } else if (type === 'text') {
-          const textTracks = getTextTracks(specLike);
-          const maxOrder = Math.max(-1, ...textTracks.map((t) => t.order));
-          newTrack = {
-            id: `track_text_${Date.now()}`,
-            type: 'text',
-            name: `Text ${textTracks.length + 1}`,
-            order: maxOrder + 1,
-          };
-        } else {
-          const videoTracks = getVideoTracks(specLike);
-          const maxOrder = Math.max(-1, ...videoTracks.map((t) => t.order));
-          newTrack = {
-            id: `track_video_${Date.now()}`,
-            type: 'video',
-            name: `Video ${videoTracks.length + 1}`,
-            order: maxOrder + 1,
-          };
-        }
-        return {
-          ...prev,
-          tracks: [...(prev.tracks ?? createDefaultTracks()), newTrack],
-        };
-      });
-    },
+    (type: TrackType) => commit((prev) => addTrack(prev, type).spec),
     [commit]
   );
 
@@ -123,9 +84,6 @@ export const PlaygroundPanel: React.FC<PlaygroundPanelProps> = ({
         return r.ok ? r.spec : prev;
       });
       setSelectedTrackId((id) => (id === trackId ? null : id));
-      setSelectedClipId(null);
-      setSelectedAudioClipId(null);
-      setSelectedTextClipId(null);
     },
     [commit]
   );
@@ -136,8 +94,7 @@ export const PlaygroundPanel: React.FC<PlaygroundPanelProps> = ({
         className="editor-playground-panel-header"
         onPointerDownCapture={() => onActivatePreview?.()}
       >
-        <span className="editor-playground-panel-title">Playground</span>
-        <span className="editor-playground-panel-hint">Rough notes — drag clips here or to Main</span>
+        <span className="editor-playground-panel-hint">Try ideas here, then drag them to the timeline</span>
         <div className="editor-playground-panel-actions">
           <button type="button" className="editor-playground-btn" onClick={() => undo()} disabled={!canUndo} title="Undo">
             Undo
@@ -158,13 +115,9 @@ export const PlaygroundPanel: React.FC<PlaygroundPanelProps> = ({
           spec={spec}
           onChange={commit}
           totalDuration={totalDuration}
-          selectedClipId={selectedClipId}
-          onSelectClip={(id) => setSelectedClipId(id)}
-          selectedAudioClipId={selectedAudioClipId}
-          onSelectAudioClip={setSelectedAudioClipId}
-          selectedTextClipId={selectedTextClipId}
+          selectedIds={selectedIds}
+          onSelectionChange={onSelectionChange}
           selectedTrackId={selectedTrackId}
-          onSelectTextClip={setSelectedTextClipId}
           onSelectTrack={setSelectedTrackId}
           onAddTrack={handleAddTrack}
           onDeleteTrack={handleDeleteTrack}
@@ -173,24 +126,10 @@ export const PlaygroundPanel: React.FC<PlaygroundPanelProps> = ({
           isPlaying={isPlaying}
           zoom={timelineZoom}
           scrollContainerRef={scrollRef}
-          onWheelToZoom={(delta, mouseContentX) => {
-            setTimelineZoom((z) => {
-              const factor = delta > 0 ? TIMELINE_ZOOM_FACTOR : 1 / TIMELINE_ZOOM_FACTOR;
-              const nextZ = Math.max(TIMELINE_ZOOM_MIN, Math.min(TIMELINE_ZOOM_MAX, z * factor));
-              const scroll = scrollRef.current;
-              if (scroll && nextZ !== z && totalDuration > 0) {
-                const fitPPS = (scroll.clientWidth - 8) / totalDuration;
-                const curPPS = Math.max(1, fitPPS) * z;
-                const nextPPS = Math.max(1, fitPPS) * nextZ;
-                const timeAtCursor = mouseContentX / curPPS;
-                const newScrollLeft = timeAtCursor * nextPPS - (mouseContentX - scroll.scrollLeft);
-                requestAnimationFrame(() => {
-                  if (scroll) scroll.scrollLeft = Math.max(0, newScrollLeft);
-                });
-              }
-              return nextZ;
-            });
-          }}
+          onZoomChange={setTimelineZoom}
+          snapping={snapping}
+          ripple={ripple}
+          sourceDurationOf={sourceDurationOf}
           timelineTransferSource="playground"
           onDropTimelineClipTransfer={onDropTimelineClipTransfer}
           onDropClip={onDropClip}

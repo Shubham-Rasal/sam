@@ -33,6 +33,9 @@ export type BridgeState = {
   selectedClipId: string | null;
   selectedTrackId: string | null;
   selectedClipIds: string[];
+  aspectRatio: string;
+  /** Everything in the media library, whether or not it is on the timeline. */
+  mediaPaths: string[];
 };
 
 let state: BridgeState = {
@@ -42,7 +45,11 @@ let state: BridgeState = {
   selectedClipId: null,
   selectedTrackId: null,
   selectedClipIds: [],
+  aspectRatio: '16:9',
+  mediaPaths: [],
 };
+
+export const getBridgeState = (): Readonly<BridgeState> => state;
 
 export function updateBridgeState(partial: Partial<BridgeState>): void {
   state = { ...state, ...partial };

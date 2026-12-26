@@ -48,12 +48,15 @@ export interface CreateProjectResult {
 /**
  * Creates `<parentDir>/<sanitizedName>/`, `assets/` subfolder, `.sam/` with placeholder project state, registers workspace.
  * When `parentDir` is omitted, uses the user Documents folder (Electron `app.getPath('documents')`).
+ * With `unique`, a name that is taken gets a number instead of an error.
  */
-export async function createProject(name: string, parentDir?: string | null): Promise<CreateProjectResult> {
+export async function createProject(name: string, parentDir?: string | null, unique = false): Promise<CreateProjectResult> {
   const trimmedParent = parentDir?.trim();
   const parent = trimmedParent || app.getPath('documents');
 
-  const safeName = sanitizeProjectDirName(name);
+  const wantedName = sanitizeProjectDirName(name);
+  let safeName = wantedName;
+  for (let n = 2; unique && fsSync.existsSync(path.join(parent, safeName)); n++) safeName = `${wantedName} ${n}`;
   const folderPath = path.join(parent, safeName);
   if (fsSync.existsSync(folderPath)) {
     throw new Error(`A folder already exists at: ${folderPath}`);
@@ -114,6 +117,14 @@ export async function addAssetsToProject(
     const mediaType = classifyMediaType(src);
     if (!mediaType) {
       errors.push(`Unsupported type: ${path.basename(src)}`);
+      continue;
+    }
+
+    const fromWorkspace = path.relative(wsFolder, src);
+    if (!fromWorkspace.startsWith('..') && !path.isAbsolute(fromWorkspace)) {
+      // Already in the project: use it where it is instead of making a second copy.
+      addAssetToProject(workspaceId, src, mediaType, st.size);
+      imported.push({ path: src, name: path.basename(src), size: st.size, type: mediaType });
       continue;
     }
 

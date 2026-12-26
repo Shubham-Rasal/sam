@@ -1,427 +1,293 @@
-/**
- * OpenAI Codex CLI agent — uses `codex exec --json` and maps runtime events into
- * the shared agent IPC channels used by the editor.
- */
-import fs from 'node:fs/promises';
-import path from 'node:path';
-import { spawn } from 'node:child_process';
+/** OpenAI Codex, through `codex exec --json`. It runs the person's installed `codex` with their own sign-in. */
+import os from 'node:os';
+import { spawn, type ChildProcess } from 'node:child_process';
 
-import type { AgentMainContext, AgentProvider, RunAgentParams, SessionSummary } from './agent-provider';
-import {
-  appendUserAndAssistant,
-  getResumeId,
-  getStoredMessages,
-  listThreadsForProvider,
-  loadSessionsFile,
-  newUiSessionId,
-  setResumeId,
-  upsertThread,
-} from './agent-session-store';
+import { applyAgentEvent, type AgentEmit, type AgentModel, type ChatItem, type ToolStatus } from '../shared/agent-chat';
+import { agentEnvironment, cleanCliText, resolveCommand, runCommand } from './agent-env';
+import { EDITOR_MCP_NAME, editorMcpUrl } from './agent-instructions';
+import type { AgentMainContext, AgentMode, AgentProvider, RunAgentParams } from './agent-provider';
+import { getResumeId, latestChat, listChats, loadChat, newSessionId, saveTurn } from './agent-session-store';
 
-const DEFAULT_MODELS = ['gpt-5.4-mini', 'gpt-5.4', 'gpt-5.4-codex'];
+let active: { child: ChildProcess; cancelled: boolean } | null = null;
 
-let currentUiSessionId: string | null = null;
-let activeChild: ReturnType<typeof spawn> | null = null;
-let streamCancelledByUser = false;
+type Json = Record<string, unknown>;
+const record = (v: unknown): Json => (typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Json) : {});
+const string = (v: unknown): string => (typeof v === 'string' ? v : '');
 
-function log(msg: string, ...args: unknown[]) {
-  console.log(`[CodexAgent] ${msg}`, ...args);
+function toolStatus(item: Json, finished: boolean): ToolStatus {
+  const status = string(item.status);
+  if (/fail|error|declin/i.test(status)) return 'error';
+  return finished || /complet/i.test(status) ? 'completed' : 'running';
 }
 
-type ToolStatus = 'running' | 'completed' | 'error';
-type CodexJsonEvent = { type?: string; [key: string]: unknown };
-
-function asRecord(v: unknown): Record<string, unknown> | null {
-  if (typeof v === 'object' && v !== null && !Array.isArray(v)) return v as Record<string, unknown>;
-  return null;
+function resultText(result: unknown): string {
+  if (typeof result === 'string') return result;
+  const content = record(result).content;
+  return Array.isArray(content) ? content.map((c) => string(record(c).text)).filter(Boolean).join('\n') : '';
 }
 
-function asString(v: unknown): string | null {
-  return typeof v === 'string' ? v : null;
-}
+/** `/bin/zsh -lc 'ls -la'` → `ls -la` */
+const plainCommand = (command: string) => /^\S*sh -l?c (['"])([\s\S]*)\1$/.exec(command)?.[2] ?? command;
 
-function normalizeStatus(status: string | null | undefined): ToolStatus {
-  const s = (status ?? '').trim().toLowerCase();
-  if (s === 'inprogress' || s === 'in_progress' || s === 'running' || s === 'pending') return 'running';
-  if (s === 'failed' || s === 'error' || s === 'declined') return 'error';
-  return 'completed';
-}
+/** Turns Codex's JSON lines into chat events. */
+export function createCodexReader(emit: AgentEmit): {
+  read: (line: string) => void;
+  threadId: () => string | undefined;
+  failure: () => string | undefined;
+} {
+  let threadId: string | undefined;
+  let failure: string | undefined;
 
-function toolMetaFromItem(itemInput: unknown): {
-  tool: string;
-  title: string;
-  status: ToolStatus;
-  input: Record<string, unknown>;
-  output?: string;
-  error?: string;
-} | null {
-  const item = asRecord(itemInput);
-  if (!item) return null;
-  const type = asString(item.type) ?? 'tool';
-  const lowerType = type.toLowerCase();
-
-  if (lowerType === 'commandexecution') {
-    const command = asString(item.command) ?? 'command';
-    const status = normalizeStatus(asString(item.status));
-    const input: Record<string, unknown> = {
-      command,
-      cwd: asString(item.cwd) ?? '',
-    };
-    const output = asString(item.aggregatedOutput) ?? undefined;
-    const error = status === 'error' ? asString(item.aggregatedOutput) ?? undefined : undefined;
-    return {
-      tool: 'shell',
-      title: command,
-      status,
-      input,
-      ...(output ? { output } : {}),
-      ...(error ? { error } : {}),
-    };
-  }
-
-  if (lowerType === 'mcptoolcall' || lowerType === 'dynamictoolcall' || lowerType === 'collabagenttoolcall') {
-    const toolName = asString(item.tool) ?? (lowerType === 'mcptoolcall' ? 'mcp_tool' : 'tool');
-    const status = normalizeStatus(asString(item.status));
-    const input = (asRecord(item.arguments) ?? {}) as Record<string, unknown>;
-
-    const resultObj = asRecord(item.result);
-    const content = Array.isArray(resultObj?.content) ? resultObj?.content : null;
-    const output =
-      asString(item.result) ??
-      (content ? JSON.stringify(content) : null) ??
-      (Array.isArray(item.contentItems) ? JSON.stringify(item.contentItems) : null) ??
-      undefined;
-
-    const errorObj = asRecord(item.error);
-    const error = asString(errorObj?.message) ?? (status === 'error' ? asString(item.error) ?? undefined : undefined);
-
-    return {
-      tool: toolName,
-      title: toolName,
-      status,
-      input,
-      ...(output ? { output } : {}),
-      ...(error ? { error } : {}),
-    };
-  }
-
-  if (lowerType === 'filechange') {
-    const status = normalizeStatus(asString(item.status));
-    const changes = Array.isArray(item.changes) ? item.changes : [];
-    return {
-      tool: 'apply_patch',
-      title: 'apply_patch',
-      status,
-      input: { changesCount: changes.length },
-      ...(changes.length > 0 ? { output: JSON.stringify(changes) } : {}),
-    };
-  }
-
-  return null;
-}
-
-const TEXT_DELTA_TYPES = new Set([
-  'agent_message_delta',
-  'agentmessagedelta',
-  'agent_message.delta',
-  'agent.message.delta',
-  'content.delta',
-  'text_delta',
-  'assistant_message_delta',
-]);
-
-const REASONING_DELTA_TYPES = new Set([
-  'reasoning_text_delta',
-  'reasoningsummarytextdelta',
-  'reasoning_summary_text_delta',
-  'reasoning_content_delta',
-  'codex/event/reasoning_content_delta',
-]);
-
-export function parseCodexJsonLine(
-  line: string
-): { kind: 'json'; event: CodexJsonEvent } | { kind: 'text'; text: string } {
-  try {
-    const parsed = JSON.parse(line) as unknown;
-    const ev = asRecord(parsed);
-    if (ev && typeof ev.type === 'string') {
-      return { kind: 'json', event: ev };
+  const readItem = (item: Json, finished: boolean) => {
+    const id = string(item.id);
+    switch (string(item.type)) {
+      case 'agent_message':
+        if (finished && string(item.text)) emit({ type: 'text', delta: `${string(item.text)}\n\n` });
+        return;
+      case 'reasoning':
+        if (finished && string(item.text)) emit({ type: 'reasoning', delta: `${string(item.text)}\n\n` });
+        return;
+      case 'command_execution': {
+        const status = toolStatus(item, finished);
+        const output = string(item.aggregated_output);
+        emit({
+          type: 'tool',
+          id,
+          name: 'shell',
+          status,
+          input: { command: plainCommand(string(item.command)) },
+          ...(finished ? (status === 'error' ? { error: output || 'Failed' } : { output }) : {}),
+        });
+        return;
+      }
+      case 'mcp_tool_call': {
+        const status = toolStatus(item, finished);
+        emit({
+          type: 'tool',
+          id,
+          name: string(item.tool) || 'tool',
+          status,
+          input: record(item.arguments),
+          ...(status === 'error'
+            ? { error: string(record(item.error).message) || resultText(item.result) || 'Failed' }
+            : finished
+              ? { output: resultText(item.result) }
+              : {}),
+        });
+        return;
+      }
+      case 'file_change': {
+        const changes = Array.isArray(item.changes) ? item.changes.map((c) => string(record(c).path)).filter(Boolean) : [];
+        emit({ type: 'tool', id, name: 'edit_files', status: toolStatus(item, finished), input: { files: changes } });
+        return;
+      }
+      case 'web_search':
+        emit({ type: 'tool', id, name: 'web_search', status: toolStatus(item, finished), input: { query: string(item.query) } });
+        return;
+      case 'todo_list':
+        if (Array.isArray(item.items)) {
+          emit({
+            type: 'todo',
+            todos: item.items.map((t) => ({
+              content: string(record(t).text),
+              status: record(t).completed ? 'completed' : 'pending',
+            })),
+          });
+        }
+        return;
+      default:
+        // `tool_call` only wraps the steps above, and `error` items are warnings: neither is news.
+        return;
     }
-  } catch {
-    /* non-JSON line */
-  }
-  return { kind: 'text', text: line };
+  };
+
+  return {
+    threadId: () => threadId,
+    failure: () => failure,
+    read: (line) => {
+      let event: Json;
+      try {
+        event = record(JSON.parse(line));
+      } catch {
+        return; // log output, not an event
+      }
+      switch (string(event.type)) {
+        case 'thread.started':
+          threadId = string(event.thread_id) || threadId;
+          return;
+        case 'item.started':
+        case 'item.updated':
+          readItem(record(event.item), false);
+          return;
+        case 'item.completed':
+          readItem(record(event.item), true);
+          return;
+        case 'turn.completed':
+          failure = undefined;
+          return;
+        case 'turn.failed':
+          failure = readableError(string(record(event.error).message) || 'Codex stopped because of an error.');
+          return;
+        case 'error': {
+          const message = string(event.message);
+          if (message && !/reconnecting/i.test(message)) failure = readableError(message);
+          return;
+        }
+      }
+    },
+  };
 }
 
-function modelPath(workspaceFolder: string | null): string | null {
-  const base = workspaceFolder?.trim();
-  if (!base) return null;
-  return path.join(base, '.sam', 'codex-model.txt');
-}
-
-async function readModel(ctx: AgentMainContext, workspaceFolder: string | null): Promise<string> {
-  if (ctx.defaultModelId.trim()) return ctx.defaultModelId.trim();
-  const p = modelPath(workspaceFolder);
-  if (!p) return DEFAULT_MODELS[0]!;
+/** Codex passes on the server's reply as raw JSON; the sentence a person needs is inside it. */
+function readableError(message: string): string {
   try {
-    const t = (await fs.readFile(p, 'utf-8')).trim();
-    return t || DEFAULT_MODELS[0]!;
+    const body = record(JSON.parse(message.slice(message.indexOf('{'))));
+    return string(record(body.error).message) || string(body.detail) || string(body.message) || message;
   } catch {
-    return DEFAULT_MODELS[0]!;
+    return message;
   }
 }
 
-async function writeModel(workspaceFolder: string | null, model: string): Promise<void> {
-  const p = modelPath(workspaceFolder);
-  if (!p) return;
-  await fs.mkdir(path.dirname(p), { recursive: true });
-  await fs.writeFile(p, model, 'utf-8');
+/** TOML basic strings use the same escapes as JSON strings. */
+const toml = (value: string) => JSON.stringify(value);
+
+export function buildCodexArgs(options: {
+  resumeId?: string;
+  modelId: string;
+  mode: AgentMode;
+  instructions: string;
+}): string[] {
+  const server = `mcp_servers.${EDITOR_MCP_NAME}`;
+  return [
+    'exec',
+    ...(options.resumeId ? ['resume', options.resumeId] : []),
+    '-',
+    '--json',
+    '--skip-git-repo-check',
+    ...(options.modelId ? ['--model', options.modelId] : []),
+    '-c', `sandbox_mode=${toml(options.mode === 'explore' ? 'read-only' : 'workspace-write')}`,
+    // Nobody can answer a prompt in `exec`. Without the second line Codex then refuses every SAM tool.
+    '-c', 'approval_policy="never"',
+    '-c', `${server}.default_tools_approval_mode="approve"`,
+    '-c', `${server}.url=${toml(editorMcpUrl(options.mode))}`,
+    '-c', `developer_instructions=${toml(options.instructions)}`,
+  ];
 }
 
-export async function runCodexAgent(params: RunAgentParams): Promise<void> {
-  const { send, prompt, sessionId, workspaceFolder, agentMode = 'edit', ctx } = params;
-  const cwd = workspaceFolder || process.cwd();
-  const binaryPath = ctx.codexBinaryPath.trim() || 'codex';
-  const model = (await readModel(ctx, workspaceFolder)).trim() || DEFAULT_MODELS[0]!;
-  const resumeId = sessionId ? await getResumeId(workspaceFolder, sessionId) : undefined;
+function commandPath(ctx: AgentMainContext): string {
+  const file = resolveCommand(ctx.codexBinaryPath);
+  if (!file) throw new Error('Codex is not installed.');
+  return file;
+}
 
-  if (sessionId) currentUiSessionId = sessionId;
+async function runCodexAgent(params: RunAgentParams): Promise<{ cancelled: boolean }> {
+  const { prompt, workspaceFolder, agentMode, ctx } = params;
+  if (active) throw new Error('Codex is still working on the last message.');
+  const file = commandPath(ctx);
+  const sessionId = params.sessionId || newSessionId();
+  params.emit({ type: 'session', sessionId });
 
-  const shell = process.platform === 'win32';
-  const args = resumeId
-    ? ['exec', 'resume', resumeId, '-', '--json', '--skip-git-repo-check', '--model', model]
-    : ['exec', '-', '--json', '--skip-git-repo-check', '--model', model];
-  // `exec resume` has no --sandbox flag; the config override works for both.
-  args.push('-c', `sandbox_mode="${agentMode === 'explore' ? 'read-only' : 'workspace-write'}"`);
+  let items: ChatItem[] = [{ kind: 'user', text: prompt }];
+  const emit: AgentEmit = (event) => {
+    items = applyAgentEvent(items, event);
+    params.emit(event);
+  };
 
-  log(`run mode=${agentMode} cwd=${cwd} model=${model} resume=${resumeId ? 'yes' : 'no'}`);
-  streamCancelledByUser = false;
-  let stdoutBuffer = '';
-  let assistantText = '';
-  let assistantReasoning = '';
-  let discoveredThreadId: string | null = null;
-  let lastCodexError: string | null = null;
-
-  await new Promise<void>((resolve, reject) => {
-    const child = spawn(binaryPath, args, {
-      cwd,
-      shell,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: {
-        ...process.env,
-        SAM_AGENT_MODE: agentMode,
-        CODEX_MODEL: model,
-        OPENAI_MODEL: model,
-      },
-    });
-    activeChild = child;
-
-    child.stdin?.write(prompt, 'utf-8');
-    child.stdin?.end();
-
-    child.stdout?.on('data', (chunk: Buffer | string) => {
-      stdoutBuffer += chunk.toString();
-      const lines = stdoutBuffer.split(/\r?\n/);
-      stdoutBuffer = lines.pop() ?? '';
-
-      for (const raw of lines) {
-        const line = raw.trim();
-        if (!line) continue;
-        const parsed = parseCodexJsonLine(line);
-        if (parsed.kind === 'text') {
-          send('agent:stream:delta', { kind: 'text', delta: `${parsed.text}\n` });
-          assistantText += `${parsed.text}\n`;
-          continue;
+  const run = (resumeId: string | undefined) =>
+    new Promise<{ threadId?: string; failure?: string; cancelled: boolean }>((resolve, reject) => {
+      const reader = createCodexReader(emit);
+      const child = spawn(
+        file,
+        buildCodexArgs({ resumeId, modelId: ctx.modelId, mode: agentMode, instructions: params.instructions }),
+        {
+          cwd: workspaceFolder || os.homedir(),
+          shell: process.platform === 'win32',
+          stdio: ['pipe', 'pipe', 'pipe'],
+          env: agentEnvironment() as NodeJS.ProcessEnv,
         }
-
-        const ev = parsed.event;
-        const typeRaw = (asString(ev.type) ?? '').trim();
-        const type = typeRaw.toLowerCase();
-
-        if (type === 'thread.started') {
-          const threadId = asString(ev.thread_id) ?? asString(ev.threadId);
-          if (threadId) discoveredThreadId = threadId;
-          continue;
-        }
-
-        if (TEXT_DELTA_TYPES.has(type)) {
-          const delta = asString(ev.delta) ?? asString(ev.text) ?? '';
-          if (delta) {
-            send('agent:stream:delta', { kind: 'text', delta });
-            assistantText += delta;
-          }
-          continue;
-        }
-
-        if (REASONING_DELTA_TYPES.has(type)) {
-          const delta = asString(ev.delta) ?? asString(ev.text) ?? '';
-          if (delta) {
-            send('agent:stream:delta', { kind: 'reasoning', delta });
-            assistantReasoning += delta;
-          }
-          continue;
-        }
-
-        if (type === 'item.started' || type === 'item.completed' || type === 'item.updated') {
-          const item = ev.item;
-          const meta = toolMetaFromItem(item);
-          if (meta) {
-            send('agent:tool', {
-              tool: meta.tool,
-              status: meta.status,
-              title: meta.title,
-              input: meta.input,
-              ...(meta.output ? { output: meta.output } : {}),
-              ...(meta.error ? { error: meta.error } : {}),
-            });
-          }
-          continue;
-        }
-
-        if (type === 'error') {
-          const message = asString(ev.message) ?? asString(ev.error) ?? 'Codex error';
-          if (/reconnecting/i.test(message)) {
-            send('agent:stream:delta', { kind: 'text', delta: `\n${message}\n` });
-          } else {
-            lastCodexError = message;
-            send('agent:stream:error', { error: message });
-          }
-          continue;
-        }
-      }
-    });
-    child.stderr?.on('data', (chunk: Buffer | string) => {
-      const s = chunk.toString();
-      const trimmed = s.trim();
-      if (!trimmed) return;
-      if (/failed to connect to websocket/i.test(trimmed)) {
-        lastCodexError = trimmed;
-      }
-      send('agent:stream:delta', { kind: 'text', delta: `\n${s}` });
-    });
-
-    child.on('error', (err) => {
-      activeChild = null;
-      reject(err);
-    });
-
-    child.on('close', (code) => {
-      activeChild = null;
-      if (streamCancelledByUser) {
-        resolve();
-        return;
-      }
-      if (code !== 0 && code !== null) {
-        const message = lastCodexError ?? `Codex exited with code ${code}`;
-        send('agent:stream:error', { error: message });
-        reject(new Error(message));
-        return;
-      }
-      resolve();
-    });
-  }).catch((err) => {
-    const message = err instanceof Error ? err.message : String(err);
-    if (message.includes('ENOENT')) {
-      send('agent:stream:error', {
-        error: 'Codex CLI not found. Install the Codex CLI and ensure it is on your PATH.',
+      );
+      const run = { child, cancelled: false };
+      active = run;
+      let pending = '';
+      let stderr = '';
+      child.stdin.on('error', () => undefined); // the process may end before it has read the message
+      child.stdin.end(prompt, 'utf-8');
+      child.stdout.setEncoding('utf-8');
+      child.stdout.on('data', (chunk: string) => {
+        const lines = (pending + chunk).split('\n');
+        pending = lines.pop() ?? '';
+        lines.filter((l) => l.trim()).forEach(reader.read);
       });
-    } else {
-      send('agent:stream:error', { error: message });
+      // Codex logs warnings about plugins and skills here. They only matter if it fails.
+      child.stderr.setEncoding('utf-8');
+      child.stderr.on('data', (chunk: string) => {
+        stderr = (stderr + chunk).slice(-4000);
+      });
+      child.on('error', reject);
+      child.on('close', (code) => {
+        if (pending.trim()) reader.read(pending);
+        const lastLine = cleanCliText(stderr).split('\n').filter((l) => /error/i.test(l)).pop();
+        resolve({
+          threadId: reader.threadId(),
+          failure: reader.failure() ?? (code ? lastLine || `Codex stopped (code ${code}).` : undefined),
+          cancelled: run.cancelled,
+        });
+      });
+    }).finally(() => {
+      active = null;
+    });
+
+  let threadId: string | undefined;
+  try {
+    const resumeId = params.sessionId ? await getResumeId(workspaceFolder, sessionId) : undefined;
+    let result = await run(resumeId);
+    if (resumeId && !result.cancelled && /no rollout found|thread not found|session not found/i.test(result.failure ?? '')) {
+      result = await run(undefined);
     }
-    throw err;
-  });
-
-  if (sessionId && discoveredThreadId) {
-    await setResumeId(workspaceFolder, sessionId, discoveredThreadId);
-  }
-
-  if (sessionId && workspaceFolder) {
-    const title = prompt.slice(0, 80).trim() || 'Chat';
-    await upsertThread(workspaceFolder, 'codex', sessionId, title);
-    const assistantOut = [assistantReasoning && `(thought)\n${assistantReasoning}\n\n`, assistantText]
-      .filter(Boolean)
-      .join('')
-      .trim();
-    if (assistantOut) {
-      await appendUserAndAssistant(workspaceFolder, sessionId, prompt, assistantOut);
+    threadId = result.threadId;
+    if (result.cancelled) {
+      items = applyAgentEvent(items, { type: 'done', cancelled: true });
+      return { cancelled: true };
     }
+    if (result.failure) {
+      items = applyAgentEvent(items, { type: 'error', message: result.failure });
+      throw new Error(result.failure);
+    }
+    return { cancelled: false };
+  } finally {
+    await saveTurn(workspaceFolder, 'codex', sessionId, items, threadId).catch(() => undefined);
   }
-
-  send('agent:stream:done', { cancelled: streamCancelledByUser });
 }
 
 async function cancelCodexAgent(): Promise<void> {
-  if (activeChild && !activeChild.killed) {
-    streamCancelledByUser = true;
-    try {
-      activeChild.kill('SIGTERM');
-    } catch {
-      /* ignore */
-    }
-    activeChild = null;
-  }
+  if (!active) return;
+  const run = active;
+  run.cancelled = true;
+  run.child.kill('SIGTERM');
+  setTimeout(() => run.child.exitCode === null && run.child.kill('SIGKILL'), 2000).unref();
+}
+
+async function getAvailableModels(ctx: AgentMainContext): Promise<AgentModel[]> {
+  const { stdout } = await runCommand(commandPath(ctx), ['debug', 'models']);
+  const models = record(JSON.parse(stdout)).models;
+  return (Array.isArray(models) ? models.map(record) : [])
+    .filter((m) => m.visibility === 'list' && string(m.slug))
+    .sort((a, b) => Number(a.priority ?? 99) - Number(b.priority ?? 99))
+    .map((m) => ({
+      id: string(m.slug),
+      label: string(m.display_name).replace(/-/g, ' ').replace(/^GPT /, 'GPT-') || string(m.slug),
+      note: string(m.description),
+      ...(/^(legacy|previous)/i.test(string(m.description)) ? { more: true } : {}),
+    }));
 }
 
 export const codexProvider: AgentProvider = {
   kind: 'codex',
-
-  async fetchSessionHistory(workspaceFolder) {
-    const data = await loadSessionsFile(workspaceFolder);
-    const threads = data.threads.filter((t) => t.provider === 'codex');
-    if (threads.length === 0) {
-      const id = newUiSessionId();
-      currentUiSessionId = id;
-      await upsertThread(workspaceFolder, 'codex', id, 'New chat');
-      return { sessionId: id, messages: [] };
-    }
-    const top = threads[0]!;
-    currentUiSessionId = top.id;
-    const stored = await getStoredMessages(workspaceFolder, top.id);
-    return { sessionId: top.id, messages: stored ?? [] };
-  },
-
-  async listWorkspaceSessions(workspaceFolder): Promise<SessionSummary[]> {
-    return listThreadsForProvider(workspaceFolder, 'codex');
-  },
-
-  async loadSession(sessionId, workspaceFolder) {
-    const list = await listThreadsForProvider(workspaceFolder, 'codex');
-    if (!list.some((s) => s.id === sessionId)) {
-      throw new Error('Session not found for this workspace');
-    }
-    currentUiSessionId = sessionId;
-    const stored = await getStoredMessages(workspaceFolder, sessionId);
-    return { sessionId, messages: stored ?? [] };
-  },
-
-  newSession() {
-    currentUiSessionId = null;
-  },
-
-  getCurrentSessionId() {
-    return currentUiSessionId;
-  },
-
   runAgent: runCodexAgent,
-
   cancelAgent: cancelCodexAgent,
-
-  async respondToPermission(
-    _sessionId: string,
-    _permissionId: string,
-    _response: 'once' | 'always' | 'reject'
-  ) {
-    /* Codex CLI path does not use SDK permission prompts */
-  },
-
-  async getAvailableModels() {
-    return [...DEFAULT_MODELS];
-  },
-
-  getCurrentModel: (ctx) => readModel(ctx, null),
-
-  async setModel(modelId: string, ctx: AgentMainContext) {
-    await writeModel(null, modelId);
-    void ctx;
-  },
+  respondToPermission: async () => undefined, // `codex exec` never asks
+  fetchSessionHistory: (folder) => latestChat(folder, 'codex'),
+  listWorkspaceSessions: (folder) => listChats(folder, 'codex'),
+  loadSession: (id, folder) => loadChat(folder, id),
+  getAvailableModels,
 };

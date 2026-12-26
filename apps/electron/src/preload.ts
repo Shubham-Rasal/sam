@@ -4,7 +4,9 @@
 console.log('Preload script starting...');
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import type { AgentMainContext } from './services/agent-provider';
+import type { AgentChatApi } from './shared/agent-api';
+import type { AgentEvent } from './shared/agent-chat';
+import type { Theme } from './shared/theme';
 
 console.log('Electron modules imported');
 
@@ -63,6 +65,25 @@ type EventCallback = (data: unknown) => void;
 // Expose protected methods that allow the renderer process to use
 // the ipcRenderer without exposing the entire object
 try {
+const agentChatApi: AgentChatApi = {
+  send: (params) => ipcRenderer.invoke('agent:send', params),
+  cancel: (ctx) => ipcRenderer.invoke('agent:cancel', ctx),
+  onEvent: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: AgentEvent) => callback(data);
+    ipcRenderer.on('agent:event', handler);
+    return () => ipcRenderer.removeListener('agent:event', handler);
+  },
+  permissionResponse: (params) => ipcRenderer.invoke('agent:permission_response', params),
+  getModels: (workspaceFolder, agentContext) => ipcRenderer.invoke('agent:models', { workspaceFolder, agentContext }),
+  fetchHistory: (workspaceFolder, agentContext) =>
+    ipcRenderer.invoke('agent:fetch_history', { workspaceFolder, agentContext }),
+  listSessions: (workspaceFolder, agentContext) =>
+    ipcRenderer.invoke('agent:list_sessions', { workspaceFolder, agentContext }),
+  loadSession: (sessionId, workspaceFolder, agentContext) =>
+    ipcRenderer.invoke('agent:load_session', { sessionId, workspaceFolder, agentContext }),
+  getStatuses: (agentContext, refresh = false) => ipcRenderer.invoke('agent:statuses', { agentContext, refresh }),
+};
+
   contextBridge.exposeInMainWorld('electronAPI', {
     // Select a folder dialog
     selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
@@ -227,8 +248,8 @@ try {
 
     /** Project creation, DB-backed assets, bulk index */
     project: {
-      create: (name: string, parentDir?: string | null) =>
-        ipcRenderer.invoke('project:create', { name, parentDir }) as Promise<
+      create: (name: string, parentDir?: string | null, unique?: boolean) =>
+        ipcRenderer.invoke('project:create', { name, parentDir, unique }) as Promise<
           | { success: true; folderPath: string; workspace: import('./database/schema').Workspace }
           | { success: false; error: string }
         >,
@@ -266,144 +287,7 @@ try {
     // ============ Multi-provider agent API (OpenCode / Codex / Claude Code) ============
 
     agent: {
-      getModels: (ctx: AgentMainContext) =>
-        ipcRenderer.invoke('agent:getModels', ctx) as Promise<string[]>,
-      getCurrentModel: (ctx: AgentMainContext) =>
-        ipcRenderer.invoke('agent:getCurrentModel', ctx) as Promise<string>,
-      setModel: (modelId: string, ctx: AgentMainContext) =>
-        ipcRenderer.invoke('agent:setModel', { modelId, agentContext: ctx }) as Promise<{
-          success: boolean;
-          error?: string;
-        }>,
-      send: (params: {
-        prompt: string;
-        sessionId: string;
-        spec: unknown;
-        currentTime: number;
-        workspaceFolder: string | null;
-        agentMode?: 'explore' | 'edit';
-        agentContext: AgentMainContext;
-      }) => ipcRenderer.invoke('agent:send', params),
-      fetchHistory: (workspaceFolder: string | null, ctx: AgentMainContext) =>
-        ipcRenderer.invoke('agent:fetch_history', { workspaceFolder, agentContext: ctx }),
-      listSessions: (workspaceFolder: string | null, ctx: AgentMainContext) =>
-        ipcRenderer.invoke('agent:list_sessions', { workspaceFolder, agentContext: ctx }) as Promise<
-          Array<{ id: string; title: string; updatedAt: number }>
-        >,
-      loadSession: (payload: {
-        sessionId: string;
-        workspaceFolder: string | null;
-        agentContext: AgentMainContext;
-      }) =>
-        ipcRenderer.invoke('agent:load_session', payload) as Promise<{
-          sessionId: string;
-          messages: Array<{
-            role: 'user' | 'assistant' | 'tool';
-            text: string;
-            toolName?: string;
-            toolStatus?: 'completed' | 'error';
-            toolInput?: Record<string, unknown>;
-            toolOutput?: string;
-            toolError?: string;
-          }>;
-        }>,
-      cancel: (ctx: AgentMainContext) => ipcRenderer.invoke('agent:cancel', ctx),
-      newSession: (sessionId: string, ctx: AgentMainContext) =>
-        ipcRenderer.invoke('agent:new_session', { sessionId, agentContext: ctx }),
-      getCurrentSessionId: (ctx: AgentMainContext) =>
-        ipcRenderer.invoke('agent:get_current_session', ctx) as Promise<string | null>,
-      getProviderStatus: (ctx: AgentMainContext) =>
-        ipcRenderer.invoke('agent:provider_status', ctx) as Promise<{
-          kind: string;
-          installed: boolean;
-          version: string | null;
-          authenticated: boolean | null;
-          message?: string;
-        }>,
-      permissionResponse: (params: {
-        sessionId: string;
-        permissionId: string;
-        response: 'once' | 'always' | 'reject';
-        agentContext: AgentMainContext;
-      }) => ipcRenderer.invoke('agent:permission_response', params),
-      onStreamDelta: (callback: (data: { kind?: 'text' | 'reasoning'; text?: string; delta?: string }) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: { kind?: 'text' | 'reasoning'; text?: string; delta?: string }) =>
-          callback(data);
-        ipcRenderer.on('agent:stream:delta', handler);
-        return () => ipcRenderer.removeListener('agent:stream:delta', handler);
-      },
-      onPart: (callback: (data: { type: string; text?: string }) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: { type: string; text?: string }) =>
-          callback(data);
-        ipcRenderer.on('agent:part', handler);
-        return () => ipcRenderer.removeListener('agent:part', handler);
-      },
-      onTodo: (callback: (data: { items: Array<{ id?: string; content?: string; status?: string }> }) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: { items: Array<{ id?: string; content?: string; status?: string }> }) =>
-          callback(data);
-        ipcRenderer.on('agent:todo', handler);
-        return () => ipcRenderer.removeListener('agent:todo', handler);
-      },
-      onDone: (callback: (data?: { cancelled?: boolean }) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data?: { cancelled?: boolean }) =>
-          callback(data);
-        ipcRenderer.on('agent:stream:done', handler);
-        return () => ipcRenderer.removeListener('agent:stream:done', handler);
-      },
-      onError: (callback: (data: { error: string }) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: { error: string }) =>
-          callback(data);
-        ipcRenderer.on('agent:stream:error', handler);
-        return () => ipcRenderer.removeListener('agent:stream:error', handler);
-      },
-      onTool: (
-        callback: (data: {
-          tool: string;
-          status: string;
-          title: string;
-          input: Record<string, unknown>;
-          output?: string;
-          error?: string;
-        }) => void
-      ) => {
-        const handler = (
-          _event: Electron.IpcRendererEvent,
-          data: {
-            tool: string;
-            status: string;
-            title: string;
-            input: Record<string, unknown>;
-            output?: string;
-            error?: string;
-          }
-        ) => callback(data);
-        ipcRenderer.on('agent:tool', handler);
-        return () => ipcRenderer.removeListener('agent:tool', handler);
-      },
-      onPermissionPending: (
-        callback: (data: {
-          permissionId: string;
-          sessionId: string;
-          title: string;
-          type: string;
-          metadata: Record<string, unknown>;
-          promptBody?: string;
-        }) => void
-      ) => {
-        const handler = (
-          _event: Electron.IpcRendererEvent,
-          data: {
-            permissionId: string;
-            sessionId: string;
-            title: string;
-            type: string;
-            metadata: Record<string, unknown>;
-            promptBody?: string;
-          }
-        ) => callback(data);
-        ipcRenderer.on('agent:permission_pending', handler);
-        return () => ipcRenderer.removeListener('agent:permission_pending', handler);
-      },
+      ...agentChatApi,
       onApplyEdit: (
         callback: (data: { requestId?: string; type: string; params: unknown }) => void
       ) => {
@@ -503,10 +387,12 @@ try {
         selectedClipId?: string | null;
         selectedTrackId?: string | null;
         selectedClipIds?: string[];
+        aspectRatio?: string;
+        mediaPaths?: string[];
       }) => ipcRenderer.invoke('editor:spec:sync', payload),
 
-      selectOutputPath: () =>
-        ipcRenderer.invoke('editor:selectOutputPath'),
+      selectOutputPath: (name?: string) =>
+        ipcRenderer.invoke('editor:selectOutputPath', name),
 
       showItemInFolder: (filePath: string) =>
         ipcRenderer.invoke('editor:showItemInFolder', filePath),
@@ -629,11 +515,11 @@ try {
       get: () => ipcRenderer.invoke('app:getApiKeys') as Promise<Record<string, string>>,
       set: (keys: Record<string, string>) =>
         ipcRenderer.invoke('app:setApiKeys', keys) as Promise<{ success: boolean; error?: string }>,
-      onOpenSettings: (callback: (data: { tab: string }) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: { tab: string }) => callback(data);
-        ipcRenderer.on('app:open-settings', handler);
-        return () => ipcRenderer.removeListener('app:open-settings', handler);
-      },
+    },
+
+    theme: {
+      get: () => ipcRenderer.invoke('theme:get') as Promise<Theme>,
+      set: (theme: Theme) => ipcRenderer.invoke('theme:set', theme) as Promise<void>,
     },
 
     // Menu event listeners

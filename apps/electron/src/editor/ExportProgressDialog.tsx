@@ -1,37 +1,14 @@
 import React from 'react';
+import { fileName } from '../shell/Footage';
 import type { RenderProgress } from './types';
-import { IconLoader } from './EditorIcons';
 
-function getFileName(path: string): string {
-  const sep = path.includes('\\') ? '\\' : '/';
-  const parts = path.split(sep);
-  return parts[parts.length - 1] || path;
-}
-
-function formatStatus(status: string): string {
-  const map: Record<string, string> = {
-    queued: 'Preparing…',
-    processing: 'Processing…',
-    remotion_rendering: 'Rendering…',
-    ffmpeg_processing: 'Encoding…',
-    uploading: 'Uploading…',
-    completed: 'Export complete',
-    failed: 'Export failed',
-    cancelled: 'Cancelled',
-    idle: '',
-  };
-  return map[status] ?? status;
-}
-
-function isActiveExport(status: string): boolean {
-  return (
-    status === 'queued' ||
-    status === 'processing' ||
-    status === 'remotion_rendering' ||
-    status === 'ffmpeg_processing' ||
-    status === 'uploading'
-  );
-}
+const ACTIVE: Record<string, string> = {
+  queued: 'Getting ready…',
+  processing: 'Working…',
+  remotion_rendering: 'Drawing the frames…',
+  ffmpeg_processing: 'Putting it together…',
+  uploading: 'Uploading…',
+};
 
 interface ExportProgressDialogProps {
   progress: RenderProgress;
@@ -39,110 +16,46 @@ interface ExportProgressDialogProps {
   onCancelRender: () => void;
 }
 
-export const ExportProgressDialog: React.FC<ExportProgressDialogProps> = ({
-  progress,
-  onDismiss,
-  onCancelRender,
-}) => {
+export function ExportProgressDialog({ progress, onDismiss, onCancelRender }: ExportProgressDialogProps) {
   if (progress.status === 'idle') return null;
-
-  const active = isActiveExport(progress.status);
-  const pct = Math.max(0, Math.min(100, progress.progress));
-  const isDone = progress.status === 'completed' && progress.outputPath;
-  const isFailed = progress.status === 'failed';
-  const isCancelled = progress.status === 'cancelled';
-
-  const handleShowInFolder = () => {
-    if (progress.outputPath && window.electronAPI?.editor?.showItemInFolder) {
-      window.electronAPI.editor.showItemInFolder(progress.outputPath);
-    }
-  };
+  const step = ACTIVE[progress.status];
+  const percent = Math.round(Math.max(0, Math.min(100, progress.progress)));
+  const path = progress.status === 'completed' ? progress.outputPath : undefined;
+  const failed = progress.status === 'failed';
 
   return (
-    <div
-      className="editor-export-progress-overlay"
-      role="alertdialog"
-      aria-modal="true"
-      aria-labelledby="export-progress-title"
-      aria-busy={active}
-    >
-      <div className="editor-export-progress-card">
-        <h3 id="export-progress-title" className="editor-export-progress-title">
-          {isDone ? 'Video exported' : isFailed ? 'Could not export' : isCancelled ? 'Export stopped' : 'Exporting video'}
-        </h3>
-        <p className="editor-export-progress-subtitle" aria-live="polite">
-          {active ? (
-            <>
-              <span className="editor-export-progress-status">{formatStatus(progress.status)}</span>
-              {progress.message ? (
-                <span className="editor-export-progress-message"> — {progress.message}</span>
-              ) : null}
-            </>
-          ) : isFailed ? (
-            <span className="editor-export-progress-error">
-              {progress.error ?? 'Something went wrong during export.'}
-            </span>
-          ) : isCancelled ? (
-            <span>Export was cancelled.</span>
-          ) : isDone ? (
-            <span>Saved to your chosen location.</span>
-          ) : null}
+    <div className="sam-overlay">
+      <div className="sam-dialog" role="alertdialog" aria-modal="true" aria-labelledby="sam-progress-title" aria-busy={Boolean(step)}>
+        <h2 id="sam-progress-title">
+          {step ? 'Exporting' : failed ? 'The export failed' : progress.status === 'cancelled' ? 'Export stopped' : 'Your video is ready'}
+        </h2>
+        <p aria-live="polite">
+          {step ?? (failed ? (progress.error ?? 'Something went wrong. Nothing was saved.') : path ? fileName(path) : 'Nothing was saved.')}
         </p>
-
-        {active && (
-          <div className="editor-export-progress-bar-wrap">
-            <div className="editor-progress-bar editor-export-progress-bar" aria-hidden="true">
-              <div
-                className="editor-progress-fill editor-progress-animated"
-                style={{ width: `${pct}%` }}
-              />
-            </div>
-            <div className="editor-export-progress-meta">
-              <span className="editor-export-progress-percent">{Math.round(pct)}%</span>
-              <IconLoader className="editor-render-spinner editor-export-progress-spinner" aria-hidden="true" />
-            </div>
+        {step && (
+          <div className="sam-progress" role="progressbar" aria-label="Export" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+            <i style={{ width: `${percent}%` }} />
           </div>
         )}
-
-        {isDone && progress.outputPath && (
-          <p className="editor-export-progress-path" title={progress.outputPath}>
-            <code>{getFileName(progress.outputPath)}</code>
-          </p>
-        )}
-
-        <div className="editor-export-progress-actions">
-          {active ? (
-            <button
-              type="button"
-              className="editor-export-progress-btn editor-export-progress-btn-secondary"
-              onClick={() => {
-                onCancelRender();
-              }}
-            >
-              Cancel export
+        <footer>
+          {step ? (
+            <button type="button" className="sam-button" onClick={onCancelRender}>
+              Stop
             </button>
           ) : (
             <>
-              {isDone && (
-                <button
-                  type="button"
-                  className="editor-export-progress-btn editor-export-progress-btn-secondary"
-                  onClick={handleShowInFolder}
-                >
-                  Show in folder
+              {path && (
+                <button type="button" className="sam-button" onClick={() => void window.electronAPI.editor?.showItemInFolder?.(path)}>
+                  Show in Finder
                 </button>
               )}
-              <button
-                type="button"
-                className="editor-export-progress-btn editor-export-progress-btn-primary"
-                onClick={onDismiss}
-              >
-                {isFailed || isCancelled ? 'Close' : 'Done'}
+              <button type="button" className="sam-button is-primary" onClick={onDismiss}>
+                Done
               </button>
             </>
           )}
-        </div>
+        </footer>
       </div>
     </div>
   );
-};
+}

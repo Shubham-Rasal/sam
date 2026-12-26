@@ -24,10 +24,10 @@ import {
   getClipsForTrack,
   getTextTracks,
   getTextClipsForTrack,
-  getAudioTracks,
   getEditSpecDurationFrames,
+  toFrameRange,
 } from '../spec-utils';
-import { isImageClip } from '../media-utils';
+import { getClipTimelineEndSec, isImageClip } from '../media-utils';
 import { parseBracketKaraokeText } from '../bracket-karaoke';
 import { BracketKaraokeWordRow, KaraokeWordRow } from '../KaraokeWordRow';
 import { getTextClipInnerLayoutStyle, getTextClipTypographyStyle } from '../text-clip-layout';
@@ -35,6 +35,9 @@ import { PreviewFrame } from '../preview-frame';
 
 const FPS = 30;
 const ADJ_EPS = 1 / (FPS * 2); // half a frame — tolerates float drift without joining clips with real gaps
+
+/** Load the next clip a second early so cuts do not flash black in the preview. */
+const PREMOUNT_FRAMES = FPS;
 
 const MediaBaseUrlContext = React.createContext<string | null>(null);
 
@@ -55,20 +58,12 @@ function useFileUrl(filePath: string): string {
   return getFileUrl(filePath, mediaBaseUrl);
 }
 
-function clipTimelineDurationSec(clip: Clip): number {
-  return Math.max(0, clip.end - clip.start);
-}
-
-function clipTimelineDurationFrames(clip: Clip): number {
-  return Math.max(1, Math.round(clipTimelineDurationSec(clip) * FPS));
-}
-
-function clipTimelineEndSec(clip: Clip): number {
-  return clip.timelineStart + clipTimelineDurationSec(clip);
+function clipFrameRange(clip: Clip): { from: number; duration: number } {
+  return toFrameRange(clip.timelineStart, getClipTimelineEndSec(clip));
 }
 
 function adjacentOnTimeline(a: Clip, b: Clip): boolean {
-  return Math.abs(b.timelineStart - clipTimelineEndSec(a)) < ADJ_EPS;
+  return Math.abs(b.timelineStart - getClipTimelineEndSec(a)) < ADJ_EPS;
 }
 
 function getTransitionFrames(trans: ClipTransition | undefined, d1: number, d2: number): number {
@@ -96,10 +91,19 @@ function ClipPreviewFrame({ clip, children }: { clip: Clip; children: React.Reac
       previewY={clip.previewY}
       previewScale={clip.previewScale}
       crop={clip.crop}
+      rotation={clip.rotation}
+      opacity={clip.opacity}
     >
       {children}
     </PreviewFrame>
   );
+}
+
+/** With no clip after it to blend into, a clip that ends in a fade goes to black. */
+export function getEndFadeFrames(clip: Clip): number {
+  const t = clip.outTransition;
+  if (t?.type !== 'fade') return 0;
+  return Math.min(Math.round((t.durationSeconds ?? 0.5) * FPS), clipFrameRange(clip).duration);
 }
 
 function transitionPresentationForType(
@@ -144,22 +148,22 @@ interface ClipVideoInnerProps {
   clip: Clip;
   width: number;
   height: number;
-  muted: boolean;
-  trimBefore: number;
-  trimAfter: number;
 }
 
-const ClipVideoInner: React.FC<ClipVideoInnerProps> = ({ clip, width, height, muted, trimBefore, trimAfter }) => {
+const ClipVideoInner: React.FC<ClipVideoInnerProps> = ({ clip, width, height }) => {
   const src = useFileUrl(clip.videoPath);
   const filter = colorGradeToFilter(clip.colorGrade);
   const media = isImageClip(clip) ? (
     <Img src={src} style={{ width, height, objectFit: 'contain' }} />
   ) : (
+    // Never plays sound: all audio comes from `audioClips`, so muting or deleting it works.
+    // The surrounding Sequence ends the clip; `trimAfter` counts source frames before speed is
+    // applied and would cut a sped-up or slowed-down clip at the wrong place.
     <Video
       src={src}
-      trimBefore={trimBefore}
-      trimAfter={trimAfter}
-      muted={muted}
+      trimBefore={Math.round(clip.start * FPS)}
+      playbackRate={clip.speed != null && clip.speed > 0 ? clip.speed : 1}
+      muted
       acceptableTimeShiftInSeconds={0.5}
       style={{ width, height, objectFit: 'contain' }}
     />
@@ -174,78 +178,72 @@ const ClipVideoInner: React.FC<ClipVideoInnerProps> = ({ clip, width, height, mu
   );
 };
 
-function computeChainTotalFrames(clips: Clip[]): number {
-  let sumD = 0;
-  let sumT = 0;
-  for (let i = 0; i < clips.length; i++) {
-    sumD += clipTimelineDurationFrames(clips[i]!);
-    if (i < clips.length - 1) {
-      const c = clips[i]!;
-      const n = clips[i + 1]!;
-      const d1 = clipTimelineDurationFrames(c);
-      const d2 = clipTimelineDurationFrames(n);
-      sumT += getTransitionFrames(c.outTransition, d1, d2);
-    }
-  }
-  return Math.max(1, sumD - sumT);
-}
+/** Takes the picture to black over the last `frames` of a clip that lasts `duration` frames. */
+const EndFade: React.FC<{ frames: number; duration: number; children: React.ReactNode }> = ({ frames, duration, children }) => {
+  const frame = useCurrentFrame();
+  const opacity = interpolate(frame, [duration - frames, duration - 1], [1, 0], {
+    extrapolateLeft: 'clamp',
+    extrapolateRight: 'clamp',
+  });
+  return <AbsoluteFill style={{ opacity }}>{children}</AbsoluteFill>;
+};
 
 interface VideoClipChainProps {
   clips: Clip[];
   width: number;
   height: number;
+  /** Frames over which the last clip goes to black. */
+  endFade: number;
 }
 
-const VideoClipChain: React.FC<VideoClipChainProps> = ({ clips, width, height }) => {
-  const fromFrame = Math.round(clips[0]!.timelineStart * FPS);
-  const totalFrames = computeChainTotalFrames(clips);
+/**
+ * Clips joined by transitions. A transition overlaps two clips, so the outgoing clip keeps running
+ * past its cut for the length of the transition. That way the next clip still starts exactly where
+ * the timeline says, and picture stays in sync with sound.
+ */
+const VideoClipChain: React.FC<VideoClipChainProps> = ({ clips, width, height, endFade }) => {
+  const ranges = clips.map(clipFrameRange);
+  const first = ranges[0]!;
+  const last = ranges[ranges.length - 1]!;
 
   const children: React.ReactNode[] = [];
   for (let i = 0; i < clips.length; i++) {
     const clip = clips[i]!;
-    const trimBefore = Math.round(clip.start * FPS);
-    const trimAfter = Math.round(clip.end * FPS);
-    const dur = clipTimelineDurationFrames(clip);
-    /** Never play audio from `<Video>` — all sound comes from `audioClips` so deleting/muting audio tracks works. */
-    const muted = !isImageClip(clip);
+    const next = clips[i + 1];
+    const nextRange = ranges[i + 1];
+    const visible = nextRange ? nextRange.from - ranges[i]!.from : ranges[i]!.duration;
+    const tFrames = nextRange ? getTransitionFrames(clip.outTransition, visible, nextRange.duration) : 0;
 
     children.push(
       <TransitionSeries.Sequence
         key={clip.id}
-        durationInFrames={dur}
+        durationInFrames={visible + tFrames}
+        premountFor={PREMOUNT_FRAMES}
         name={`Clip ${clip.id}`}
       >
-        <ClipVideoInner
-          clip={clip}
-          width={width}
-          height={height}
-          muted={muted}
-          trimBefore={trimBefore}
-          trimAfter={trimAfter}
-        />
+        {!next && endFade > 1 ? (
+          <EndFade frames={endFade} duration={visible}>
+            <ClipVideoInner clip={clip} width={width} height={height} />
+          </EndFade>
+        ) : (
+          <ClipVideoInner clip={clip} width={width} height={height} />
+        )}
       </TransitionSeries.Sequence>
     );
 
-    if (i < clips.length - 1) {
-      const next = clips[i + 1]!;
-      const d1 = dur;
-      const d2 = clipTimelineDurationFrames(next);
-      const tFrames = getTransitionFrames(clip.outTransition, d1, d2);
-      if (tFrames > 0 && clip.outTransition) {
-        const pres = transitionPresentationForType(clip.outTransition.type, width, height);
-        children.push(
-          <TransitionSeries.Transition
-            key={`t-${clip.id}-${next.id}`}
-            timing={linearTiming({ durationInFrames: tFrames })}
-            presentation={pres}
-          />
-        );
-      }
+    if (next && tFrames > 0 && clip.outTransition) {
+      children.push(
+        <TransitionSeries.Transition
+          key={`t-${clip.id}-${next.id}`}
+          timing={linearTiming({ durationInFrames: tFrames })}
+          presentation={transitionPresentationForType(clip.outTransition.type, width, height)}
+        />
+      );
     }
   }
 
   return (
-    <Sequence from={fromFrame} durationInFrames={totalFrames}>
+    <Sequence from={first.from} durationInFrames={last.from + last.duration - first.from}>
       <TransitionSeries>{children}</TransitionSeries>
     </Sequence>
   );
@@ -255,29 +253,31 @@ interface SingleVideoClipSequenceProps {
   clip: Clip;
   width: number;
   height: number;
+  /** Frames over which the clip goes to black. */
+  endFade: number;
 }
 
 const SingleVideoClipSequence: React.FC<SingleVideoClipSequenceProps> = ({
   clip,
   width,
   height,
+  endFade,
 }) => {
-  const fromFrame = Math.round(clip.timelineStart * FPS);
-  const trimBefore = Math.round(clip.start * FPS);
-  const trimAfter = Math.round(clip.end * FPS);
-  const durationInFrames = clipTimelineDurationFrames(clip);
-  const muted = !isImageClip(clip);
-
+  const { from, duration } = clipFrameRange(clip);
   return (
-    <Sequence from={fromFrame} durationInFrames={durationInFrames} name={`Clip ${clip.id}`}>
-      <ClipVideoInner
-        clip={clip}
-        width={width}
-        height={height}
-        muted={muted}
-        trimBefore={trimBefore}
-        trimAfter={trimAfter}
-      />
+    <Sequence
+      from={from}
+      durationInFrames={duration}
+      premountFor={PREMOUNT_FRAMES}
+      name={`Clip ${clip.id}`}
+    >
+      {endFade > 1 ? (
+        <EndFade frames={endFade} duration={duration}>
+          <ClipVideoInner clip={clip} width={width} height={height} />
+        </EndFade>
+      ) : (
+        <ClipVideoInner clip={clip} width={width} height={height} />
+      )}
     </Sequence>
   );
 };
@@ -298,16 +298,20 @@ function renderVideoTrackClips(
       const n = clips[j + 1]!;
       if (!adjacentOnTimeline(c, n)) break;
       if (!c.outTransition || c.outTransition.type === 'none') break;
-      const d1 = clipTimelineDurationFrames(c);
-      const d2 = clipTimelineDurationFrames(n);
+      const d1 = clipFrameRange(c).duration;
+      const d2 = clipFrameRange(n).duration;
       if (getTransitionFrames(c.outTransition, d1, d2) <= 0) break;
       chain.push(n);
       j++;
     }
 
+    const last = chain[chain.length - 1]!;
+    const after = clips[i + chain.length];
+    const endFade = after && adjacentOnTimeline(last, after) ? 0 : getEndFadeFrames(last);
+
     if (chain.length === 1) {
       const c = chain[0]!;
-      out.push(<SingleVideoClipSequence key={c.id} clip={c} width={width} height={height} />);
+      out.push(<SingleVideoClipSequence key={c.id} clip={c} width={width} height={height} endFade={endFade} />);
       i += 1;
     } else {
       out.push(
@@ -316,6 +320,7 @@ function renderVideoTrackClips(
           clips={chain}
           width={width}
           height={height}
+          endFade={endFade}
         />
       );
       i = j + 1;
@@ -578,6 +583,18 @@ function TextClipLayer({
   );
 }
 
+/** Gain (0–1) of a clip's fades at a frame counted from the start of the clip. */
+export function audioFadeGain(
+  frame: number,
+  duration: number,
+  fadeIn: number,
+  fadeOut: number
+): number {
+  const up = fadeIn > 0 ? Math.min(1, Math.max(0, frame / fadeIn)) : 1;
+  const down = fadeOut > 0 ? Math.min(1, Math.max(0, (duration - frame) / fadeOut)) : 1;
+  return Math.min(up, down);
+}
+
 interface AudioClipSequenceProps {
   audioClip: NonNullable<EditSpec['audioClips']>[number];
   spec: EditSpec;
@@ -586,19 +603,23 @@ interface AudioClipSequenceProps {
 
 const AudioClipSequence: React.FC<AudioClipSequenceProps> = ({ audioClip, spec, exportAudioGain }) => {
   const src = useFileUrl(audioClip.audioPath);
-  const fromFrame = Math.round(audioClip.start * FPS);
-  const trimBeforeSec = audioClip.trimBefore ?? 0;
-  const clipDurationSec = audioClip.end - audioClip.start;
-  const trimAfterSec = audioClip.trimAfter ?? trimBeforeSec + clipDurationSec;
-  const trimBefore = Math.round(trimBeforeSec * FPS);
-  const trimAfter = Math.round(trimAfterSec * FPS);
-  const durationInFramesAudio = Math.max(1, trimAfter - trimBefore);
+  const { from, duration } = toFrameRange(audioClip.start, audioClip.end);
   const track = spec.tracks?.find((t) => t.id === audioClip.trackId);
   const trackVolume = track?.type === 'audio' ? (track.volume ?? 1) : 1;
   const volume = track?.muted ? 0 : (audioClip.volume ?? 1) * trackVolume * exportAudioGain;
+  const fadeIn = Math.min(duration, Math.round((audioClip.fadeInDuration ?? 0) * FPS));
+  const fadeOut = Math.min(duration, Math.round((audioClip.fadeOutDuration ?? 0) * FPS));
+  const hasFade = fadeIn > 0 || fadeOut > 0;
   return (
-    <Sequence from={fromFrame} durationInFrames={durationInFramesAudio} name={`Audio ${audioClip.id}`}>
-      <Audio src={src} trimBefore={trimBefore} trimAfter={trimAfter} volume={volume} />
+    <Sequence from={from} durationInFrames={duration} name={`Audio ${audioClip.id}`}>
+      <Audio
+        src={src}
+        trimBefore={Math.round((audioClip.trimBefore ?? 0) * FPS)}
+        playbackRate={audioClip.speed != null && audioClip.speed > 0 ? audioClip.speed : 1}
+        volume={
+          hasFade ? (f: number) => volume * audioFadeGain(f, duration, fadeIn, fadeOut) : volume
+        }
+      />
     </Sequence>
   );
 };
@@ -615,7 +636,7 @@ interface MainCompositionProps {
 
 export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspaceFolder, exportAudioGain = 1, mediaBaseUrl }) => {
   const { width, height } = useVideoConfig();
-  const videoTracks = getVideoTracksCompositionOrder(spec);
+  const videoTracks = getVideoTracksCompositionOrder(spec).filter((t) => !t.hidden);
   const audioClips = spec.audioClips ?? [];
 
   const videoContent = (
@@ -637,11 +658,9 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspac
         <AudioClipSequence key={audioClip.id} audioClip={audioClip} spec={spec} exportAudioGain={exportAudioGain} />
       ))}
 
-      {getTextTracks(spec).flatMap((track) =>
+      {getTextTracks(spec).filter((t) => !t.hidden).flatMap((track) =>
         getTextClipsForTrack(spec, track.id).map((tc) => {
-          const fromFrame = Math.round(tc.start * FPS);
-          const endF = Math.round(tc.end * FPS);
-          const durationInFrames = Math.max(1, endF - fromFrame);
+          const { from: fromFrame, duration: durationInFrames } = toFrameRange(tc.start, tc.end);
 
           return (
             <Sequence

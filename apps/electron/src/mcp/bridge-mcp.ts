@@ -15,6 +15,7 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
+import { compactTimeline } from './compact-timeline';
 
 const PORT = 7824;
 const BASE = `http://127.0.0.1:${PORT}`;
@@ -42,7 +43,7 @@ const TOOLS: Tool[] = [
   {
     name: 'get_timeline',
     description:
-      'Get full timeline state: tracks (video/audio/text), clips (each has trackId, timelineStart, start, end, videoPath), audioClips, textClips. Call this before any mutation to pick correct trackIds.',
+      'Get full timeline state: tracks (video/audio/text), clips (each has trackId, timelineStart, start, end, file), audioClips, textClips. `files` gives the full path behind each file name; tools that take a path need that full path. Volume 1, speed 1 and empty lists are left out. Call this before any mutation to pick correct trackIds.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
   },
   {
@@ -562,7 +563,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'set_transition',
-    description: 'Set the outgoing transition from a clip to the next. Types: none, crossfade, fade, dissolve, slide_left/right/up/down, wipe_left/right/up/down, zoom, rotate, flip.',
+    description: 'Set the outgoing transition from a clip to the next. Types: none, crossfade, fade, dissolve, slide_left/right/up/down, wipe_left/right/up/down, zoom, rotate, flip. On a clip with nothing right after it, fade takes the picture to black over the last durationSeconds and the other types do nothing. The sound does not fade with it: fade the audio clip as well.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -665,6 +666,17 @@ const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'set_aspect_ratio',
+    description:
+      'Set the shape of the whole video: 16:9 (wide), 9:16 (vertical) or 1:1 (square). Clips keep their size and position, so check the framing afterwards.',
+    inputSchema: {
+      type: 'object',
+      properties: { aspectRatio: { type: 'string', enum: ['16:9', '9:16', '1:1'] } },
+      required: ['aspectRatio'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'undo',
     description: 'Undo the last timeline change applied by the agent.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -694,13 +706,34 @@ const TOOLS: Tool[] = [
   },
 ];
 
+/** Tools that only look, listen or move the playhead. Everything else changes the project. */
+const LOOKING_TOOLS = new Set([
+  'get_timeline',
+  'get_editor_context',
+  'get_clip_details',
+  'get_clips_in_range',
+  'get_audio_clips',
+  'search_local_assets',
+  'get_transcript',
+  'get_clip_transcript',
+  'search_transcript',
+  'get_media_info',
+  'find_silent_sections',
+  'fetch_url',
+  'search_web',
+  'transcribe_clip',
+  'extract_frame',
+  'seek_to',
+]);
+export const CHANGING_TOOLS = new Set(TOOLS.map((t) => t.name).filter((name) => !LOOKING_TOOLS.has(name)));
+
 // ---------------------------------------------------------------------------
 // Tool execution router
 // ---------------------------------------------------------------------------
 
 async function executeTool(name: string, args: Record<string, unknown>): Promise<string> {
   switch (name) {
-    case 'get_timeline':          return bridgeFetch('/api/timeline');
+    case 'get_timeline':          return compactTimeline(await bridgeFetch('/api/timeline'));
     case 'get_editor_context':    return bridgeFetch('/api/editor-context');
     case 'get_clip_details':      return bridgeFetch(`/api/clip-details?clipId=${encodeURIComponent(args.clipId as string)}`);
     case 'get_clips_in_range':    return bridgeFetch(`/api/clips-in-range?start=${encodeURIComponent(String(args.start))}&end=${encodeURIComponent(String(args.end))}`);
@@ -745,6 +778,7 @@ async function executeTool(name: string, args: Record<string, unknown>): Promise
     case 'seek_to':               return bridgeFetch('/api/seek-to', { method: 'POST', body: JSON.stringify(args) });
     case 'set_in_point':          return bridgeFetch('/api/set-in-point', { method: 'POST', body: JSON.stringify(args) });
     case 'set_out_point':         return bridgeFetch('/api/set-out-point', { method: 'POST', body: JSON.stringify(args) });
+    case 'set_aspect_ratio':      return bridgeFetch('/api/set-aspect-ratio', { method: 'POST', body: JSON.stringify(args) });
     case 'undo':                  return bridgeFetch('/api/undo', { method: 'POST', body: '{}' });
     case 'batch_edit':            return bridgeFetch('/api/batch-edit', { method: 'POST', body: JSON.stringify(args) });
     default: throw new Error(`Unknown tool: ${name}`);
@@ -759,17 +793,25 @@ async function executeTool(name: string, args: Record<string, unknown>): Promise
 // incoming request; the overhead is negligible since handlers are cheap closures.
 // ---------------------------------------------------------------------------
 
-function createMcpServer(): Server {
+function createMcpServer(lookOnly: boolean): Server {
   const server = new Server(
     { name: 'sam-editor', version: '1.0.0' },
     { capabilities: { tools: {} } }
   );
 
-  server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: TOOLS.filter((t) => !lookOnly || LOOKING_TOOLS.has(t.name)).map((t) => ({
+      ...t,
+      annotations: { readOnlyHint: LOOKING_TOOLS.has(t.name) },
+    })),
+  }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) => {
     const { name, arguments: args = {} } = request.params;
     try {
+      if (lookOnly && CHANGING_TOOLS.has(name)) {
+        throw new Error('SAM is in Plan mode, so nothing can be changed. The person can switch to Edit.');
+      }
       const result = await executeTool(name, args as Record<string, unknown>);
       return { content: [{ type: 'text' as const, text: result }] };
     } catch (err) {
@@ -793,7 +835,8 @@ export async function handleMcpRequest(
   body: unknown
 ): Promise<void> {
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-  const server = createMcpServer();
+  const lookOnly = new URL(req.url ?? '/', BASE).searchParams.get('mode') === 'explore';
+  const server = createMcpServer(lookOnly);
   await server.connect(transport);
   await transport.handleRequest(req, res, body);
 }

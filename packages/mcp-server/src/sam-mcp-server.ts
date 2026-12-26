@@ -595,7 +595,7 @@ const TOOLS: Tool[] = [
   {
     name: 'set_transition',
     description:
-      'Set the outgoing transition from a clip to the next clip on the same track. Types: none, crossfade, fade, dissolve, slide_left, slide_right, slide_up, slide_down, wipe_left, wipe_right, wipe_up, wipe_down, zoom, rotate, flip.',
+      'Set the outgoing transition from a clip to the next clip on the same track. Types: none, crossfade, fade, dissolve, slide_left, slide_right, slide_up, slide_down, wipe_left, wipe_right, wipe_up, wipe_down, zoom, rotate, flip. On a clip with nothing right after it, fade takes the picture to black over the last durationSeconds and the other types do nothing. The sound does not fade with it: fade the audio clip as well.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -712,6 +712,17 @@ const TOOLS: Tool[] = [
   },
 
   // ─── Utility ─────────────────────────────────────────────────────────────
+  {
+    name: 'set_aspect_ratio',
+    description:
+      'Set the shape of the whole video: 16:9 (wide), 9:16 (vertical) or 1:1 (square). Clips keep their size and position, so check the framing afterwards.',
+    inputSchema: {
+      type: 'object',
+      properties: { aspectRatio: { type: 'string', enum: ['16:9', '9:16', '1:1'] } },
+      required: ['aspectRatio'],
+      additionalProperties: false,
+    },
+  },
   {
     name: 'undo',
     description: 'Undo the last timeline change applied by the agent (one step).',
@@ -855,6 +866,8 @@ async function executeTool(name: string, args: Record<string, unknown>): Promise
     // Navigation
     case 'seek_to':
       return bridgeFetch('/api/seek-to', { method: 'POST', body: JSON.stringify(args) });
+    case 'set_aspect_ratio':
+      return bridgeFetch('/api/set-aspect-ratio', { method: 'POST', body: JSON.stringify(args) });
     case 'set_in_point':
       return bridgeFetch('/api/set-in-point', { method: 'POST', body: JSON.stringify(args) });
     case 'set_out_point':

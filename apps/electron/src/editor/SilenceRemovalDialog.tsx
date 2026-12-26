@@ -119,7 +119,7 @@ export const SilenceRemovalDialog: React.FC<SilenceRemovalDialogProps> = ({
         {/* Waveform + region overlay */}
         <div
           ref={waveformRef}
-          style={{ position: 'relative', height: 60, borderRadius: 6, overflow: 'hidden', background: 'rgba(255,255,255,0.05)', marginBottom: 12 }}
+          style={{ position: 'relative', height: 60, borderRadius: 6, overflow: 'hidden', background: '#1a1a1a', marginBottom: 12 }}
         >
           <AudioWaveform
             src={clip.videoPath}
@@ -154,7 +154,7 @@ export const SilenceRemovalDialog: React.FC<SilenceRemovalDialogProps> = ({
 
         {/* Summary */}
         {regions !== null && (
-          <p style={{ fontSize: 12, color: 'rgba(255,255,255,0.6)', marginBottom: 12 }}>
+          <p style={{ fontSize: 12, color: 'var(--s-dim)', marginBottom: 12 }}>
             {effectiveRegionCount === 0
               ? 'No silence regions detected.'
               : `${effectiveRegionCount} region${effectiveRegionCount !== 1 ? 's' : ''} · ${totalRemoved.toFixed(2)}s total removed`}

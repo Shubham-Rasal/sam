@@ -17,6 +17,7 @@ export const BRIDGE_EDIT_ROUTES: Record<string, string> = {
   '/api/seek-to': 'seek_to',
   '/api/set-in-point': 'set_in_point',
   '/api/set-out-point': 'set_out_point',
+  '/api/set-aspect-ratio': 'set_aspect_ratio',
   '/api/undo': 'undo',
   '/api/trim-clip': 'trim_clip',
   '/api/move-clip': 'move_clip',
@@ -121,6 +122,9 @@ export function validateBridgeEditBody(
   }
   if (editType === 'set_out_point' && typeof params.time !== 'number') {
     return { ok: false, error: 'set_out_point requires time: number' };
+  }
+  if (editType === 'set_aspect_ratio' && !['16:9', '9:16', '1:1'].includes(params.aspectRatio as string)) {
+    return { ok: false, error: 'set_aspect_ratio requires aspectRatio: 16:9 | 9:16 | 1:1' };
   }
   if (editType === 'trim_clip') {
     if (

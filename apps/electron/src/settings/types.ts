@@ -1,7 +1,8 @@
 /** Shared settings types (global localStorage + per-workspace file). */
 
-/** In-editor agent backend — must match {@link ProviderKind} in `services/agent-provider.ts`. */
-export type AgentProviderKind = 'opencode' | 'codex' | 'claude';
+import type { AgentProviderKind } from '../shared/agent-chat';
+
+export type { AgentProviderKind };
 
 export const GLOBAL_SETTINGS_STORAGE_KEY = 'sam.settings.v1';
 
@@ -27,9 +28,9 @@ export interface EditorLayoutPrefs {
 }
 
 export const DEFAULT_EDITOR_LAYOUT: EditorLayoutPrefs = {
-  timelineHeight: 220,
-  chatWidth: 320,
-  leftPanelWidth: 220,
+  timelineHeight: 340,
+  chatWidth: 540,
+  leftPanelWidth: 260,
 };
 
 export interface GlobalSettings {
@@ -38,10 +39,11 @@ export interface GlobalSettings {
   itemsPerPage: number;
   performanceOverlayEnabled: boolean;
   editorLayout: EditorLayoutPrefs;
-  /** Active in-editor agent backend (OpenCode, Codex CLI, or Claude Code). */
   agentProvider: AgentProviderKind;
-  /** Default model id for the active provider (OpenCode model id or Codex/Claude slug). */
-  defaultModelId: string;
+  /** False until the person picks an agent; until then SAM uses the first one that is ready. */
+  agentChosen: boolean;
+  /** Each agent's own model. Missing or empty means the agent's default. */
+  agentModels: Partial<Record<AgentProviderKind, string>>;
   /** Path to `claude` executable (default name resolves via PATH). */
   claudeBinaryPath: string;
   /** Path to `codex` executable (default name resolves via PATH). */
@@ -54,8 +56,9 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   itemsPerPage: DEFAULT_ITEMS_PER_PAGE,
   performanceOverlayEnabled: false,
   editorLayout: { ...DEFAULT_EDITOR_LAYOUT },
-  agentProvider: 'opencode',
-  defaultModelId: '',
+  agentProvider: 'claude',
+  agentChosen: false,
+  agentModels: {},
   claudeBinaryPath: 'claude',
   codexBinaryPath: 'codex',
 };

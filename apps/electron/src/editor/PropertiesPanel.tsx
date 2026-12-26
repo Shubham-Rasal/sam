@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import type { EditSpec, ProjectFontEntry, TextClip, Clip, AudioClip, TransitionType, AspectRatioId } from './types';
 import { CaptionOverlayInspector } from './CaptionOverlayInspector';
 import {
@@ -8,12 +8,16 @@ import {
   ClipPropertyRow,
   InspectorSection,
 } from './inspector-fields';
+import { MAX_SPEED, MIN_SPEED, getTimelineItems } from './timeline-ops';
+import { getClipTimelineDurationSec } from './media-utils';
 import { PREVIEW_FRAME_HEIGHT, PREVIEW_FRAME_WIDTH } from './preview-constants';
 
 interface PropertiesPanelProps {
   spec: EditSpec;
   /** Composition aspect; text preview matches the player. */
   aspectRatio?: AspectRatioId;
+  /** Everything selected, including the sound that follows a clip. */
+  selectedIds?: Set<string>;
   selectedClipId: string | null;
   selectedAudioClipId?: string | null;
   selectedTextClipId: string | null;
@@ -48,7 +52,76 @@ const TRANSITION_OPTIONS: TransitionType[] = [
   'flip',
 ];
 
-type ClipInspectorTab = 'picture' | 'effect' | 'transition';
+type ClipInspectorTab = 'picture' | 'sound' | 'color' | 'transition';
+const CLIP_TABS: [ClipInspectorTab, string][] = [
+  ['picture', 'Picture'],
+  ['sound', 'Sound'],
+  ['color', 'Color'],
+  ['transition', 'Transition'],
+];
+
+const SPEED_PRESETS = [0.5, 1, 1.5, 2, 4];
+
+const SpeedSection: React.FC<{ speed: number; onChange: (speed: number) => void }> = ({ speed, onChange }) => (
+  <InspectorSection title="Speed">
+    <ClipPropertyRow
+      label="Speed"
+      value={speed}
+      unit="×"
+      decimals={2}
+      step={0.05}
+      min={MIN_SPEED}
+      max={MAX_SPEED}
+      onChange={onChange}
+    />
+    <div className="editor-speed-presets">
+      {SPEED_PRESETS.map((s) => (
+        <button key={s} type="button" className={s === speed ? 'active' : ''} onClick={() => onChange(s)}>
+          {s}×
+        </button>
+      ))}
+    </div>
+  </InspectorSection>
+);
+
+const SoundSection: React.FC<{ audio: AudioClip; onChange: (updates: Partial<AudioClip>) => void }> = ({
+  audio,
+  onChange,
+}) => {
+  const longestFade = Math.max(0, audio.end - audio.start);
+  return (
+    <InspectorSection title="Volume and fades">
+      <ClipPropertyRow
+        label="Volume"
+        value={Math.round((audio.volume ?? 1) * 100)}
+        unit="%"
+        min={0}
+        max={200}
+        onChange={(next) => onChange({ volume: next / 100 })}
+      />
+      <ClipPropertyRow
+        label="Fade in"
+        value={audio.fadeInDuration ?? 0}
+        unit="s"
+        decimals={2}
+        step={0.05}
+        min={0}
+        max={longestFade}
+        onChange={(next) => onChange({ fadeInDuration: next })}
+      />
+      <ClipPropertyRow
+        label="Fade out"
+        value={audio.fadeOutDuration ?? 0}
+        unit="s"
+        decimals={2}
+        step={0.05}
+        min={0}
+        max={longestFade}
+        onChange={(next) => onChange({ fadeOutDuration: next })}
+      />
+    </InspectorSection>
+  );
+};
 
 const toCropPercent = (value: number) => clamp(value, 0, 45);
 
@@ -71,6 +144,7 @@ const InspectorShell: React.FC<InspectorShellProps> = ({ title, subtitle, childr
 export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
   spec,
   aspectRatio,
+  selectedIds,
   selectedClipId,
   selectedAudioClipId = null,
   selectedTextClipId,
@@ -95,9 +169,24 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     ? (spec.textClips ?? []).find((tc) => tc.id === selectedTextClipId)
     : undefined;
 
-  useEffect(() => {
-    setClipTab('picture');
-  }, [selectedClipId]);
+  /** Separate things selected; a clip and its own sound count as one. */
+  const selectedCount = getTimelineItems(spec).filter(
+    (i) =>
+      selectedIds?.has(i.id) &&
+      !(spec.audioClips ?? []).some((a) => a.id === i.id && a.linkedClipId && selectedIds.has(a.linkedClipId))
+  ).length;
+  if (selectedCount > 1) {
+    return (
+      <div className="editor-properties-panel editor-properties-empty">
+        <InspectorShell title={`${selectedCount} items selected`}>
+          <p className="editor-properties-empty-hint">
+            Drag any of them to move them together. ⌘D duplicates, ⌫ deletes, ⇧⌫ deletes and closes the gap. Select one
+            item to see its settings.
+          </p>
+        </InspectorShell>
+      </div>
+    );
+  }
 
   if (selectedTextClip) {
     const onChange = onTextClipChangeById
@@ -122,6 +211,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     const clip = selectedClip as Clip;
     const name = clip.videoPath.split(/[/\\]/).pop() ?? clip.videoPath;
     const isVideo = clip.mediaType !== 'image';
+    const linkedAudio = (spec.audioClips ?? []).find((a) => a.linkedClipId === clip.id);
     const patch = (updates: Partial<Clip>) => onClipChange?.(clip.id, updates);
     const previewX = clip.previewX ?? 50;
     const previewY = clip.previewY ?? 50;
@@ -144,10 +234,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       <div className="editor-properties-panel">
         <InspectorShell
           title="Properties"
-          subtitle={`${name} · ${clip.start.toFixed(1)}s - ${clip.end.toFixed(1)}s`}
+          subtitle={`${name} · ${getClipTimelineDurationSec(clip).toFixed(2)}s`}
         >
           <div className="editor-inspector-tabs" role="tablist" aria-label="Clip properties sections">
-            {(['picture', 'effect', 'transition'] as ClipInspectorTab[]).map((tab) => (
+            {CLIP_TABS.filter(([tab]) => tab !== 'sound' || isVideo).map(([tab, label]) => (
               <button
                 key={tab}
                 type="button"
@@ -156,13 +246,15 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 className={`editor-inspector-tab ${clipTab === tab ? 'active' : ''}`}
                 onClick={() => setClipTab(tab)}
               >
-                {tab === 'picture' ? 'Picture' : tab === 'effect' ? 'Effect' : 'Transition'}
+                {label}
               </button>
             ))}
           </div>
 
           {clipTab === 'picture' && (
             <div className="editor-inspector-tab-panel">
+              {isVideo && <SpeedSection speed={clip.speed ?? 1} onChange={(speed) => patch({ speed })} />}
+
               <InspectorSection title="Position">
                 <ClipPropertyRow
                   label="X"
@@ -182,22 +274,31 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 />
               </InspectorSection>
 
-              <InspectorSection title="Scale">
+              <InspectorSection title="Size and rotation">
                 <ClipPropertyRow
-                  label="X"
+                  label="Size"
                   value={scalePercent}
                   unit="%"
                   min={15}
                   max={400}
-                  onChange={(next) => patch({ previewScale: clamp(next, 15, 400) / 100 })}
+                  onChange={(next) => patch({ previewScale: next / 100 })}
                 />
                 <ClipPropertyRow
-                  label="Y"
-                  value={scalePercent}
+                  label="Angle"
+                  value={clip.rotation ?? 0}
+                  unit="°"
+                  decimals={1}
+                  min={-360}
+                  max={360}
+                  onChange={(next) => patch({ rotation: next })}
+                />
+                <ClipPropertyRow
+                  label="Opacity"
+                  value={Math.round((clip.opacity ?? 1) * 100)}
                   unit="%"
-                  min={15}
-                  max={400}
-                  onChange={(next) => patch({ previewScale: clamp(next, 15, 400) / 100 })}
+                  min={0}
+                  max={100}
+                  onChange={(next) => patch({ opacity: next / 100 })}
                 />
               </InspectorSection>
 
@@ -284,18 +385,72 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   }
                 />
               </InspectorSection>
-
-              <InspectorSection title="Rotation">
-                <ClipPropertyRow label="Angle" value={0} unit="°" decimals={1} disabled />
-              </InspectorSection>
-
-              <InspectorSection title="Opacity">
-                <ClipPropertyRow label="Opacity" value={100} unit="%" disabled />
-              </InspectorSection>
             </div>
           )}
 
-          {clipTab === 'effect' && (
+          {clipTab === 'sound' && (
+            <div className="editor-inspector-tab-panel">
+              {linkedAudio && onAudioClipChangeById ? (
+                <SoundSection audio={linkedAudio} onChange={(u) => onAudioClipChangeById(linkedAudio.id, u)} />
+              ) : (
+                <p className="editor-properties-empty-hint">This clip has no sound linked to it.</p>
+              )}
+              {isVideo && onRemoveSilence && (
+                <InspectorSection title="Silence">
+                  <button
+                    type="button"
+                    className="editor-add-caption-btn editor-add-caption-btn-modern"
+                    title="Detect and remove silence from this clip"
+                    onClick={() => onRemoveSilence(clip)}
+                  >
+                    Remove silence…
+                  </button>
+                </InspectorSection>
+              )}
+
+              {isVideo && (onImportSubtitles || onTranscribeClip) && (
+                <InspectorSection title="Captions">
+                  {onImportSubtitles && (
+                    <button
+                      type="button"
+                      className="editor-add-caption-btn editor-add-caption-btn-modern"
+                      disabled={importingSubtitles || transcribing}
+                      onClick={async () => {
+                        setImportingSubtitles(true);
+                        try {
+                          await onImportSubtitles(clip.videoPath);
+                        } finally {
+                          setImportingSubtitles(false);
+                        }
+                      }}
+                    >
+                      {importingSubtitles ? 'Importing…' : 'Import Subtitles'}
+                    </button>
+                  )}
+                  {onTranscribeClip && (
+                    <button
+                      type="button"
+                      className="editor-add-caption-btn editor-add-caption-btn-modern"
+                      disabled={transcribing || importingSubtitles}
+                      title="Transcribe this clip with local Whisper (Metal on Apple Silicon)"
+                      onClick={async () => {
+                        setTranscribing(true);
+                        try {
+                          await onTranscribeClip(clip);
+                        } finally {
+                          setTranscribing(false);
+                        }
+                      }}
+                    >
+                      {transcribing ? 'Transcribing…' : 'Transcribe (Whisper)'}
+                    </button>
+                  )}
+                </InspectorSection>
+              )}
+            </div>
+          )}
+
+          {clipTab === 'color' && (
             <div className="editor-inspector-tab-panel">
               <InspectorSection title="Color">
                 <ClipPropertyRow
@@ -347,21 +502,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   }
                 />
               </InspectorSection>
-
-              {isVideo && (
-                <InspectorSection title="Playback">
-                  <ClipPropertyRow
-                    label="Speed"
-                    value={clip.speed ?? 1}
-                    unit="×"
-                    decimals={2}
-                    step={0.05}
-                    min={0.25}
-                    max={3}
-                    onChange={(next) => patch({ speed: clamp(next, 0.25, 3) })}
-                  />
-                </InspectorSection>
-              )}
             </div>
           )}
 
@@ -411,59 +551,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                   }
                 />
               </InspectorSection>
-
-              {isVideo && onRemoveSilence && (
-                <InspectorSection title="Audio">
-                  <button
-                    type="button"
-                    className="editor-add-caption-btn editor-add-caption-btn-modern"
-                    title="Detect and remove silence from this clip"
-                    onClick={() => onRemoveSilence(clip)}
-                  >
-                    Remove Silence
-                  </button>
-                </InspectorSection>
-              )}
-
-              {isVideo && (onImportSubtitles || onTranscribeClip) && (
-                <InspectorSection title="Captions">
-                  {onImportSubtitles && (
-                    <button
-                      type="button"
-                      className="editor-add-caption-btn editor-add-caption-btn-modern"
-                      disabled={importingSubtitles || transcribing}
-                      onClick={async () => {
-                        setImportingSubtitles(true);
-                        try {
-                          await onImportSubtitles(clip.videoPath);
-                        } finally {
-                          setImportingSubtitles(false);
-                        }
-                      }}
-                    >
-                      {importingSubtitles ? 'Importing…' : 'Import Subtitles'}
-                    </button>
-                  )}
-                  {onTranscribeClip && (
-                    <button
-                      type="button"
-                      className="editor-add-caption-btn editor-add-caption-btn-modern"
-                      disabled={transcribing || importingSubtitles}
-                      title="Transcribe this clip with local Whisper (Metal on Apple Silicon)"
-                      onClick={async () => {
-                        setTranscribing(true);
-                        try {
-                          await onTranscribeClip(clip);
-                        } finally {
-                          setTranscribing(false);
-                        }
-                      }}
-                    >
-                      {transcribing ? 'Transcribing…' : 'Transcribe (Whisper)'}
-                    </button>
-                  )}
-                </InspectorSection>
-              )}
             </div>
           )}
         </InspectorShell>
@@ -479,38 +566,10 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       <div className="editor-properties-panel">
         <InspectorShell
           title="Properties"
-          subtitle={`${name} · ${audio.start.toFixed(2)}s - ${audio.end.toFixed(2)}s`}
+          subtitle={`${name} · ${(audio.end - audio.start).toFixed(2)}s`}
         >
-          <InspectorSection title="Audio">
-            <ClipPropertyRow
-              label="Gain"
-              value={Math.round((audio.volume ?? 1) * 100)}
-              unit="%"
-              min={0}
-              max={200}
-              onChange={(next) => patchAudio({ volume: clamp(next, 0, 200) / 100 })}
-            />
-            <ClipPropertyRow
-              label="Fade in"
-              value={audio.fadeInDuration ?? 0}
-              unit="s"
-              decimals={2}
-              step={0.05}
-              min={0}
-              max={5}
-              onChange={(next) => patchAudio({ fadeInDuration: clamp(next, 0, 5) })}
-            />
-            <ClipPropertyRow
-              label="Fade out"
-              value={audio.fadeOutDuration ?? 0}
-              unit="s"
-              decimals={2}
-              step={0.05}
-              min={0}
-              max={5}
-              onChange={(next) => patchAudio({ fadeOutDuration: clamp(next, 0, 5) })}
-            />
-          </InspectorSection>
+          <SpeedSection speed={audio.speed ?? 1} onChange={(speed) => patchAudio({ speed })} />
+          <SoundSection audio={audio} onChange={patchAudio} />
         </InspectorShell>
       </div>
     );
@@ -518,11 +577,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
 
   return (
     <div className="editor-properties-panel editor-properties-empty">
-      <InspectorShell title="Properties" subtitle="Select an item on the timeline to edit its settings.">
-        <p className="editor-properties-empty-hint">
-          Select a clip, audio clip, or text on the timeline to see its properties.
-        </p>
-      </InspectorShell>
+      <p className="editor-properties-empty-hint">Select something on the timeline to change it here.</p>
     </div>
   );
 };

@@ -20,6 +20,8 @@ interface PlayerPanelProps {
   onSelectClip?: (clipId: string | null) => void;
   onClipChange?: (clipId: string, updates: Partial<Clip>) => void;
   playerRef?: React.RefObject<PlayerRef | null>;
+  /** Preview speed; negative plays backward. */
+  playbackRate?: number;
   aspectRatio?: AspectRatioId;
   currentTime?: number;
   onTextClipChange?: (id: string, updates: Partial<import('./types').TextClip>) => void;
@@ -35,6 +37,7 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
   onSelectClip,
   onClipChange,
   playerRef,
+  playbackRate = 1,
   aspectRatio = '16:9',
   currentTime = 0,
   onTextClipChange,
@@ -83,7 +86,8 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
           width: '100%',
           maxHeight: '100%',
           aspectRatio: `${compositionWidth} / ${compositionHeight}`,
-        }}
+          '--shape': compositionWidth / compositionHeight,
+        } as React.CSSProperties}
       >
         {/* Pass pointer events through to DraggableVideoOverlay — Remotion's canvas/video layer otherwise steals hits */}
         <div className="editor-player-surface">
@@ -101,6 +105,7 @@ const PlayerPanelInner: React.FC<PlayerPanelProps> = ({
             compositionWidth={compositionWidth}
             compositionHeight={compositionHeight}
             fps={FPS}
+            playbackRate={playbackRate}
             style={{
               width: '100%',
               height: '100%',
