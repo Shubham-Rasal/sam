@@ -2,6 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useR
 
 import type { AgentMainContext } from '../services/agent-provider';
 import { getAgentMainContext, patchGlobalSettings, readGlobalSettings } from '../settings/global-settings';
+import type { GlobalSettings } from '../settings/types';
 import {
   applyAgentEvent,
   type AgentModel,
@@ -81,6 +82,31 @@ export function useAgentStatuses(active: boolean, getContext: () => AgentMainCon
   return { statuses, checking, check };
 }
 
+/** The models the chosen agent offers. Null until they are known. */
+export function useAgentModels(workspaceFolder: string | null, settings: GlobalSettings, ready: boolean) {
+  const provider = settings.agentProvider;
+  // Kept with its agent, so a model is never looked up in another agent's list.
+  const [catalog, setCatalog] = useState<{ provider: AgentProviderKind; models: AgentModel[] } | null>(null);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
+
+  useEffect(() => {
+    const api = window.electronAPI?.agent;
+    setCatalog(null);
+    if (!api?.getModels || !ready) return;
+    let stale = false;
+    api.getModels(workspaceFolder, getAgentMainContext(settingsRef.current)).then(
+      (models) => !stale && setCatalog({ provider, models }),
+      () => !stale && setCatalog({ provider, models: [] })
+    );
+    return () => {
+      stale = true;
+    };
+  }, [workspaceFolder, provider, ready]);
+
+  return catalog?.provider === provider ? catalog.models : null;
+}
+
 /** What the chat needs to know about the comments on the video. */
 export interface ChatReview {
   comments: TimedComment[];
@@ -102,18 +128,25 @@ function useAgentChatState(
 ) {
   const [settings, setSettings] = useState(readGlobalSettings);
   const provider = settings.agentProvider;
-  const model = settings.agentModels[provider] ?? '';
+  const defaultModel = settings.agentDefaultModels[provider] ?? '';
+  /** Picked in this chat only. Null follows the default; empty is the agent's own default. */
+  const [chatModel, setChatModel] = useState<string | null>(null);
 
   const [items, setItems] = useState<ChatItem[]>([]);
   const [draft, setDraft] = useState('');
   const [running, setRunning] = useState(false);
   const { statuses, checking, check } = useAgentStatuses(!running);
+  const status = statuses?.find((s) => s.kind === provider) ?? null;
+  const ready = status?.state === 'ready';
+  const models = useAgentModels(workspaceFolder, settings, ready);
+  const wanted = chatModel ?? defaultModel;
+  // A model can disappear from an account. Use the agent's own default then instead of failing.
+  const model = models?.length && !models.some((m) => m.id === wanted) ? '' : wanted;
   const [stopping, setStopping] = useState(false);
   const [loading, setLoading] = useState(false);
   const [permission, setPermission] = useState<AgentPermission | null>(null);
   const [sessionId, setSessionId] = useState('');
   const [sessions, setSessions] = useState<AgentSessionSummary[] | null>(null);
-  const [models, setModels] = useState<AgentModel[] | null>(null);
 
   const sessionRef = useRef('');
   /** Rises whenever another chat is shown, so an answer that arrives late is not put into it. */
@@ -159,9 +192,6 @@ function useAgentChatState(
     if (ready) saveSettings({ agentProvider: ready.kind });
   }, [statuses, saveSettings]);
 
-  const status = statuses?.find((s) => s.kind === provider) ?? null;
-  const ready = status?.state === 'ready';
-
   // A turn edits whatever project is open, so it must not outlive the project it was started in.
   useEffect(
     () => () => {
@@ -179,6 +209,8 @@ function useAgentChatState(
     openedRef.current = '';
   }, [workspaceFolder, provider, showChat]);
 
+  useEffect(() => setChatModel(null), [workspaceFolder, provider, defaultModel]);
+
   useEffect(() => {
     const api = window.electronAPI?.agent;
     const chatOf = `${provider}:${workspaceFolder ?? ''}`;
@@ -194,20 +226,6 @@ function useAgentChatState(
       .catch((err) => console.error('[Agent] Could not open the last chat:', err))
       .finally(() => setLoading(false));
   }, [workspaceFolder, provider, ready, showChat]);
-
-  useEffect(() => {
-    const api = window.electronAPI?.agent;
-    setModels(null);
-    if (!api?.getModels || !ready) return;
-    let stale = false;
-    api.getModels(workspaceFolder, getAgentMainContext()).then(
-      (list) => !stale && setModels(list),
-      () => !stale && setModels([])
-    );
-    return () => {
-      stale = true;
-    };
-  }, [workspaceFolder, provider, ready]);
 
   useEffect(() => {
     return window.electronAPI?.agent?.onEvent?.((event) => {
@@ -235,7 +253,7 @@ function useAgentChatState(
       const prompt = writeMessage(text, review.comments);
       if (!api?.send || runRef.current || !prompt) return;
       viewRef.current += 1;
-      const run = { view: viewRef.current, ctx: getAgentMainContext() };
+      const run = { view: viewRef.current, ctx: { ...getAgentMainContext(), modelId: model } };
       runRef.current = run;
       setRunning(true);
       review.clear();
@@ -252,7 +270,7 @@ function useAgentChatState(
         if (settingsChangedRef.current) reloadSettings();
       }
     },
-    [workspaceFolder, agentMode, reloadSettings, review]
+    [workspaceFolder, agentMode, model, reloadSettings, review]
   );
 
   // A project made from the start page begins with the request typed there. If no agent can take it
@@ -288,7 +306,9 @@ function useAgentChatState(
   );
 
   const newChat = useCallback(() => {
-    if (!runRef.current) showChat('', []);
+    if (runRef.current) return;
+    showChat('', []);
+    setChatModel(null);
   }, [showChat]);
 
   const refreshSessions = useCallback(async () => {
@@ -306,7 +326,9 @@ function useAgentChatState(
       const view = viewRef.current;
       try {
         const history = await window.electronAPI?.agent?.loadSession?.(id, workspaceFolder, getAgentMainContext());
-        if (history && viewRef.current === view) showChat(history.sessionId, history.items);
+        if (!history || viewRef.current !== view) return;
+        showChat(history.sessionId, history.items);
+        setChatModel(null);
       } catch (err) {
         const message = err instanceof Error ? err.message : String(err);
         if (viewRef.current === view) setItems((prev) => applyAgentEvent(prev, { type: 'error', message }));
@@ -323,15 +345,12 @@ function useAgentChatState(
   );
 
   const chooseModel = useCallback(
-    (id: string) =>
-      saveSettings({ agentChosen: true, agentModels: { ...readGlobalSettings().agentModels, [provider]: id } }),
-    [provider, saveSettings]
+    (id: string) => {
+      setChatModel(id);
+      saveSettings({ agentChosen: true });
+    },
+    [saveSettings]
   );
-
-  // A model can disappear from an account. Go back to the agent's default instead of failing.
-  useEffect(() => {
-    if (model && models && models.length > 0 && !models.some((m) => m.id === model)) chooseModel('');
-  }, [model, models, chooseModel]);
 
   const checkAgain = useCallback(() => void check(true), [check]);
   const modelLabel = model ? (models?.find((m) => m.id === model)?.label ?? model.split('/').pop() ?? model) : '';
