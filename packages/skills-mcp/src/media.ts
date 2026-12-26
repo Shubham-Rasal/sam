@@ -4,8 +4,10 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-export const HOME = homedir();
+const HOME = homedir();
 export const SAM_HOME = process.env.SAM_HOME ?? join(HOME, '.sam');
+/** Where the bundled skills live, next to src/ and dist/. */
+export const SKILLS_DIR = process.env.SAM_SKILLS ?? join(import.meta.dirname, '..', 'skills');
 
 export function expand(p: string): string {
   return resolve(p.startsWith('~/') ? join(HOME, p.slice(2)) : p);

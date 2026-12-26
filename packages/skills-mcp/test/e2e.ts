@@ -89,7 +89,7 @@ const rpc = (method: string, params: any = {}) =>
     proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params: { ...params, _meta: env } }) + '\n');
   });
 const disc = await rpc('server/discover');
-ok(disc.result?.supportedVersions?.includes('2026-07-28') || disc.result, 'server/discover answers');
+ok(disc.result?.supportedVersions?.includes('2026-07-28'), 'server/discover answers');
 
 async function asTask(name: string, args: any, maxS = 300) {
   const r = await rpc('tools/call', { name, arguments: args });
