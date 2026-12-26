@@ -367,4 +367,4 @@ The Next.js marketing site lives under `apps/site/`. See `apps/site/README.md` f
 
 ## License
 
-MIT — see the repository metadata for the full license text.
+Sam is available under the [MIT License](LICENSE). Third-party assets and separately licensed components retain their own terms.
