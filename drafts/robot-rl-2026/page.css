@@ -1,0 +1,22 @@
+
+:root{--ground:#FAFAFC;--stone:#F4F0F8;--ink:#17131D;--mute:#6b6478;--fire:#6B36F0}
+*{box-sizing:border-box}body{margin:0;background:var(--ground);color:var(--ink);font:400 16px/1.5 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+.w{max-width:1360px;margin:auto;padding:0 clamp(18px,3.2vw,48px)}h1,h2,h3,h4{font-family:'Instrument Sans',sans-serif;font-weight:500;letter-spacing:-.025em;line-height:1.08;margin:0;text-wrap:balance}
+.m,code,time{font-family:'Space Mono',monospace;letter-spacing:0}
+header.w{padding-block:72px 40px}h1{font-size:clamp(38px,6vw,84px)}header p{max-width:62ch;font-size:18px;margin:22px 0 0}
+dl{display:flex;flex-wrap:wrap;gap:12px 44px;margin:32px 0 0}dt{font-size:13px;color:var(--mute)}dd{margin:0;font-family:'Space Mono',monospace}
+.bar{display:flex;height:76px;position:sticky;top:0;z-index:3}.bar a{min-width:0;padding:10px;text-decoration:none;display:flex;flex-direction:column;justify-content:space-between;overflow:hidden}.bar b{font:500 14px/1.1 'Instrument Sans';white-space:nowrap}.bar i{font:12px 'Space Mono'}.bar a:focus-visible,button:focus-visible{outline:3px solid #6B36F0;outline-offset:2px}
+.act{padding-top:56px;scroll-margin-top:60px}h3{font-size:30px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}h3 span{width:22px;height:22px}h3 time{font-size:14px;color:var(--mute)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr));gap:32px 24px;margin-top:22px}figure{margin:0}figure button{all:unset;display:block;width:100%;cursor:zoom-in;outline:1px solid #17131D18}figure img{display:block;width:100%;height:auto}
+figcaption p{margin:4px 0 0;color:#3b3945;font-size:15px}figcaption .m{display:flex;gap:14px;font-size:13px;margin:12px 0 5px;color:var(--mute);align-items:center}em{font-style:normal;background:#FF92DD;color:var(--ink);padding:0 7px}h4{font-size:20px}
+.guide{margin-top:96px;padding:72px 0 88px;background:#F4F0F8}h2{font-size:clamp(32px,4.4vw,58px)}.guide h3{margin:60px 0 18px;font-size:28px}.guide p{max-width:68ch}
+ul.sw{list-style:none;margin:0 0 26px;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:18px 14px}.sw span{display:block;height:92px;box-shadow:inset 0 0 0 1px #17131D14;margin-bottom:8px}.sw b{font-weight:500;display:block}.sw code{font-size:13px;display:block}.sw small{color:var(--mute);font-size:13px}
+.ty{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr);gap:8px 40px;border-top:1px solid #17131D1f;padding:22px 0;align-items:center}.ty>div:first-child{overflow-wrap:anywhere}.ty p{margin:0;font-size:15px}
+.s1{font:500 clamp(48px,9vw,128px)/.95 'Instrument Sans';letter-spacing:-.045em}.s2{font:500 clamp(26px,3.4vw,46px)/.95 'Instrument Sans';letter-spacing:-.03em}.tags{display:flex;font:22px 'Space Mono'}.tags span{padding:9px 16px}.s4{font:500 21px/1.35 Inter}.s4 small{display:block;font:400 17px/1.4 Inter;color:#767470}
+.sp{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}.sp img{width:84px;image-rendering:pixelated}.sp.f{margin-top:22px;gap:28px;background:var(--ground);padding:22px}.sp.f img{width:auto;height:78px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:26px 44px}.two h4{margin-bottom:6px}.two p{margin:0;font-size:15px}
+table{border-collapse:collapse;width:100%;font-size:15px}td,th{text-align:left;padding:12px 18px 12px 0;border-top:1px solid #17131D1f;vertical-align:top}th{font-weight:600}.tw{overflow-x:auto}
+dialog{padding:0;border:0;max-width:min(96vw,1700px);width:96vw;background:none}dialog img{width:100%;display:block}dialog::backdrop{background:#17131Dd9}
+@media(max-width:760px){.ty{grid-template-columns:1fr}.bar b{display:none}.bar{height:44px}.bar a{justify-content:center;padding:4px}.bar i{font-size:11px}header.w{padding-top:44px}}
+.why{color:var(--mute)}a{color:#5422C6}table.src td:nth-child(1){white-space:nowrap;font-family:'Space Mono',monospace;font-size:13px}table.src td:nth-child(2){min-width:260px}.k{display:inline-block;padding:1px 8px;font-size:13px;white-space:nowrap}h2+p{margin-top:16px;font-size:18px}.cut{display:inline-block;background:#FF5A4F;color:#fff;padding:0 7px}
+.guide~.w h3,.w>h3{margin-top:56px;margin-bottom:16px}h2+h3{margin-top:36px!important}

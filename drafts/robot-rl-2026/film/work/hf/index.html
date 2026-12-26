@@ -1,0 +1,21 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Robots 2026: a year of trial and error</title>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&family=Inter:wght@400;500;600;700&family=Space+Mono&display=block" rel="stylesheet">
+<style>
+html,body{margin:0;background:#FAFAFC}
+#main{position:relative;width:1920px;height:1080px;overflow:hidden;background:#FAFAFC}
+.u{position:absolute;left:0;top:0;width:1000px;height:562.5px;transform:scale(1.92);transform-origin:0 0}
+.u *{position:absolute;box-sizing:border-box}
+.t{white-space:pre;line-height:1}.t span{position:relative;display:inline-block}
+.d{font-family:'Instrument Sans';font-weight:500}.i{font-family:Inter;font-weight:500}.m{font-family:'Space Mono'}
+img{image-rendering:pixelated}
+</style></head><body>
+<div id="main" data-composition-id="main" data-start="0" data-duration="76.8" data-width="1920" data-height="1080" data-fps="25"><audio id="score" src="score/score.wav" data-start="0" data-duration="76.8" data-track-index="1" data-volume="1"></audio></div>
+<script src="gsap.min.js"></script><script src="art.js"></script><script src="draw.js"></script><script src="lib.js"></script><script src="film.js"></script>
+<script>
+window.__timelines=window.__timelines||{};
+const FILM=_s*B,stage=document.getElementById('main'),clock={t:0};
+const tl=gsap.timeline({paused:true});
+tl.to(clock,{t:FILM,duration:FILM,ease:'none',onUpdate:()=>window.__ready&&seekFilm(clock.t)},0);
+// text is measured while building, so the fonts have to be in first
+window.__built=Promise.all(['400 20px "Instrument Sans"','500 20px "Instrument Sans"','600 20px "Instrument Sans"','400 20px Inter','500 20px Inter','20px "Space Mono"'].map(f=>document.fonts.load(f))).then(()=>{buildFilm(stage);window.__ready=1;seekFilm(clock.t);window.__timelines.main=tl;document.body.dataset.ready=1});
+</script></body></html>

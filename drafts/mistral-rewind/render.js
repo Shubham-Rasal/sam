@@ -1,0 +1,5 @@
+// node render.js [ids...]  -> frames/*.png at 1920x1080
+const P=require('/Users/bluequbit/dev/sam/node_modules/puppeteer-core');const path=require('path');
+(async()=>{const b=await P.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:'new',args:['--allow-file-access-from-files']});const p=await b.newPage();p.on('console',m=>m.type()=='error'&&console.log(m.text()));p.on('pageerror',e=>console.log('ERR',e.message));await p.setViewport({width:1920,height:1080});
+await p.goto('file://'+path.join(__dirname,'frames.html'),{waitUntil:'networkidle0',timeout:40000});await p.waitForSelector('body[data-ready]',{timeout:10000});await p.evaluate(()=>Promise.all([...document.images].map(i=>i.decode().catch(()=>console.error('img',i.src)))));
+let ids=process.argv.slice(2);if(!ids.length)ids=await p.$$eval('.f',a=>a.map(x=>x.id));for(const i of ids)await(await p.$('#'+i)).screenshot({path:path.join(__dirname,'frames',i+'.png')});console.log(ids.length,'frames');await b.close()})()
