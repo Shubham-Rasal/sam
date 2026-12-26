@@ -131,3 +131,6 @@ export async function loudness(path: string, signal?: AbortSignal) {
 
 export const VIDEO_EXT = /\.(mp4|mov|m4v|mkv|webm|avi|mts|mxf)$/i;
 export const AUDIO_EXT = /\.(wav|mp3|m4a|aac|flac|ogg)$/i;
+
+/** Append to a scale filter that ends in a JPEG: JPEG is BT.601 full range, HD video is BT.709, and ffmpeg does not convert by itself. */
+export const TO_JPEG = ':out_color_matrix=bt601:out_range=pc';

@@ -8,13 +8,25 @@ It uses two MCP extensions:
 
 - **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `talking-cut`,
   `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `motion-film`,
-  `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
+  `cinetic`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
   installing the server installs the skills. In Claude Code they appear as `sam:<skill>`.
 - **Tasks** (`io.modelcontextprotocol/tasks`): transcribing, cutting, checking and rendering return a task
   right away and run in the background; Claude Code polls them and shows progress in `/tasks`. Clients
   without the extension just wait for the result.
 
 ## Install
+
+On a Mac with [Homebrew](https://brew.sh), one command sets up everything:
+
+```bash
+curl -fsSL https://sam.shubhamrasal.com/install.sh | bash
+```
+
+It adds only what is missing (Node, `ffmpeg`, `whisper-cpp`, a 574 MB speech model, HyperFrames), then connects Sam to
+Claude Code and Codex. It never uses `sudo` and leaves an existing `sam` connection as it is. Add `-s -- --check` after
+`bash` to see what is missing without changing anything. The script is `apps/site/public/install.sh`.
+
+### By hand
 
 Needs Node 22.19+, `ffmpeg`, `whisper-cpp` and (for graphics) the HyperFrames CLI.
 
@@ -48,7 +60,7 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 | `read_skill` | Reads a skill as text, for agents that don't support skills over MCP |
 | `sam_status` | Checks ffmpeg, whisper, model, HyperFrames, Chrome; prints install commands |
 | `set_clips_folder`, `list_footage`, `probe_media` | Find and inspect footage |
-| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit; `template: "known-face-reel"` adds the Remotion reel |
+| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
 | `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, crops that find the face; writes an edit map on the export clock |
@@ -79,6 +91,13 @@ project (33 scenes, captions, a sound kit, an editorial check) in `skills/known-
 music and raw effect layers are made with the person's own ElevenLabs account, or recorded, and kept on their computer.
 It needs Node 22.18+; Remotion is free for individuals and companies of up to three people.
 
+## Cinetic launch films
+
+The `cinetic` skill draws launch films and feature reveals at 1080p60 in Python with
+[Cinetic Studio v3](https://github.com/Leonxlnx/cinetic) by Leonxlnx, bundled in
+`skills/cinetic/templates/cinetic` with a small starter film. It needs Python 3.13 and about 220 MB of packages, set up
+per project.
+
 ## Develop
 
 To run it from a checkout:
@@ -103,4 +122,5 @@ cancel, unknown id) on a generated clip. `npx tsx scripts/call.ts <tool> '<json>
 
 ## Licence
 
-MIT. Skills and code are original. Stock footage and recorded sound effects are not included; `make_sfx` synthesizes a basic effect kit.
+MIT. Skills and code are original, except Cinetic Studio (MIT, © 2026 Leonxlnx) and the Geist font (SIL Open Font License),
+whose licences are in `skills/cinetic/templates/cinetic`. Stock footage and recorded sound effects are not included; `make_sfx` synthesizes a basic effect kit.

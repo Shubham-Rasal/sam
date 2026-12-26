@@ -23,6 +23,14 @@ most explainers: `whoosh-short`, `whoosh-long`, `pop`, `click-soft`, `impact-bas
 For a reel where effects carry the edit, those five sounds are too plain: `known-face-reel` comes with a kit of 27
 layered effects and how to place them.
 
+## A film with no voice
+
+`make_score` composes an original bed on the film's beat grid and places effects on its cues; nothing is
+downloaded. Sections in beats set the energy (0 silence to 4 full tune): start low, go up a level every 8-16
+beats, use a beat or less of 0 right before the biggest cut, and give `end` the beat of the last line. If the
+effects bury the music or vanish, change `sfx_db` by 2-3 dB. You cannot hear it: check `music.wav` against
+`sfx.wav` with `measure_loudness`, and say it was measured, not listened to.
+
 ## Placement
 
 | Moment | Sound | Volume (0-1) |

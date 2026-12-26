@@ -3,7 +3,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { need, probe, run } from './media.js';
+import { need, probe, run, TO_JPEG } from './media.js';
 import { round, type Word } from './transcript.js';
 
 export type Box = [number, number, number, number];
@@ -118,7 +118,7 @@ export async function stillsSheet(video: string, duration: number, signal?: Abor
   const tmp = mkdtempSync(join(tmpdir(), 'sam-sheet-'));
   try {
     const img = join(tmp, 'sheet.jpg');
-    await run(need('ffmpeg'), ['-hide_banner', '-y', '-i', video, '-an', '-vf', `fps=${n}/${duration.toFixed(2)},scale=384:-2,tile=5x${Math.ceil(n / 5)}`, '-frames:v', '1', '-q:v', '4', img], { signal });
+    await run(need('ffmpeg'), ['-hide_banner', '-y', '-i', video, '-an', '-vf', `fps=${n}/${duration.toFixed(2)},scale=384:-2${TO_JPEG},tile=5x${Math.ceil(n / 5)}`, '-frames:v', '1', '-q:v', '4', img], { signal });
     return readFileSync(img);
   } finally {
     rmSync(tmp, { recursive: true, force: true });

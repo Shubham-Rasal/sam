@@ -7,15 +7,20 @@ import * as z from 'zod';
 import { capturePage, renderStill } from './browser.js';
 import { cut } from './cut.js';
 import { makeSfx } from './sfx.js';
+import { EFFECTS, makeScore } from './score.js';
 import { analyze, stillsSheet } from './analyze.js';
-import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, VIDEO_EXT, whisperModel } from './media.js';
+import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, TO_JPEG, VIDEO_EXT, whisperModel } from './media.js';
 import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
 import { errorResult, runJob, type CallToolResult } from './tasks.js';
 
 const SKILLS = process.env.SAM_SKILLS ?? join(import.meta.dirname, '..', 'skills');
 const OVERLAY_KIT = join(SKILLS, 'explainer-graphics', 'templates', 'overlay_kit.py');
 /** Whole starter projects that new_project can put in work/: template name -> folder it becomes. */
-const TEMPLATES = { 'known-face-reel': 'reel' } as const;
+const TEMPLATES = { 'known-face-reel': 'reel', cinetic: 'cinetic' } as const;
+const TEMPLATE_START = {
+  'known-face-reel': 'Read its README.md, then npm install there.',
+  cinetic: 'Set up its Python environment as the cinetic skill says.',
+} as const;
 
 const text = (t: string, structured?: Record<string, unknown>): CallToolResult => ({
   content: [{ type: 'text', text: t }],
@@ -191,7 +196,7 @@ export function registerTools(mcp: McpServer) {
         name: z.string().regex(/^[\w .-]+$/).describe('Short folder name, e.g. "rsa-explainer"'),
         sources: z.array(z.string()).default([]).describe('The clips this video is made from. Leave out for a film made from scratch (motion-film).'),
         root: z.string().optional().describe('Where to create it. Default: a sam/ folder next to the first source, or ~/Movies/sam when there is no source.'),
-        template: z.enum(Object.keys(TEMPLATES) as [keyof typeof TEMPLATES]).optional().describe('Start from a ready-made project: "known-face-reel" puts the Remotion reel in work/reel (read that skill first). An existing copy is left alone.'),
+        template: z.enum(Object.keys(TEMPLATES) as [keyof typeof TEMPLATES]).optional().describe('Start from a ready-made project: "known-face-reel" puts the Remotion reel in work/reel, "cinetic" puts the Cinetic film kit in work/cinetic (read that skill first). An existing copy is left alone.'),
       }),
     },
     async ({ name, sources, root, template }) => {
@@ -216,9 +221,9 @@ export function registerTools(mcp: McpServer) {
         const fresh = !existsSync(to);
         if (fresh) {
           cpSync(join(SKILLS, template, 'templates', basename(to)), to, { recursive: true });
-          writeFileSync(join(to, '.gitignore'), 'node_modules\nout\nmodels\n.DS_Store\n');
+          writeFileSync(join(to, '.gitignore'), 'node_modules\nout\nmodels\n.venv\n__pycache__\n.DS_Store\n');
         }
-        started = `\n${template}: ${to}${fresh ? '' : ' (already there, not changed)'}. Read its README.md, then npm install there.`;
+        started = `\n${template}: ${to}${fresh ? '' : ' (already there, not changed)'}. ${TEMPLATE_START[template as keyof typeof TEMPLATES]}`;
       }
       return text(`Project at ${dir}\nsources: ${linked.join(', ') || 'none (made from scratch)'}\ngraphics kit: ${kit}${started}\nPut transcripts and cuts in work/, finished videos in exports/ (v1.mp4, v2.mp4, ...).`, { dir, sources: linked });
     },
@@ -351,21 +356,23 @@ export function registerTools(mcp: McpServer) {
         times: z.array(z.number().min(0)).max(12).optional(),
         count: z.number().int().min(1).max(12).default(6),
         width: z.number().int().min(160).max(1280).default(640),
-        every: z.number().min(0.1).optional().describe('Contact sheets instead: one frame every this many seconds, tiled left to right'),
+        every: z.number().min(0.02).optional().describe('Contact sheets instead: one frame every this many seconds, tiled left to right. At most 96 frames (192 for vertical video) a call.'),
+        from: z.number().min(0).optional().describe('With every: start here (s). Use from/to with a small every to step through a transition frame by frame.'),
+        to: z.number().positive().optional().describe('With every: stop here (s)'),
       }),
       annotations: { readOnlyHint: true },
     },
-    async ({ path, times, count, width, every }) => {
+    async ({ path, times, count, width, every, from, to }) => {
       const f = exists(path);
       const p = await probe(f);
-      if (every) return { content: await contactSheets(f, p.duration, every, (p.width ?? 0) < (p.height ?? 0)) };
+      if (every) return { content: await contactSheets(f, p.duration, every, (p.width ?? 0) < (p.height ?? 0), from, to) };
       const ts = times?.length ? times : Array.from({ length: count }, (_, i) => ((i + 0.5) * p.duration) / count);
       const tmp = mkdtempSync(join(tmpdir(), 'sam-frames-'));
       try {
         const content: Array<Record<string, unknown>> = [];
         for (const [i, t] of ts.entries()) {
           const img = join(tmp, `${i}.jpg`);
-          await run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', String(Math.min(t, Math.max(0, p.duration - 0.05))), '-i', f, '-frames:v', '1', '-vf', `scale=${width}:-2`, '-q:v', '4', img]);
+          await run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', String(Math.min(t, Math.max(0, p.duration - 0.05))), '-i', f, '-frames:v', '1', '-vf', `scale=${width}:-2${TO_JPEG}`, '-q:v', '4', img]);
           content.push({ type: 'text', text: `${t.toFixed(2)} s` });
           content.push({ type: 'image', data: readFileSync(img).toString('base64'), mimeType: 'image/jpeg' });
         }
@@ -388,6 +395,36 @@ export function registerTools(mcp: McpServer) {
       const files = await makeSfx(expand(out_dir));
       return text(Object.entries(files).map(([k, v]) => `${k}: ${v}`).join('\n'), { sfx_kit: files });
     },
+  );
+
+  tool(
+    'make_score',
+    {
+      title: 'Compose a soundtrack locked to the film',
+      description: `Compose an original instrumental bed on a beat grid and place sound effects on the film's cues, on this computer: nothing is downloaded or licensed, and the same input gives the same file. Sections set the energy in beats (0 silence, 1 plucks, 2 + drums and bass, 3 + chords, 4 + lead tune), so the music builds, stops dead on a hard cut and resolves on the last line. Writes music.wav, sfx.wav and score.wav (mastered to -14 LUFS); place score.wav as the film's one <audio>. For films with no voice. Effects: ${Object.keys(EFFECTS).join(', ')}. Runs as a task.`,
+      inputSchema: z.object({
+        out_dir: z.string().describe('e.g. <project>/work/score'),
+        bpm: z.number().min(60).max(200).describe('Pick one whose beat is a whole number of frames: 125 at 25 fps, 120 at 30 fps, 125 at 50 fps'),
+        duration: z.number().positive().max(600).describe('Film length, seconds'),
+        sections: z.array(z.object({ from: z.number(), to: z.number(), level: z.number().int().min(0).max(4) })).min(1).describe('Energy per stretch, in beats. Change level on a multiple of 4.'),
+        end: z.number().optional().describe('Beat of the final chord (the last line or the logo). The music rings out from there.'),
+        cues: z.array(z.object({ t: z.number().min(0), name: z.string(), gain: z.number().min(0).max(1.5).optional(), step: z.number().optional() })).optional().describe('Effects: t in seconds, name, gain 0-1, step (climb a scale)'),
+        cues_json: z.string().optional().describe('Or a JSON file with that array (or {"cues": [...]}), written by the build script'),
+        key: z.number().int().default(60).describe('Home key as a MIDI note (60 = C)'),
+        sfx_db: z.number().default(0).describe('Effects level against the music, dB'),
+        lufs: z.number().default(-14),
+      }),
+    },
+    async (a, ctx) =>
+      runJob(ctx, 'score', async (job) => {
+        let cues = a.cues ?? [];
+        if (a.cues_json) {
+          const j = JSON.parse(readFileSync(exists(a.cues_json), 'utf8'));
+          cues = [...cues, ...(Array.isArray(j) ? j : (j.cues ?? []))];
+        }
+        const r = await makeScore(expand(a.out_dir), { bpm: a.bpm, duration: a.duration, sections: a.sections, cues, end: a.end, key: a.key, sfxDb: a.sfx_db, lufs: a.lufs }, job.signal);
+        return text(`score: ${r.files.score} (${r.loudness.lufs} LUFS, true peak ${r.loudness.truePeak} dBFS, ${r.effects} effects)\nmusic only: ${r.files.music}\neffects only: ${r.files.sfx}`, r as any);
+      }),
   );
 
   tool(
@@ -475,7 +512,7 @@ export function registerTools(mcp: McpServer) {
           for (const x of rows) {
             const d = x.e - x.s;
             for (const t of [x.s + Math.min(0.7, d * 0.3), x.s + d / 2, x.e - Math.min(0.45, d * 0.2)]) {
-              await run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', Math.max(0, Math.min(t, p.duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cellW}:-2`, '-q:v', '4', join(tmp, `s${i}_${String(n++).padStart(3, '0')}.jpg`)]);
+              await run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', Math.max(0, Math.min(t, p.duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cellW}:-2${TO_JPEG}`, '-q:v', '4', join(tmp, `s${i}_${String(n++).padStart(3, '0')}.jpg`)]);
             }
           }
           const sheet = join(tmp, `sheet${i}.jpg`);
@@ -663,17 +700,20 @@ export function registerTools(mcp: McpServer) {
 }
 
 /** The whole video as tiled frames, 16 to a sheet (32 for vertical), at most 6 sheets; times are listed, not burned in. */
-async function contactSheets(f: string, duration: number, every: number, portrait: boolean) {
+async function contactSheets(f: string, duration: number, every: number, portrait: boolean, from = 0, to = duration) {
+  const end = Math.min(to, duration);
+  if (from >= end) throw new Error(`from (${from}) must be before to (${end})`);
   const [cols, rows, cell] = portrait ? [8, 4, 216] : [4, 4, 480];
-  const step = Math.max(every, duration / (cols * rows * 6));
-  const times = Array.from({ length: Math.max(1, Math.ceil(duration / step - 1e-6)) }, (_, i) => i * step);
+  const step = Math.max(every, (end - from) / (cols * rows * 6));
+  const times = Array.from({ length: Math.max(1, Math.ceil((end - from) / step - 1e-6)) }, (_, i) => from + i * step);
   const tmp = mkdtempSync(join(tmpdir(), 'sam-sheet-'));
   try {
     const content: Array<Record<string, unknown>> = [];
+    if (step > every + 1e-6) content.push({ type: 'text', text: `Showing one frame every ${step.toFixed(2)} s, not ${every}: six sheets is the most one call returns. Pass from/to for a closer look.` });
     for (let s = 0; s * cols * rows < times.length; s++) {
       const page = times.slice(s * cols * rows, (s + 1) * cols * rows);
-      for (const [i, t] of page.entries())
-        await run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', Math.min(t, Math.max(0, duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cell}:-2`, '-q:v', '4', join(tmp, `s${s}_${String(i).padStart(3, '0')}.jpg`)]);
+      await Promise.all(page.map((t, i) =>
+        run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', Math.min(t, Math.max(0, duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cell}:-2${TO_JPEG}`, '-q:v', '4', join(tmp, `s${s}_${String(i).padStart(3, '0')}.jpg`)])));
       const sheet = join(tmp, `sheet${s}.jpg`);
       await run(need('ffmpeg'), ['-hide_banner', '-y', '-framerate', '1', '-i', join(tmp, `s${s}_%03d.jpg`), '-vf', `tile=${cols}x${rows}:padding=6:color=black`, '-frames:v', '1', '-q:v', '4', sheet]);
       content.push({ type: 'text', text: `${cols} across, left to right then down: ${page.map((t) => t.toFixed(2)).join(', ')} s` });
