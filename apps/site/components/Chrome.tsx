@@ -2,6 +2,7 @@ import Link from "next/link";
 import { SETUP_PROMPT } from "@/lib/agents";
 import { DMG_URL, RELEASES_URL } from "@/lib/links";
 import { CopyButton } from "./Connect";
+import { Landscape } from "./Landscape";
 import { SamLogo } from "./SamLogo";
 
 export function DownloadButton() {
@@ -32,17 +33,15 @@ function Brand() {
 export function Nav() {
   return (
     <header className="nav">
-      <Link href="/" className="glass nav-logo"><Brand /></Link>
-      <nav className="glass nav-links" aria-label="Primary">
+      <Link href="/" className="nav-logo"><Brand /></Link>
+      <nav className="nav-links" aria-label="Primary">
         <Link href="/#try">Try it</Link>
         <Link href="/#agent">For your agent</Link>
         <Link href="/#mac">For Mac</Link>
         <Link href="/blog">Guides</Link>
         <Link href="/#faq">FAQ</Link>
       </nav>
-      <div className="glass nav-end">
-        <Link className="btn btn-small" href="/#agent">Install Sam</Link>
-      </div>
+      <Link className="nav-end" href="/#agent">Install Sam</Link>
     </header>
   );
 }
@@ -50,7 +49,9 @@ export function Nav() {
 /** The closing panel, with the footer inside it. */
 export function Closing() {
   return (
-    <footer className="mist closing">
+    <footer className="closing">
+      <Landscape name="dusk" />
+      <SamLogo className="closing-mark" />
       <h2>
         You talk. <em>Sam edits.</em>
       </h2>
@@ -59,23 +60,14 @@ export function Closing() {
         <DownloadButton />
       </div>
       <div className="footer">
-        <div>
-          <span className="footer-brand"><Brand /></span>
-          <small>© 2026 Sam</small>
-        </div>
-        <nav aria-label="Sam">
-          <b>Sam</b>
-          <Link href="/#agent">For your agent</Link>
-          <Link href="/#mac">For Mac</Link>
-          <a href={RELEASES_URL}>All versions</a>
-        </nav>
-        <nav aria-label="More">
-          <b>More</b>
-          <Link href="/#demo">Watch demo</Link>
+        <span className="footer-brand"><Brand /></span>
+        <nav aria-label="Footer">
           <Link href="/blog">Guides</Link>
           <Link href="/about">About</Link>
+          <a href={RELEASES_URL}>All versions</a>
           <a href="https://x.com/bluequbit" target="_blank" rel="noopener noreferrer">X</a>
         </nav>
+        <small>© 2026 Sam</small>
       </div>
     </footer>
   );

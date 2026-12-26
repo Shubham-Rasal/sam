@@ -32,4 +32,7 @@ The per-agent setup commands are in `lib/agents.ts`.
 - `public/images/editor.webp`: Mac app screenshot (from `editor.png`).
 - `public/images/og.png`: 1200x630 share image.
 
+- `public/landscapes/`: photos behind the hero (`field`), "Sam works on your computer" (`night`) and the closing panel (`dusk`), each with a `-small` copy for phones. CC0, from Wikimedia Commons: [field](https://commons.wikimedia.org/wiki/File:Golden_meadow_in_the_mountains_(Unsplash).jpg) by Keghan Crossland, [night](https://commons.wikimedia.org/wiki/File:Stars_over_the_mountain_(Unsplash).jpg) by Aperture Vintage, [dusk](https://commons.wikimedia.org/wiki/File:Pink_sunset_over_a_river_town_(Unsplash).jpg) by MontyLov.
+- `app/fonts/AlloVariable.woff2`: Allo Variable by Josh Puckett, cut down for the web. SIL Open Font License, in `app/fonts/OFL.txt`.
+
 The example clips are free-licence Pexels footage (30285474, 8135594, 8936261).
