@@ -58,7 +58,7 @@ export function Headline() {
         <span>Edit</span>
         <Switch kind="videos" label={v.name} next={() => { setTheirs(true); setVideo((video + 1) % VIDEOS.length); }}>
           <span className="shots">
-            {v.shots.map((s) => <Image key={s} src={`/samples/${s}.webp`} alt="" width={90} height={160} unoptimized />)}
+            {v.shots.map((s) => <Image key={s} src={`/thumbs/${s}.webp`} alt="" width={90} height={160} loading="eager" unoptimized />)}
           </span>
           {v.name}
         </Switch>

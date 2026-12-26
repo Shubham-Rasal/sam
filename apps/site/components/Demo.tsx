@@ -34,7 +34,7 @@ export function Demo() {
         controls={sound}
         loop
         playsInline
-        preload="metadata"
+        preload="none"
       />
       {!sound && (
         <button

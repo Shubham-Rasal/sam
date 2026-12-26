@@ -1,18 +1,21 @@
-/** A photo behind a section. Files: public/landscapes/<name>.webp and <name>-small.webp; credits in the README. */
+/** Keep the mobile crop small even on high-density screens. */
 export function Landscape({ name, eager = false }: { name: "field" | "night" | "dusk"; eager?: boolean }) {
+  const base = `/landscapes/${name}`;
   return (
     <div className="canvas" aria-hidden>
-      {/* A plain img, because next/image writes no srcset for a static export. */}
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        className="landscape"
-        src={`/landscapes/${name}.webp`}
-        srcSet={`/landscapes/${name}-small.webp 1200w, /landscapes/${name}.webp 2560w`}
-        sizes="(max-width: 740px) 1200px, max(130vw, 1700px)"
-        alt=""
-        loading={eager ? "eager" : "lazy"}
-        fetchPriority={eager ? "high" : "auto"}
-      />
+      <picture>
+        <source type="image/avif" media="(max-width: 740px)" srcSet={`${base}-1200.avif`} />
+        <source type="image/avif" srcSet={`${base}-1920.avif 1920w, ${base}-2560.avif 2560w`} sizes="100vw" />
+        <source media="(max-width: 740px)" srcSet={`${base}-small.webp`} />
+        {/* Static exports have no image optimization server. */}
+        <img
+          className="landscape"
+          src={`${base}.webp`}
+          alt=""
+          loading={eager ? "eager" : "lazy"}
+          fetchPriority={eager ? "high" : "auto"}
+        />
+      </picture>
     </div>
   );
 }

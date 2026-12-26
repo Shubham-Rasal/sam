@@ -162,9 +162,9 @@ export function Playground() {
               muted
               loop
               playsInline
-              preload="metadata"
+              preload="none"
             />
-            <video ref={drip} className="drip" data-on={onDrip} src="/media/drip.mp4" muted loop playsInline preload="metadata" aria-hidden />
+            <video ref={drip} className="drip" data-on={onDrip} src="/media/drip.mp4" muted loop playsInline preload="none" aria-hidden />
             {has("source") && time > 5.2 && (
               <p className="source">Start with a small pour. <mark>Let the coffee bloom for 30 seconds.</mark></p>
             )}

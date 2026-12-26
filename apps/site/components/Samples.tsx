@@ -21,6 +21,20 @@ export function Samples({ ids }: { ids: readonly SampleId[] }) {
   );
   const [ends, setEnds] = useState({ start: true, end: false });
 
+  // Video preload does not defer posters. Fetch only those near the viewport.
+  useEffect(() => {
+    const nearby = new IntersectionObserver((entries) => {
+      for (const { target, isIntersecting } of entries) {
+        if (!isIntersecting) continue;
+        const video = target as HTMLVideoElement;
+        if (video.dataset.poster) video.poster = video.dataset.poster;
+        nearby.unobserve(video);
+      }
+    }, { rootMargin: "400px" });
+    row.current?.querySelectorAll("video").forEach((video) => nearby.observe(video));
+    return () => nearby.disconnect();
+  }, []);
+
   useEffect(() => {
     const videos = [...(row.current?.querySelectorAll("video") ?? [])];
     if (!playing) return videos.forEach((v) => v.pause());
@@ -51,7 +65,7 @@ export function Samples({ ids }: { ids: readonly SampleId[] }) {
         {ids.map((id) => (
           <li key={id}>
             <div className="reel">
-              <video src={`/samples/${id}.mp4`} poster={`/samples/${id}.webp`} aria-label={`${SAMPLES[id].kind}: ${SAMPLES[id].ask}`} muted loop playsInline preload="none" />
+              <video src={`/samples/${id}.mp4`} data-poster={`/samples/${id}.webp`} aria-label={`${SAMPLES[id].kind}: ${SAMPLES[id].ask}`} muted loop playsInline preload="none" />
             </div>
             <b>{SAMPLES[id].kind}</b>
             <span>“{SAMPLES[id].ask}”</span>

@@ -58,7 +58,7 @@ export function Reel({ clip, label, captions = false, from = 0, to, progress = f
         muted
         loop
         playsInline
-        preload="metadata"
+        preload="none"
         onPlay={() => setPlaying(true)}
         onPause={() => setPlaying(false)}
       />

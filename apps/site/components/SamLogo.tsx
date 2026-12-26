@@ -11,10 +11,10 @@ export function SamLogo({
 }) {
   return (
     <Image
-      src="/sam-logo.png"
+      src="/thumbs/logo.webp"
       alt=""
-      width={1024}
-      height={1024}
+      width={144}
+      height={144}
       priority={priority}
       className={`object-contain ${className}`}
     />

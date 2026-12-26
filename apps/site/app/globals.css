@@ -39,7 +39,7 @@ main { overflow-x: clip; }
 
 /* Photos behind sections */
 .canvas { position: absolute; inset: 0; z-index: -1; overflow: hidden; }
-.landscape { width: 100%; max-width: none; height: 100%; object-fit: cover; }
+.landscape { display: block; width: 100%; max-width: none; height: 100%; object-fit: cover; }
 
 /* Buttons */
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 9px; min-height: 54px; padding: 0 25px; border-radius: 99px; background: var(--button); box-shadow: var(--button-shadow); color: #fff; font-size: 17px; font-weight: 540; white-space: nowrap; transition: background .2s, scale .26s var(--ease); }
@@ -73,7 +73,7 @@ main { overflow-x: clip; }
 
 /* Hero */
 .hero { position: relative; isolation: isolate; display: flex; flex-direction: column; align-items: center; margin-top: -84px; padding: 84px 0 calc(clamp(60px, 7vw, 130px) + var(--bend)); text-align: center; }
-.hero .canvas { -webkit-mask: linear-gradient(transparent 30px, rgb(0 0 0 / .08) 90px, rgb(0 0 0 / .28) 170px, rgb(0 0 0 / .58) 250px, rgb(0 0 0 / .85) 340px, #000 430px); mask: linear-gradient(transparent 30px, rgb(0 0 0 / .08) 90px, rgb(0 0 0 / .28) 170px, rgb(0 0 0 / .58) 250px, rgb(0 0 0 / .85) 340px, #000 430px); }
+.hero .canvas { background: url(data:image/webp;base64,UklGRuAAAABXRUJQVlA4INQAAACQBQCdASogABYAPxF0r1AsJyQisAgBgCIJagCdAB2XiDiiaaj+OsW0NR6GSHXpc5mi0N1IIAD7Tz2sgVHfIoH1sNaxpcLcM+EFZCJFf+6RE19NZ5L0wibJHHhWJgLYmYpf1odtoEpJNnFQ4xjZ23j0QJDlYI/2D0Sp4ANuwgB5xIZAS2it9SCoicCwRA+X9a5SIVsnpdTYhTNodZyEz2/s77kPjgwnRNeBzmm3xTKM0k9EkD/XKMhJZc0OgmttN7ZDr0EnE7DF7Eq10MhqkNztLGWgAA==) center bottom / cover; -webkit-mask: linear-gradient(transparent 30px, rgb(0 0 0 / .08) 90px, rgb(0 0 0 / .28) 170px, rgb(0 0 0 / .58) 250px, rgb(0 0 0 / .85) 340px, #000 430px); mask: linear-gradient(transparent 30px, rgb(0 0 0 / .08) 90px, rgb(0 0 0 / .28) 170px, rgb(0 0 0 / .58) 250px, rgb(0 0 0 / .85) 340px, #000 430px); }
 .hero .landscape { object-position: 50% 100%; }
 /* Keeps the words readable where the sky is deep blue. */
 .hero .canvas::after { content: ""; position: absolute; inset: 0 0 auto; height: 700px; background: radial-gradient(62% 56% at 50% 52%, rgb(255 255 255 / .62), rgb(255 255 255 / .34) 55%, transparent); }

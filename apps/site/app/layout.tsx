@@ -21,7 +21,7 @@ export const metadata: Metadata = {
   title,
   description,
   icons: {
-    icon: [{ url: "/sam-logo.png", type: "image/png" }],
+    icon: [{ url: "/thumbs/logo.webp", type: "image/webp" }],
     apple: [{ url: "/sam-logo.png", type: "image/png" }],
   },
   openGraph: {
