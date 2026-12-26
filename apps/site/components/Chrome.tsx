@@ -24,7 +24,7 @@ export function InstallButton() {
 function Brand() {
   return (
     <>
-      <SamLogo className="brand-mark" priority />
+      <SamLogo className="brand-mark" animated />
       Sam
     </>
   );
