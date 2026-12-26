@@ -113,7 +113,9 @@ function useAgentChatState(
   const [permission, setPermission] = useState<AgentPermission | null>(null);
   const [sessionId, setSessionId] = useState('');
   const [sessions, setSessions] = useState<AgentSessionSummary[] | null>(null);
-  const [models, setModels] = useState<AgentModel[] | null>(null);
+  const [catalog, setCatalog] = useState<{ provider: AgentProviderKind; models: AgentModel[] } | null>(null);
+  // Right after a switch the catalog is still the previous agent's. Checking the new model against it would reset it.
+  const models = catalog?.provider === provider ? catalog.models : null;
 
   const sessionRef = useRef('');
   /** Rises whenever another chat is shown, so an answer that arrives late is not put into it. */
@@ -197,12 +199,12 @@ function useAgentChatState(
 
   useEffect(() => {
     const api = window.electronAPI?.agent;
-    setModels(null);
+    setCatalog(null);
     if (!api?.getModels || !ready) return;
     let stale = false;
     api.getModels(workspaceFolder, getAgentMainContext()).then(
-      (list) => !stale && setModels(list),
-      () => !stale && setModels([])
+      (list) => !stale && setCatalog({ provider, models: list }),
+      () => !stale && setCatalog({ provider, models: [] })
     );
     return () => {
       stale = true;
