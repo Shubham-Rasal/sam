@@ -48,6 +48,13 @@ export interface JobContext {
 }
 
 const tasks = new Map<string, TaskRecord>();
+/** Every job in progress, task or inline, so all of them can be stopped when the client goes away. */
+const running = new Set<AbortController>();
+
+/** Stop every job: nobody is left to read the results, and an encode would otherwise run to its end. */
+export function abortJobs() {
+  for (const a of running) a.abort();
+}
 
 function sweep() {
   const cutoff = Date.now() - TASK_TTL_MS;
@@ -94,10 +101,19 @@ export async function runJob(
   const abort = new AbortController();
   const inline: JobContext = { signal: abort.signal, progress: () => {} };
   if (!clientAcceptsTasks(ctx)) {
+    // The client cancels the request itself (a timeout, the person pressing stop).
+    const request = (ctx as { mcpReq?: { signal?: AbortSignal } })?.mcpReq?.signal;
+    const stop = () => abort.abort();
+    if (request?.aborted) stop();
+    request?.addEventListener('abort', stop, { once: true });
+    running.add(abort);
     try {
       return await work(inline);
     } catch (e) {
       return errorResult(e);
+    } finally {
+      running.delete(abort);
+      request?.removeEventListener('abort', stop);
     }
   }
   sweep();
@@ -112,6 +128,7 @@ export async function runJob(
     abort,
   };
   tasks.set(t.taskId, t);
+  running.add(abort);
   const touch = (patch: Partial<TaskRecord>) => {
     if (t.status !== 'working') return; // terminal states never change
     Object.assign(t, patch, { lastUpdatedAt: new Date().toISOString() });
@@ -130,6 +147,8 @@ export async function runJob(
       if (abort.signal.aborted) return touch({ status: 'cancelled', statusMessage: `${label}: cancelled` });
       const message = e instanceof Error ? e.message : String(e);
       touch({ status: 'failed', statusMessage: `${label}: failed`, error: { code: -32603, message } });
+    } finally {
+      running.delete(abort);
     }
   });
   return { resultType: 'task', ...wire(t, 2000) };

@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
-import { attachTasks } from './tasks.js';
+import { abortJobs, attachTasks } from './tasks.js';
 import { registerSkillTool } from './skill-tool.js';
 import { registerTools } from './tools.js';
 
@@ -31,6 +31,15 @@ const skills = await loadSkills(SKILLS_DIR, {
   strict: false,
   onWarning: (w) => process.stderr.write(`sam: skill warning ${w.path}: ${w.message}\n`),
 });
+
+// The agent's session ended: stop its encodes and renders instead of finishing them for nobody.
+process.stdin.on('end', abortJobs);
+for (const [signal, code] of [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]] as const) {
+  process.once(signal, () => {
+    abortJobs();
+    setTimeout(() => process.exit(code), 300); // time to remove temporary folders
+  });
+}
 
 serveStdio(async () => {
   const mcp = new McpServer({ name: 'sam', version: VERSION }, { instructions: INSTRUCTIONS });

@@ -205,6 +205,20 @@ if (ex.result?.resultType === 'task') {
 const unk = await rpc('tasks/get', { taskId: 'nope' });
 ok(unk.error?.code === -32602, 'unknown task id -> -32602');
 
+// the session ends in the middle of an export: the encode stops with it
+const long = join(OUT, 'long.mp4');
+const longOut = join(OUT, 'abandoned.mp4');
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-stream_loop', '60', '-i', clip, '-c', 'copy', long]);
+const encoding = () => execFileSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').some((l) => /^\S*ffmpeg /.test(l) && l.includes(longOut));
+const until = async (want: boolean, s: number) => {
+  for (const end = Date.now() + s * 1000; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (encoding() === want) return true;
+  return false;
+};
+await rpc('tools/call', { name: 'export_for', arguments: { path: long, platform: 'youtube', out: longOut } });
+const began = await until(true, 20);
+proc.stdin.end();
+ok(began && (await until(false, 4)), 'an export stops when the session ends');
+
 proc.kill();
 console.log(failures ? `\n${failures} failure(s)` : '\nall passed');
 process.exit(failures ? 1 : 0);
