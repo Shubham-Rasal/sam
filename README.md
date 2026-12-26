@@ -1,6 +1,6 @@
 # SAM
 
-SAM is an **AI-assisted video editor and asset workspace** built with Electron, React, and Remotion. It combines a timeline-based editor with an OpenCode-driven agent, local SQLite storage, and FFmpeg-backed analysis.
+SAM is an **AI-assisted video editor and asset workspace** built with Electron, React, and Remotion. It combines a timeline-based editor with an agent sidebar (Claude Code, Codex or OpenCode), local SQLite storage, and FFmpeg-backed analysis.
 
 <img width="1510" height="948" alt="image" src="https://github.com/user-attachments/assets/43644e8f-aaa4-46aa-93b5-f7e5a031d688" />
 
@@ -29,7 +29,7 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 - Clip preview thumbnails
 
 **Captions & Overlays**
-- 11 caption presets: Default, Subtitles, Bubble, Minimal, Outline, Karaoke, Neon, Marker, Gradient, Glass, Sticker, Comic
+- 18 caption presets, from Subtitles and Karaoke to Comic, CTA pill and Lower third
 - Title cards and lower-thirds
 - Block or word-timed text modes
 - Custom fonts, positioning, and custom X/Y coordinates
@@ -39,7 +39,7 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 - Configurable duration in frames
 
 **Transitions**
-- 16 types: none, crossfade, fade, dissolve, slide (4 dirs), wipe (4 dirs), zoom, rotate, flip
+- 14 types: crossfade, fade, dissolve, slide (4 dirs), wipe (4 dirs), zoom, rotate, flip
 - Customizable duration
 
 **Audio**
@@ -54,22 +54,14 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 - Color grading: brightness (-1 to 1), contrast (0-2), saturation (0-2)
 
 **Export**
-- Aspect ratio presets: 16:9, 9:16, 1:1, Custom
-- Platform presets: YouTube, Instagram, Twitter/X
-- Hardware acceleration (VideoToolbox on macOS)
+- Aspect ratios: 16:9, 9:16, 1:1
 - Progress tracking
 
-### AI Agent (OpenCode Integration)
+### AI Agent
 
-SAM embeds an OpenCode agent as a chat assistant in the sidebar. The agent can:
+The chat sidebar runs the agent you pick in **Settings**: Claude Code, Codex or OpenCode. In Plan mode it can only look and suggest; in Edit mode it can:
 
-**Story Planning (Explore Mode)**
-- Analyze scripts and break into visual segments by topic shifts
-- Assign visual types: stock footage, infographic, motion graphic, existing clip
-- Generate search queries for footage sourcing
-- Attach clips from workspace, Pexels, or YouTube
-
-**Timeline Editing (Edit Mode)**
+**Timeline Editing**
 - Add, delete, split, trim, move clips
 - Add captions, overlays, and text clips
 - Set transitions and color grades
@@ -78,16 +70,9 @@ SAM embeds an OpenCode agent as a chat assistant in the sidebar. The agent can:
 
 **Media Intelligence**
 - Search local assets with semantic vector search
-- Search Pexels stock footage
-- Search and download YouTube clips with transcript timestamps
 - Web search and URL fetching for research
 - Whisper transcription (local, Metal GPU on Apple Silicon)
 - Gemini-powered video understanding (shot type, mood, lighting, tags)
-
-**Voiceover Generation**
-- Text-to-speech with ElevenLabs (paid) or Gemini (free)
-- Word-timed captions auto-generated and synced to timeline
-- One call generates audio + places on timeline + creates captions
 
 ### Asset Management
 
@@ -103,13 +88,6 @@ SAM embeds an OpenCode agent as a chat assistant in the sidebar. The agent can:
 - VLM image analysis and text extraction
 - Semantic embeddings with Transformers.js (Xenova/all-MiniLM-L6-v2)
 
-### Studio Mode (AI Content Generation)
-
-- Scene list with descriptions and camera motion
-- Image generation via Nano Banana (Gemini)
-- Per-scene voiceover with status tracking
-- Platform targeting and visual style specification
-
 ---
 
 ## Architecture
@@ -123,13 +101,14 @@ flowchart TB
   subgraph main [Main - Electron]
     IPC[IPC handlers]
     Bridge[HTTP bridge :7824]
-    Agent[OpenCode agent + SSE]
+    Agent[Claude Code / Codex / OpenCode]
     DB[(SQLite)]
     FFmpeg[FFmpeg / analysis queue]
   end
   VideoEditor --> IPC
   AgentChat --> IPC
   Agent --> renderer
+  Agent -->|MCP| Bridge
   Bridge --> VideoEditor
   Bridge --> IPC
   IPC --> DB
@@ -138,76 +117,14 @@ flowchart TB
 
 ---
 
-## How SAM "Hacks" OpenCode as a Video Editor Assistant
+## How the agent edits the video
 
-SAM repurposes [OpenCode](https://opencode.ai) — an AI coding agent — as a video editor assistant through a clever HTTP bridge architecture.
+The main process runs an HTTP server on `127.0.0.1:7824`. It serves the editor's tools over MCP at `/mcp` and the same operations as REST endpoints under `/api/`. It answers only requests from this computer, and refuses ones sent by web pages.
 
-### The Problem
-
-OpenCode is designed for software engineering tasks with tools like file reading, writing, and running shell commands. Video editing requires entirely different capabilities: timeline manipulation, clip trimming, audio mixing, etc.
-
-### The Solution
-
-SAM runs a local HTTP bridge server (`localhost:7824`) that exposes video editor operations as REST endpoints:
-
-```
-POST /api/add-clip         → Add video clip to timeline
-POST /api/trim-clip        → Trim source in/out points
-POST /api/add-caption      → Add caption at timestamp
-POST /api/generate-voiceover → TTS + place on timeline
-GET  /api/timeline         → Get current timeline state
-...50+ more endpoints
-```
-
-The bridge validates requests, executes operations via Electron IPC, and returns JSON responses.
-
-### Instruction Engineering
-
-SAM ships a custom `instructions.md` file that tells OpenCode:
-1. **Role definition**: "You are SAM's built-in video editor assistant"
-2. **Mode routing**: Explore (story planning) vs Edit (timeline editing) vs Studio (AI generation)
-3. **Tool documentation**: Every available tool with parameters and examples
-4. **Workflow patterns**: When to use which tool, approval requirements, etc.
-
-### Agent Execution Flow
-
-```
-User types in chat
-       ↓
-Electron renderer → IPC → OpenCode agent (background process)
-       ↓
-OpenCode decides to call tool (e.g., "add a caption")
-       ↓
-Tool makes HTTP request to localhost:7824/api/add-caption
-       ↓
-Bridge validates, executes via IPC, returns JSON
-       ↓
-OpenCode sees result, continues conversation
-       ↓
-Renderer receives IPC update, UI refreshes
-```
-
-### Key Implementation Details
-
-1. **OpenCode SDK**: SAM spawns `opencode serve` with a custom `opencode.json` config pointing to the project directory
-2. **SSE Streaming**: Agent responses stream via Server-Sent Events for real-time UI updates
-3. **Session Management**: OpenCode sessions are filtered to the workspace folder for project isolation
-4. **Permission Flow**: Mutations require user approval — the bridge surfaces permission prompts through the renderer
-5. **Stateless Bridge**: The HTTP bridge reads state from Electron IPC, keeping the timeline as the single source of truth
-
-### Tool Categories
-
-| Category | Examples |
-|----------|----------|
-| Timeline | `add-clip`, `trim-clip`, `move-clip`, `split-at-time` |
-| Audio | `set-volume`, `set-audio-fade`, `trim-audio-clip` |
-| Captions | `add-caption`, `add-overlay`, `add-text-clip` |
-| Effects | `apply-color-grade`, `set-transition` |
-| Perception | `transcribe`, `search-transcript`, `extract-frame` |
-| TTS | `generate-voiceover`, `generate-tts` |
-| Search | `search-local-assets`, `search-pexels`, `search-youtube` |
-| Download | `download-video` (Pexels/YouTube) |
-| Story | `story-set-script`, `story-set-segments` |
+1. You send a message. The main process starts the chosen agent and gives it the `/mcp` address, plus short instructions built for that message (`apps/electron/src/services/agent-instructions.ts`): the open project, playhead, selection and media.
+2. The agent calls a tool such as `trim_clip`. In Plan mode the server leaves out every tool that changes something.
+3. The bridge passes the edit to the editor window, which applies it as one undoable step and reports back.
+4. The answer and tool calls stream into the chat.
 
 ---
 
@@ -220,7 +137,7 @@ SAM exposes its video editor capabilities as an **MCP (Model Context Protocol) s
 1. Start SAM (`pnpm start`) — the bridge server must be running on `http://127.0.0.1:7824`
 2. Build the MCP server bundle if it doesn't exist yet:
    ```bash
-   pnpm build
+   pnpm build:mcp
    ```
    This produces `packages/mcp-server/dist/mcp-server.cjs`.
 
@@ -318,7 +235,6 @@ The MCP server is a thin stdio wrapper around the HTTP bridge (`localhost:7824`)
 
 - **Node.js** (LTS recommended)
 - **pnpm** for installs (`corepack enable` or `npm install -g pnpm`)
-- **yt-dlp** for YouTube download/search (`brew install yt-dlp`)
 - **FFmpeg** (bundled via ffmpeg-static)
 
 ## Quick Start
@@ -328,7 +244,7 @@ pnpm install      # installs all workspace packages
 pnpm start        # launches the Electron editor
 ```
 
-API keys (Gemini, Anthropic, ElevenLabs, Pexels, etc.) can be entered in **Settings → API Keys** on first launch, or supplied via a `.env` file in the project root.
+API keys (Gemini, Tavily, Anthropic, OpenAI) can be entered in **Settings → API Keys** on first launch, or supplied via a `.env` file in the project root.
 
 ## Scripts
 
@@ -340,6 +256,7 @@ Run these from the **repo root** (delegates to Turborepo):
 | `pnpm make` | Build a macOS `.dmg` / platform distributable |
 | `pnpm package` | Package without creating a distributable |
 | `pnpm build:mcp` | Build the standalone MCP server bundle |
+| `pnpm build:skills-mcp` | Build the local video-editing MCP server and skills |
 | `pnpm test` | Run all Vitest tests across workspace |
 | `pnpm lint` | ESLint across workspace |
 
@@ -358,7 +275,8 @@ apps/
   electron/   — the Electron + React + Remotion video editor
   site/        — Next.js marketing site
 packages/
-  mcp-server/  — standalone MCP server (publishes as dist/mcp-server.cjs)
+  mcp-server/  — standalone MCP server for the open editor (built to dist/mcp-server.cjs)
+  skills-mcp/  — Sam's editing skills and local video tools, run with npx (does not need the app)
 ```
 
 ## Marketing Site
