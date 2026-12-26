@@ -34,6 +34,7 @@ const LABELS: Record<string, Label | ((i: Input) => Label)> = {
   add_clip: (i) => [`Adding ${file(i.path ?? i.videoPath) || 'a clip'}`, `Added ${file(i.path ?? i.videoPath) || 'a clip'}`],
   add_audio_clip: (i) => [`Adding ${file(i.path ?? i.audioPath) || 'sound'}`, `Added ${file(i.path ?? i.audioPath) || 'sound'}`],
   delete_clip: ['Deleting a clip', 'Deleted a clip'],
+  remove_range: ['Cutting a stretch', 'Cut a stretch'],
   trim_clip: ['Trimming a clip', 'Trimmed a clip'],
   move_clip: (i) => [add('Moving a clip', 'to', at(i.timelineStart)), add('Moved a clip', 'to', at(i.timelineStart))],
   split_at_time: (i) => [add('Splitting', 'at', at(i.time)), add('Split', 'at', at(i.time))],

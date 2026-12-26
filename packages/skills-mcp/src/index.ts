@@ -20,6 +20,12 @@ const VERSION = '0.1.0';
 
 const INSTRUCTIONS = `Sam edits video on this computer. Start with the "sam" skill: it says which other skill fits the job.
 If your client does not list Sam's skills, read them with the read_skill tool.
+Use Sam's tools before writing your own ffmpeg or Python for the same job; they measure what you cannot hear or see:
+- cut_video: cut pauses and mistakes, line up a separate phone or lav recording with the camera (it finds the offset), hold a picture whose brightness pumps, level the voice.
+- add_music: music under a voice, at a measured level that people accept as quiet. make_score writes the music if there is none.
+- export_for: a smaller copy, a size limit (max_mb), WhatsApp, or a platform.
+- check_composition, view_frames and review_effects: look before you show. Read all of what a check reports; do not filter it.
+When you hand over a file, always write its full absolute path (/Users/...), alone on its own line, not a relative one: people open it from there.
 Show a first version quickly and change what the person says; do not polish in a loop before showing anything.
 Keep each video's project folder (new_project) and its source clips with every finished render.
 transcribe, cut_video, check_composition, render_composition and export_for can run for minutes: they answer with a task.`;

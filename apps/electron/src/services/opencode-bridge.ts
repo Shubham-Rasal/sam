@@ -11,7 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { ipcMain } from 'electron';
 import type { BrowserWindow } from 'electron';
 import { hybridSearch, getAssetByPath, getTranscriptsForAsset } from '../database';
-import { detectSilenceRegions, type SilenceRegion } from './silence-detection';
+import { detectSilenceRegions, measureSilenceLevel, type SilenceRegion } from './silence-detection';
 import { transcribeMediaFileRange } from './transcribe-media-range';
 import { getMediaDurationSec } from './video-understanding-service';
 import { generateEmbedding } from './embedding-service';
@@ -379,7 +379,7 @@ async function handleFindSilentSections(
   if (!mediaPath) throw new Error('path required');
   if (!fs.existsSync(mediaPath)) throw new Error(`File not found: ${mediaPath}`);
   const d = opts?.minSilenceDurationSec ?? 0.5;
-  const noise = opts?.noiseDb ?? -50;
+  const noise = opts?.noiseDb ?? (await measureSilenceLevel('ffmpeg', mediaPath));
   const sections = await detectSilenceRegions('ffmpeg', {
     filePath: mediaPath,
     minSilenceDuration: d,
@@ -772,7 +772,7 @@ export function startBridge(win: BrowserWindow): void {
           return;
         }
         try {
-          const { sections } = await handleFindSilentSections(clip.videoPath, {
+          const { sections, noiseDb } = await handleFindSilentSections(clip.videoPath, {
             minSilenceDurationSec: parsed.minSilenceDuration,
             noiseDb: parsed.noiseThresholdDb,
           });
@@ -782,7 +782,7 @@ export function startBridge(win: BrowserWindow): void {
             (s) => Math.min(clip.end, s.end - padding) - Math.max(clip.start, s.start + padding) >= 0.01
           );
           if (silentSections.length === 0) {
-            setJson(JSON.stringify({ ok: true, message: 'No silence detected', regionsFound: 0 }));
+            setJson(JSON.stringify({ ok: true, message: `No pause below ${noiseDb} dB in this clip. If you can hear pauses, try again with a higher noiseThresholdDb.`, regionsFound: 0 }));
             return;
           }
           const metrics = await sendEditToRenderer('remove_silence', {
@@ -790,15 +790,16 @@ export function startBridge(win: BrowserWindow): void {
             regions: silentSections,
             padding,
           });
-          const totalRemoved = silentSections.reduce(
+          const removedFromSource = silentSections.reduce(
             (sum, s) => sum + Math.min(clip.end, s.end - padding) - Math.max(clip.start, s.start + padding),
             0
           );
+          const totalRemoved = removedFromSource / (clip.speed && clip.speed > 0 ? clip.speed : 1);
           setJson(JSON.stringify({
             ok: true,
             regionsFound: silentSections.length,
             totalRemovedSeconds: Math.round(totalRemoved * 100) / 100,
-            message: `Removed ${silentSections.length} silent region(s) (${(totalRemoved).toFixed(2)}s total)`,
+            message: `Removed ${silentSections.length} pause(s), ${totalRemoved.toFixed(2)} s in all, everything below ${noiseDb} dB, and closed the gaps.`,
             ...metrics,
           }));
         } catch (e) {

@@ -1,0 +1,48 @@
+{
+ "name": "final2-slow",
+ "ref": "3252895c74",
+ "model": "claude-opus-5-6",
+ "effort": "medium",
+ "n": 3,
+ "date": "2026-12-26T21:34:00.618Z",
+ "score": 0.9761904761904763,
+ "fullPasses": "5/6",
+ "costUsd": 7.92,
+ "cases": {
+  "screen-text": {
+   "surface": "sam",
+   "trials": 3,
+   "passed": 3,
+   "score": 1,
+   "checks": {
+    "makes the file": "3/3",
+    "shows at least 4 graphics": "3/3",
+    "text on screen is not what is being said": "3/3",
+    "no captions, none were asked for": "3/3",
+    "something happens in the first 1.5 s": "3/3",
+    "graphics do not overlap in time": "3/3",
+    "no pacing warning is left": "3/3",
+    "gives the full path of the file": "3/3"
+   },
+   "seconds": 662,
+   "toolCalls": 25.3
+  },
+  "film-build": {
+   "surface": "sam",
+   "trials": 3,
+   "passed": 2,
+   "score": 0.9523809523809524,
+   "checks": {
+    "makes the film, 20 s, full HD": "3/3",
+    "no text or element collides or leaves the frame": "3/3",
+    "nothing stands still for 1.5 s before the end": "3/3",
+    "at most 40 words": "3/3",
+    "no unexplained term, and it explains the idea": "2/3",
+    "has music all the way": "3/3",
+    "gives the full path of the file": "3/3"
+   },
+   "seconds": 642,
+   "toolCalls": 27
+  }
+ }
+}

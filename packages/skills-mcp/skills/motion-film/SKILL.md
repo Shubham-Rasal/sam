@@ -15,6 +15,21 @@ numbers, the timings. Every figure and result on screen comes from that list. Wr
 pick **one thing that stays on screen** (the clip, a timeline, a card) so beats hand over to each other instead of
 cutting between title cards.
 
+## Write for someone who has never heard of it
+
+The viewer arrives cold: no brief, no chat, no voice to explain. Before building, write the beats as a list (`from`, `to`,
+exact words, picture) and read only that list as a stranger would.
+
+- **Say what it is first**, inside the first 10 s, in everyday words or a picture anyone knows: for a film
+  on sourdough starters, a jar of flour and water that rises by itself. The term comes after the thing it names, if at all.
+- **No unexplained word.** Every technical term, acronym, product or event name is shown or explained at the moment it
+  appears, or left out. People who know the subject do not notice their own jargon: go through the words one by one.
+- **Follow one example** (one jar, one customer, one file) from the first beat to the last, and hang every fact on it.
+  A list of news items is not a film.
+- **Little text, long enough.** At most 1.5 words a second over the whole film (60 words in 40 s), under 9 words a beat,
+  and each beat holds for a third of a second per word plus half a second. Count every word on screen, labels and
+  units in the picture too. Too long: cut words, not time.
+
 ## Build
 
 `new_project` with no `sources` makes the folder for a film drawn from scratch.

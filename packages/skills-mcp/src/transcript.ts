@@ -105,8 +105,10 @@ export async function transcribe(
     // Starts must not go backwards. End = the last voiced frame before the next word starts.
     const words: Word[] = [];
     const total = lv.length * FRAME;
+    let before = -0.02; // the previous word's start, on this extract's clock (words[] is on the source clock)
     for (let i = 0; i < ws.length; i++) {
-      const s = Math.max(ws[i].s, words.length ? words[words.length - 1].s + 0.02 : 0);
+      const s = Math.max(ws[i].s, before + 0.02);
+      before = s;
       const next = i + 1 < ws.length ? Math.max(ws[i + 1].s, s + 0.06) : Math.min(total, s + 1.2);
       // Walk forward from the onset to the first silence of 0.12 s or more (a stop consonant is shorter).
       const nextF = Math.floor(next / FRAME);

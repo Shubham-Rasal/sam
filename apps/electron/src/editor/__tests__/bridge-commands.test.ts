@@ -66,3 +66,11 @@ describe('new audio / track edit bodies', () => {
     expect(v.ok).toBe(false);
   });
 });
+
+describe('remove_range', () => {
+  it('needs a start before its end', () => {
+    expect(validateBridgeEditBody('/api/remove-range', JSON.stringify({ start: 1, end: 2 })).ok).toBe(true);
+    expect(validateBridgeEditBody('/api/remove-range', JSON.stringify({ start: 2, end: 1 })).ok).toBe(false);
+    expect(validateBridgeEditBody('/api/remove-range', JSON.stringify({ start: 1 })).ok).toBe(false);
+  });
+});

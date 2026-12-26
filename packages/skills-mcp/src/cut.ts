@@ -1,9 +1,10 @@
 /** Cut a talking clip: keep ranges, punch in on alternate cuts, grade, even out loudness, one ffmpeg pass. */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { need, probe, run } from './media.js';
 import { captionGroups, round, type Word } from './transcript.js';
 import { faceFocus } from './analyze.js';
+import { findOffset, lumaTrack, steadyCommands } from './sync.js';
 
 export interface Range {
   from: number;
@@ -29,8 +30,10 @@ export interface CutOptions {
   focusY?: number;
   /** An ffmpeg filter chain for colour, e.g. "eq=gamma=1.2:contrast=1.05:saturation=1.08". */
   grade?: string;
-  /** A separate, better audio track (phone or lav). `offset` = its time minus the source time. */
-  audio?: { path: string; offset: number };
+  /** A separate, better audio track (phone or lav). `offset` = its time minus the source time; found from the speech when left out. */
+  audio?: { path: string; offset?: number };
+  /** Hold the picture at one brightness when the camera's auto exposure pumps. */
+  steadyExposure?: boolean;
   /** Snap each range out to whole words using `words`: start just before its first word, end just after its last,
    *  never into the neighbouring words. Default true when words are given. */
   snapToWords?: boolean;
@@ -166,7 +169,13 @@ export async function cut(o: CutOptions) {
   const silent = !o.audio && !p.acodec;
   const input = silent ? ['-f', 'lavfi', '-t', String(p.duration), '-i', 'anullsrc=r=48000:cl=stereo'] : ['-i', o.audio?.path ?? o.source];
   await run(ff, ['-hide_banner', '-y', ...input, '-map', '0:a:0', '-vn', '-af', `aformat=sample_rates=48000:channel_layouts=stereo,highpass=f=75:p=2${dn}${comp}`, '-c:a', 'pcm_s16le', voice], { signal: o.signal });
-  const off = o.audio?.offset ?? 0;
+  let sync: { offset: number; match: number; drift: number } | undefined;
+  if (o.audio && o.audio.offset === undefined) {
+    if (!p.acodec) throw new Error('The source has no sound to line the audio up with: give audio.offset.');
+    o.progress?.('lining up the audio');
+    sync = await findOffset(o.source, o.audio.path, o.signal);
+  }
+  const off = o.audio?.offset ?? sync?.offset ?? 0;
 
   // 2. Every piece rendered on its own (in parallel), a whole number of frames long so audio never drifts.
   const XF = 0.012; // a tiny fade at every join stops clicks
@@ -175,19 +184,30 @@ export async function cut(o: CutOptions) {
     return { ...r, i, d: frames / fps, z: r.zoom ?? (punch && punch > 1 && i % 2 === 1 ? punch : 1), file: join(parts, `p${String(i).padStart(4, '0')}.mov`) };
   });
   const total = pieces.reduce((s, x) => s + x.d, 0);
+  let exposure: { before: number; level: number } | undefined;
+  if (o.steadyExposure) {
+    o.progress?.('measuring exposure');
+    const track = await lumaTrack(o.source, fps, o.signal);
+    const kept = pieces.flatMap((x) => Array.from(track.subarray(Math.round(x.from * fps), Math.round((x.from + x.d) * fps))));
+    const level = [...kept].sort((a, b) => a - b)[Math.floor(kept.length / 2)];
+    const mean = kept.reduce((s, v) => s + v, 0) / kept.length;
+    exposure = { before: round(Math.sqrt(kept.reduce((s, v) => s + (v - mean) ** 2, 0) / kept.length), 1), level: round(level, 1) };
+    for (const x of pieces) writeFileSync(x.file.replace(/\.mov$/, '.cmd'), steadyCommands(track, level, fps, x.from, Math.round(x.d * fps)));
+  }
   let done = 0;
   const one = async (x: (typeof pieces)[number]) => {
     const grade = o.grade ? `,${o.grade}` : '';
+    const steady = exposure ? `sendcmd=f=${basename(x.file, '.mov')}.cmd,eq@steady=eval=frame,` : '';
     await run(ff, [
       '-hide_banner', '-y',
       '-ss', x.from.toFixed(3), '-i', o.source,
       '-ss', Math.max(0, x.from + off).toFixed(3), '-i', voice,
       '-map', '0:v:0', '-map', '1:a:0', '-t', x.d.toFixed(4),
-      '-vf', `fps=${fps},${baseCrop(x.z)}${grade}`,
+      '-vf', `fps=${fps},${steady}${baseCrop(x.z)}${grade}`,
       '-af', `apad,atrim=end=${x.d.toFixed(4)},afade=t=in:d=${XF},afade=t=out:st=${Math.max(0, x.d - XF).toFixed(4)}:d=${XF}`,
       '-c:v', 'libx264', '-preset', 'fast', '-crf', '15', '-pix_fmt', 'yuv420p', '-r', String(fps),
       '-c:a', 'pcm_s16le', '-ar', '48000', x.file,
-    ], { signal: o.signal });
+    ], { signal: o.signal, cwd: parts });
     done++;
     o.progress?.(`${done}/${pieces.length} pieces`);
   };
@@ -228,5 +248,5 @@ export async function cut(o: CutOptions) {
   const edit = { faceFocus: face ? { x: round(face.cx), y: round(face.cy) } : undefined, source: o.source, out: o.out, total: round(t), width: W, height: H, fps, segments, words, captions: captionGroups(words) };
   const editJson = o.out.replace(/\.[^.]+$/, '.edit.json');
   writeFileSync(editJson, JSON.stringify(edit, null, 1));
-  return { ...edit, editJson };
+  return { ...edit, editJson, sync, exposure };
 }

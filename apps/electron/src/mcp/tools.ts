@@ -108,7 +108,7 @@ export const TOOLS: Tool[] = [
         path: { type: 'string', description: 'Absolute path to the video or audio file' },
         clipId: { type: 'string', description: 'Timeline clip id (alternative to path)' },
         minSilenceDuration: { type: 'number', description: 'Minimum silence length in seconds (default 0.5)' },
-        noiseThresholdDb: { type: 'number', description: 'dB threshold for silence (default -50)' },
+        noiseThresholdDb: { type: 'number', description: 'Peak level under which sound counts as silence, dB. Leave out: it is set from this recording.' },
       },
       additionalProperties: false,
     },
@@ -168,11 +168,29 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'delete_clip',
-    description: 'Delete a video clip from the timeline by id.',
+    description: 'Delete a video clip from the timeline by id. Set closeGap to close the space it leaves.',
     inputSchema: {
       type: 'object',
-      properties: { clipId: { type: 'string', description: 'Clip ID' } },
+      properties: {
+        clipId: { type: 'string', description: 'Clip ID' },
+        closeGap: { type: 'boolean', description: 'Slide everything after the clip back so no hole is left (default false: the space stays empty). Never close a gap by moving the clips one by one.' },
+      },
       required: ['clipId'],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: 'remove_range',
+    description:
+      'Cut a stretch of time out of the whole timeline in one step: splits what crosses its edges, removes everything between them on every unlocked track, and slides the rest back so no gap is left. Use it for "cut from 0:12 to 0:15"; no split, delete or move calls are needed.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        start: { type: 'number', description: 'Timeline seconds where the cut starts' },
+        end: { type: 'number', description: 'Timeline seconds where the cut ends' },
+        closeGap: { type: 'boolean', description: 'Slide everything after it back (default true). false leaves the space empty.' },
+      },
+      required: ['start', 'end'],
       additionalProperties: false,
     },
   },
@@ -449,12 +467,12 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'remove_silence',
-    description: 'Detect and remove silent sections from a video clip in one step. Also handles linked audio clips.',
+    description: 'Detect and remove the silent sections of a video clip in one step, closing the gaps. Also handles linked audio clips. The silence level is set from the recording itself, so call it with the clip id alone first.',
     inputSchema: {
       type: 'object',
       properties: {
         clipId: { type: 'string', description: 'Timeline video clip id' },
-        noiseThresholdDb: { type: 'number', description: 'dB threshold (default -50)' },
+        noiseThresholdDb: { type: 'number', description: 'Peak level under which sound counts as silence, dB. Leave out: it is set from this recording (between its room noise and its speech). Raise it (e.g. -25) if pauses are left, lower it if quiet words are cut.' },
         minSilenceDuration: { type: 'number', description: 'Min silence length in seconds (default 0.5)' },
         padding: { type: 'number', description: 'Seconds to keep around each cut edge (default 0.1)' },
       },

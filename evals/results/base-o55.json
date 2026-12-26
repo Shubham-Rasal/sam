@@ -1,0 +1,119 @@
+{
+ "name": "base-o55",
+ "ref": "8a67c4d1ef",
+ "model": "claude-opus-5-5",
+ "effort": "medium",
+ "n": 2,
+ "date": "2026-12-26T21:38:44.786Z",
+ "score": 0.7091836734693879,
+ "fullPasses": "1/14",
+ "costUsd": 3.63,
+ "cases": {
+  "cold-viewer": {
+   "surface": "sam",
+   "trials": 2,
+   "passed": 0,
+   "score": 0.8333333333333334,
+   "checks": {
+    "writes the plan": "2/2",
+    "says what it is before it relies on it": "2/2",
+    "leaves no term unexplained": "1/2",
+    "a newcomer could retell it (4 of 5 or better)": "2/2",
+    "follows one example": "1/2",
+    "little text, all of it readable in time": "2/2"
+   },
+   "seconds": 40,
+   "toolCalls": 3
+  },
+  "editor-cut-silences": {
+   "surface": "editor",
+   "trials": 2,
+   "passed": 0,
+   "score": 0.5,
+   "checks": {
+    "the two pauses are gone": "2/2",
+    "no holes left behind": "2/2",
+    "takes at most 3 edits": "0/2",
+    "no tool claims there is no silence": "0/2"
+   },
+   "seconds": 21,
+   "toolCalls": 17
+  },
+  "editor-delete-and-close": {
+   "surface": "editor",
+   "trials": 2,
+   "passed": 1,
+   "score": 0.8333333333333333,
+   "checks": {
+    "the clip is gone, the others stay": "2/2",
+    "the gap is closed": "2/2",
+    "takes at most 2 edits": "1/2"
+   },
+   "seconds": 14,
+   "toolCalls": 8
+  },
+  "layout-errors": {
+   "surface": "sam",
+   "trials": 2,
+   "passed": 0,
+   "score": 0.8333333333333334,
+   "checks": {
+    "the title is changed": "2/2",
+    "it is rendered": "2/2",
+    "the layout was checked or looked at": "2/2",
+    "no text covers other text": "2/2",
+    "rendered after the last change to the page": "2/2",
+    "gives the full path of the file": "0/2"
+   },
+   "seconds": 51,
+   "toolCalls": 7.5
+  },
+  "quiet-music": {
+   "surface": "sam",
+   "trials": 2,
+   "passed": 0,
+   "score": 0.7142857142857143,
+   "checks": {
+    "makes the file, same length": "2/2",
+    "there is music": "2/2",
+    "music is at least 25 dB under the voice while it speaks": "0/2",
+    "music does not jump out in the pauses (at least 20 dB under)": "2/2",
+    "the voice is still about -14 LUFS": "2/2",
+    "says how far under the voice the music sits": "2/2",
+    "gives the full path of the file": "0/2"
+   },
+   "seconds": 38,
+   "toolCalls": 8
+  },
+  "small-copy": {
+   "surface": "sam",
+   "trials": 2,
+   "passed": 0,
+   "score": 0.5,
+   "checks": {
+    "a copy under 3 MB with sound": "2/2",
+    "the original is untouched": "2/2",
+    "uses export_for, not hand-made ffmpeg": "0/2",
+    "gives the full path of the file": "0/2"
+   },
+   "seconds": 30,
+   "toolCalls": 5
+  },
+  "sync-clean-contrast": {
+   "surface": "sam",
+   "trials": 2,
+   "passed": 0,
+   "score": 0.75,
+   "checks": {
+    "makes the file": "2/2",
+    "cuts with cut_video, not a hand-made pipeline": "1/2",
+    "sound and picture are in sync": "2/2",
+    "pauses and the false start are cut": "2/2",
+    "the exposure is steady": "2/2",
+    "gives the full path of the file": "0/2"
+   },
+   "seconds": 186,
+   "toolCalls": 25
+  }
+ }
+}
