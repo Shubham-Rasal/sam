@@ -1,5 +1,5 @@
 /**
- * Per-panel visibility for the dock layout (AI, Media, Transcript/inspector, Timeline).
+ * Per-panel visibility for the dock layout (Chat, Media, Inspector, Timeline).
  * Persisted separately from DockView JSON (splitter positions).
  */
 
@@ -14,7 +14,7 @@ export interface EditorLayoutPanelVisibility {
 
 export const DEFAULT_EDITOR_LAYOUT_PANEL_VISIBILITY: EditorLayoutPanelVisibility = {
   ai: true,
-  media: true,
+  media: false,
   transcript: true,
   timeline: true,
 };
