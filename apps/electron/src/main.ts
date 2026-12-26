@@ -20,6 +20,7 @@ import {
   saveProjectFile,
 } from './services/project-file';
 import { startTheme, windowBackground } from './services/theme-service';
+import { parseByteRange } from './services/byte-range';
 import { getWaveformPeaksCached } from './services/waveform-peaks';
 import { detectSilenceRegions } from './services/silence-detection';
 import { makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
@@ -374,24 +375,20 @@ function registerAssetProtocol() {
         'Content-Type': contentType,
       };
 
-      if (rangeHeader && rangeHeader.startsWith('bytes=')) {
-        const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
-        if (match) {
-          const [, startStr, endStr] = match;
-          const start = startStr === '' ? 0 : Math.min(parseInt(startStr, 10), fileSize - 1);
-          const end = endStr === '' ? fileSize - 1 : Math.min(parseInt(endStr, 10), fileSize - 1);
-          if (start <= end) {
-            const contentLength = end - start + 1;
-            headers['Content-Range'] = `bytes ${start}-${end}/${fileSize}`;
-            headers['Content-Length'] = String(contentLength);
-            const stream = fsSync.createReadStream(filePath, { start, end });
-            const webStream = Readable.toWeb(stream);
-            return new Response(webStream as unknown as ReadableStream<Uint8Array>, {
-              status: 206,
-              headers: { ...headers },
-            });
-          }
-        }
+      const range = parseByteRange(rangeHeader, fileSize);
+      if (range === 'unsatisfiable') {
+        return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${fileSize}` } });
+      }
+      if (range) {
+        const { start, end } = range;
+        headers['Content-Range'] = `bytes ${start}-${end}/${fileSize}`;
+        headers['Content-Length'] = String(end - start + 1);
+        const stream = fsSync.createReadStream(filePath, { start, end });
+        const webStream = Readable.toWeb(stream);
+        return new Response(webStream as unknown as ReadableStream<Uint8Array>, {
+          status: 206,
+          headers: { ...headers },
+        });
       }
 
       // No range or invalid range: return full file so video can load and seek later
@@ -698,7 +695,7 @@ function registerIpcHandlers() {
     const ws = path.resolve(normalizeWorkspaceFolderPath(workspaceFolder));
     const fp = path.resolve(filePath);
     const rel = path.relative(ws, fp);
-    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+    return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
   }
 
   ipcMain.handle('workspace:pickMediaFiles', async () => {
@@ -1002,13 +999,7 @@ function registerIpcHandlers() {
         barCount: number;
       }
     ) => {
-      try {
-        return await getWaveformPeaksCached(ffmpegPath, payload);
-      } catch (err) {
-        console.warn('[audio:getWaveformPeaks] falling back to flat peaks:', err);
-        const n = Math.max(0, Math.floor(Number(payload.barCount)));
-        return n > 0 ? Array(n).fill(0) : [];
-      }
+      return getWaveformPeaksCached(ffmpegPath, payload);
     }
   );
 
@@ -2220,11 +2211,7 @@ function createMenu() {
         { type: 'separator' },
         {
           label: 'Report Issue',
-          click: async () => {
-            if (mainWindow) {
-              mainWindow.webContents.send('menu:reportIssue');
-            }
-          }
+          click: () => void shell.openExternal('https://github.com/Shubham-Rasal/sam/issues')
         }
       ]
     }

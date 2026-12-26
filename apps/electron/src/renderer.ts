@@ -983,11 +983,9 @@ class SamApp {
         searchBar.select();
         return;
       }
-      const homeSearch = document.getElementById('homeProjectSearch') as HTMLInputElement | null;
-      if (homeSearch) {
-        homeSearch.focus();
-        homeSearch.select();
-      }
+      const search = document.querySelector<HTMLInputElement>('.editor-clip-bin-search-input, #homeProjectSearch');
+      search?.focus();
+      search?.select();
     });
 
 
@@ -1023,11 +1021,6 @@ File:
 View:
   Ctrl/Cmd+F - Focus search (when available)
   F5 - Refresh project library`);
-    });
-
-    window.electronAPI.on?.('menu:reportIssue', () => {
-      console.log('[Menu] Report issue requested');
-      // Could open a GitHub issue or email
     });
   }
 

@@ -182,9 +182,8 @@ async function decodeWaveform(
           cacheWaveformSet(cacheKey, cleaned);
           return cleaned;
         } catch {
-          const flat = Array(barCount).fill(0);
-          cacheWaveformSet(cacheKey, flat);
-          return flat;
+          // Not cached, so the next draw tries again.
+          return Array(barCount).fill(0);
         }
       }
       const flat = Array(barCount).fill(0);
