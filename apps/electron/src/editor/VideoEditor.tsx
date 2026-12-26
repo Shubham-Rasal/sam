@@ -2015,6 +2015,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
         try {
           let agentEditExtras: { trackId?: string } | undefined;
+          const now = store.getSpec();
+          if (typeof p.textClipId === 'string' && !now.textClips?.some((c) => c.id === p.textClipId)) {
+            throw new Error(`Text clip not found: ${p.textClipId}`);
+          }
+          if (typeof p.audioClipId === 'string' && !now.audioClips?.some((c) => c.id === p.audioClipId)) {
+            throw new Error(`Audio clip not found: ${p.audioClipId}`);
+          }
           if (type !== 'undo') {
             pushAgentSnapshot();
           }
