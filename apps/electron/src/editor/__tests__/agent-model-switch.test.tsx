@@ -15,18 +15,20 @@ function Probe() {
 beforeEach(() => {
   localStorage.clear();
   patchGlobalSettings({ agentProvider: 'codex', agentChosen: true, agentModels: { codex: 'gpt', claude: 'sonnet' } });
-  (window as any).electronAPI = {
-    agent: {
-      getStatuses: vi.fn(async () => ['claude', 'codex'].map((kind) => ({ kind, state: 'ready' }))),
-      getModels: vi.fn(async (_folder: unknown, ctx: { providerKind: string }) =>
-        ctx.providerKind === 'codex' ? [{ id: 'gpt', label: 'GPT' }] : [{ id: 'sonnet', label: 'Sonnet' }]
-      ),
+  Object.assign(window, {
+    electronAPI: {
+      agent: {
+        getStatuses: vi.fn(async () => ['claude', 'codex'].map((kind) => ({ kind, state: 'ready' }))),
+        getModels: vi.fn(async (_folder: unknown, ctx: { providerKind: string }) =>
+          ctx.providerKind === 'codex' ? [{ id: 'gpt', label: 'GPT' }] : [{ id: 'sonnet', label: 'Sonnet' }]
+        ),
+      },
     },
-  };
+  });
 });
 
 afterEach(() => {
-  delete (window as any).electronAPI;
+  Reflect.deleteProperty(window, 'electronAPI');
 });
 
 it('keeps the saved model of an agent when switching to it', async () => {
