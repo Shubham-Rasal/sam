@@ -9,7 +9,7 @@ const CLASSES = [
   ["mean", "I mean", /\bI mean\b/],
   ["like", "like", /(?<!\b(?:I|you|we|they|would|I'd|look|looks|feel|feels|something) )\blike\b/],
   ["sort", "sort of, kind of", /(?<!\b(?:a|the|this|that|what|any) )\b(?:sort|kind) of\b/],
-  ["basically", "basically, literally", /\b(?:basically|literally|actually)\b/],
+  ["basically", "basically, literally, actually", /\b(?:basically|literally|actually)\b/],
 ] as const;
 
 const SAMPLE = "So, um, today I want to show you how I edit a short video. You know, the first pass is basically just cutting. I mean, you like, watch it once and, uh, remove anything that sort of drags. Then, um, you add captions. That is literally it.";

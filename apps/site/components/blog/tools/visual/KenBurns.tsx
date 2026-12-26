@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { arrows, Card, clamp, drag, PlayButton, Range, Segmented, useClock } from "./ui";
 
 type Spot = { zoom: number; x: number; y: number };
@@ -16,7 +16,12 @@ export function KenBurns({ image = "/blog/tv-wide.webp", alt = "A man talking at
   const [end, setEnd] = useState<Spot>({ zoom: 1.7, x: 0.7, y: 0.32 });
   const [edit, setEdit] = useState<"start" | "end">("end");
   const [show, setShow] = useState<"ffmpeg" | "css">("ffmpeg");
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState({ code: "", label: "" });
+  useEffect(() => {
+    if (!copied.label) return;
+    const id = setTimeout(() => setCopied({ code: "", label: "" }), 2500);
+    return () => clearTimeout(id);
+  }, [copied]);
   const { ref, time, wanted, toggle } = useClock(seconds + 1, { auto: false, start: seconds });
   const t = clamp(time / seconds);
   const now: Spot = { zoom: mix(start.zoom, end.zoom, t), x: mix(start.x, end.x, t), y: mix(start.y, end.y, t) };
@@ -81,8 +86,8 @@ export function KenBurns({ image = "/blog/tv-wide.webp", alt = "A man talking at
         </div>
       </div>
       <div className="tv-codehead">
-        <Segmented label="Command format" value={show} onChange={(v) => { setShow(v); setCopied(false); }} options={[["ffmpeg", "ffmpeg"], ["css", "CSS"]]} />
-        <button type="button" className="tv-btn" onClick={() => navigator.clipboard.writeText(code).then(() => setCopied(true))}>{copied ? "Copied" : "Copy"}</button>
+        <Segmented label="Command format" value={show} onChange={setShow} options={[["ffmpeg", "ffmpeg"], ["css", "CSS"]]} />
+        <button type="button" className="tv-btn" onClick={() => navigator.clipboard.writeText(code).then(() => setCopied({ code, label: "Copied" }), () => setCopied({ code, label: "Select it to copy" }))}>{copied.code === code && copied.label ? copied.label : "Copy"}</button>
       </div>
       <pre className="tv-code" tabIndex={0} aria-label={`${show} code`}>{code}</pre>
     </Card>

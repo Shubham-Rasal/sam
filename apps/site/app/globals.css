@@ -67,8 +67,6 @@ main { overflow-x: clip; }
 .caption { position: absolute; inset: 68% 0 auto; display: flex; justify-content: center; gap: .26em; color: #fff; font-size: 8.4cqw; font-weight: 760; letter-spacing: -.03em; line-height: 1.2; text-shadow: 0 .05em .3em rgb(0 0 0 / .65); }
 .caption span { opacity: .82; }
 .caption [data-now=true] { opacity: 1; color: #ffd27a; }
-.reel-bar { position: absolute; inset: auto 16px 8px; height: 4px; overflow: hidden; border-radius: 4px; background: rgb(255 255 255 / .35); }
-.reel-bar i { display: block; height: 100%; background: #fff; }
 
 
 /* Hero */
