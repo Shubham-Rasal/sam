@@ -374,6 +374,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   onChange={(e) => patch({ performanceOverlayEnabled: e.target.checked })}
                 />
               </Field>
+              <hr />
+              <h3>Experimental</h3>
+              <Field label="Edit by hand" hint="Adds a button that opens the full timeline. Still being worked on.">
+                <input
+                  type="checkbox"
+                  checked={globalDraft.handEditingEnabled}
+                  onChange={(e) => patch({ handEditingEnabled: e.target.checked })}
+                />
+              </Field>
             </>
           )}
 

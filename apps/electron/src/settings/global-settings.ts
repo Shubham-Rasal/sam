@@ -133,6 +133,7 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
     return {
       version: 1,
       performanceOverlayEnabled: Boolean(o.performanceOverlayEnabled),
+      handEditingEnabled: o.handEditingEnabled === true,
       editorLayout: clampEditorLayoutPrefs(o.editorLayout ?? DEFAULT_EDITOR_LAYOUT),
       agentProvider: parseAgentProvider(o.agentProvider),
       // OpenCode was the default, so only another agent was certainly picked by hand.

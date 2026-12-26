@@ -32,6 +32,8 @@ export const DEFAULT_EDITOR_LAYOUT: EditorLayoutPrefs = {
 export interface GlobalSettings {
   version: 1;
   performanceOverlayEnabled: boolean;
+  /** Experimental: shows Edit by hand, which opens the full timeline. */
+  handEditingEnabled: boolean;
   editorLayout: EditorLayoutPrefs;
   agentProvider: AgentProviderKind;
   /** False until the person picks an agent; until then SAM uses the first one that is ready. */
@@ -47,6 +49,7 @@ export interface GlobalSettings {
 export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   version: 1,
   performanceOverlayEnabled: false,
+  handEditingEnabled: false,
   editorLayout: { ...DEFAULT_EDITOR_LAYOUT },
   agentProvider: 'claude',
   agentChosen: false,

@@ -127,7 +127,7 @@ import {
   mediaPathsEqual,
   TIMELINE_FPS,
 } from './media-utils';
-import { loadEditorLayoutFromGlobal, patchGlobalSettings } from '../settings/global-settings';
+import { loadEditorLayoutFromGlobal, patchGlobalSettings, readGlobalSettings } from '../settings/global-settings';
 import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
 
 const FPS = 30;
@@ -296,6 +296,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 }) => {
   /** `simple` is the chat and the video; `hand` adds the timeline, the library and the inspector. */
   const [view, setView] = useState<'simple' | 'hand'>('simple');
+  const [handEditing, setHandEditing] = useState(() => readGlobalSettings().handEditingEnabled);
   const [videoAssets, setVideoAssets] = useState<VideoAsset[]>(initialVideoAssets);
   const [isLoadingAssets, setIsLoadingAssets] = useState(false);
   const {
@@ -2644,6 +2645,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     setView(next);
   };
 
+  const handleSettingsSaved = () => {
+    refreshAfterSettings();
+    const enabled = readGlobalSettings().handEditingEnabled;
+    setHandEditing(enabled);
+    if (!enabled && view === 'hand') showView('simple');
+  };
+
   renderCountRef.current += 1;
 
   const exporting = !['idle', 'completed', 'failed', 'cancelled'].includes(progress.status);
@@ -2753,7 +2761,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   canRedo={canRedo}
                   onUndo={handleUndo}
                   onRedo={handleRedo}
-                  onToggleMode={() => showView(manual ? 'simple' : 'hand')}
+                  onToggleMode={handEditing ? () => showView(manual ? 'simple' : 'hand') : undefined}
                   manualTools={manualTools}
                   onExport={handleExportClick}
                   exporting={exporting}
@@ -2995,7 +3003,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           setShowSettingsModal(false);
           setShowSpecPanel(true);
         }}
-        onAfterSave={refreshAfterSettings}
+        onAfterSave={handleSettingsSaved}
       />
       {showExportPreview && hasRenderableMainTimeline && (
         <ExportPreview
