@@ -126,7 +126,7 @@ export function EditorShell(props: EditorShellProps) {
   const [showFootage, setShowFootage] = useState(false);
   const closeFootage = useCallback(() => setShowFootage(false), []);
   const dropping = useFileDrop((paths) => void onAddFiles(paths));
-  const [chatWidth, setChatWidth] = useState(() => clampChat(Number(localStorage.getItem(CHAT_KEY)) || 380));
+  const [chatWidth, setChatWidth] = useState(() => clampChat(Number(window.localStorage.getItem(CHAT_KEY)) || 380));
 
   /** Opening another video ends the turn, because an agent works on whatever is open. */
   const guarded = <A extends unknown[]>(go: (...args: A) => void) => (...args: A) => {
@@ -152,7 +152,7 @@ export function EditorShell(props: EditorShellProps) {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
-      localStorage.setItem(CHAT_KEY, String(width));
+      window.localStorage.setItem(CHAT_KEY, String(width));
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
