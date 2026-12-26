@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { ipcMain } from 'electron';
 import type { BrowserWindow } from 'electron';
 import { hybridSearch, getAssetByPath, getTranscriptsForAsset } from '../database';
+import type { SilenceRegion } from './silence-detection';
 import { transcribeMediaFileRange } from './transcribe-media-range';
 import { getMediaDurationSec } from './video-understanding-service';
 import { generateEmbedding } from './embedding-service';
@@ -19,7 +20,9 @@ import type { Clip, EditSpec } from '../editor/types';
 import { createDefaultTracks, CAPTIONS_TRACK_ID } from '../editor/spec-utils';
 import { getClipTimelineEndSec } from '../editor/media-utils';
 import { getBridgeEditType, validateBridgeEditBody } from '../shared/edit-commands';
+import { computeSpecMetrics } from '../shared/spec-metrics';
 import { handleMcpRequest } from '../mcp/bridge-mcp';
+import { isLocalRequest } from './local-request';
 
 const PORT = 7824;
 
@@ -187,23 +190,6 @@ function summarizeTimeline(spec: EditSpec): {
   trackCount: number;
   approxDurationSec: number;
 } {
-  let approxDurationSec = 0;
-  for (const c of spec.clips) {
-    const len = Math.max(0, c.end - c.start);
-    approxDurationSec = Math.max(approxDurationSec, c.timelineStart + len);
-  }
-  for (const a of spec.audioClips ?? []) {
-    approxDurationSec = Math.max(approxDurationSec, a.end);
-  }
-  for (const cap of spec.captions) {
-    approxDurationSec = Math.max(approxDurationSec, cap.end);
-  }
-  for (const o of spec.overlays) {
-    approxDurationSec = Math.max(approxDurationSec, o.end);
-  }
-  for (const tc of spec.textClips ?? []) {
-    approxDurationSec = Math.max(approxDurationSec, tc.end);
-  }
   return {
     clipCount: spec.clips.length,
     captionCount: spec.captions.length,
@@ -211,7 +197,7 @@ function summarizeTimeline(spec: EditSpec): {
     textClipCount: spec.textClips?.length ?? 0,
     audioClipCount: spec.audioClips?.length ?? 0,
     trackCount: spec.tracks.length,
-    approxDurationSec,
+    approxDurationSec: computeSpecMetrics(spec).approxDurationSec,
   };
 }
 
@@ -380,8 +366,8 @@ function resolveMediaPathByClipId(spec: EditSpec, clipId: string): { path: strin
   return null;
 }
 
-function parseSilenceDetectStderr(stderr: string): Array<{ start: number; end: number; duration: number }> {
-  const sections: Array<{ start: number; end: number; duration: number }> = [];
+function parseSilenceDetectStderr(stderr: string): SilenceRegion[] {
+  const sections: SilenceRegion[] = [];
   let pendingStart: number | null = null;
   const lines = stderr.split('\n');
   for (const line of lines) {
@@ -405,7 +391,7 @@ function parseSilenceDetectStderr(stderr: string): Array<{ start: number; end: n
 async function handleFindSilentSections(
   mediaPath: string,
   opts?: { minSilenceDurationSec?: number; noiseDb?: number }
-): Promise<string> {
+): Promise<{ path: string; minSilenceDurationSec: number; noiseDb: number; sections: SilenceRegion[] }> {
   if (!mediaPath) throw new Error('path required');
   if (!fs.existsSync(mediaPath)) throw new Error(`File not found: ${mediaPath}`);
   const d = opts?.minSilenceDurationSec ?? 0.5;
@@ -429,7 +415,7 @@ async function handleFindSilentSections(
   });
 
   const sections = parseSilenceDetectStderr(stderr);
-  return JSON.stringify({ path: mediaPath, minSilenceDurationSec: d, noiseDb: noise, sections });
+  return { path: mediaPath, minSilenceDurationSec: d, noiseDb: noise, sections };
 }
 
 async function handleTranscribe(
@@ -518,6 +504,11 @@ export function startBridge(win: BrowserWindow): void {
       res.writeHead(status, { 'Content-Type': 'application/json' });
       res.end(body);
     };
+
+    if (!isLocalRequest(req.headers)) {
+      setJson(JSON.stringify({ error: 'Only programs on this computer can use this' }), 403);
+      return;
+    }
 
     try {
       // /mcp — MCP Streamable HTTP transport (any method: POST, GET, DELETE)
@@ -784,7 +775,7 @@ export function startBridge(win: BrowserWindow): void {
             minSilenceDurationSec: parsed.minSilenceDuration,
             noiseDb: parsed.noiseThresholdDb,
           });
-          setJson(result);
+          setJson(JSON.stringify(result));
         } catch (e) {
           setJson(JSON.stringify({ error: e instanceof Error ? e.message : String(e) }), 500);
         }
@@ -812,27 +803,34 @@ export function startBridge(win: BrowserWindow): void {
           setJson(JSON.stringify({ error: 'clipId required' }), 400);
           return;
         }
-        const r = resolveMediaPathByClipId(state.spec, parsed.clipId);
-        if (!r) {
-          setJson(JSON.stringify({ error: 'clipId not found on timeline' }), 404);
+        const clip = state.spec.clips.find((c) => c.id === parsed.clipId);
+        if (!clip) {
+          setJson(JSON.stringify({ error: 'clipId is not a video clip on the timeline' }), 404);
           return;
         }
         try {
-          const detectionResult = await handleFindSilentSections(r.path, {
+          const { sections } = await handleFindSilentSections(clip.videoPath, {
             minSilenceDurationSec: parsed.minSilenceDuration,
             noiseDb: parsed.noiseThresholdDb,
           });
-          const { silentSections } = JSON.parse(detectionResult) as { silentSections: Array<{ start: number; end: number; duration: number }> };
-          if (!silentSections || silentSections.length === 0) {
+          const padding = parsed.padding ?? 0.1;
+          // The whole file was checked; only what the clip shows, minus the padding, gets cut.
+          const silentSections = sections.filter(
+            (s) => Math.min(clip.end, s.end - padding) - Math.max(clip.start, s.start + padding) >= 0.01
+          );
+          if (silentSections.length === 0) {
             setJson(JSON.stringify({ ok: true, message: 'No silence detected', regionsFound: 0 }));
             return;
           }
           const metrics = await sendEditToRenderer('remove_silence', {
             clipId: parsed.clipId,
             regions: silentSections,
-            padding: parsed.padding ?? 0.1,
+            padding,
           });
-          const totalRemoved = silentSections.reduce((acc, s) => acc + s.duration, 0);
+          const totalRemoved = silentSections.reduce(
+            (sum, s) => sum + Math.min(clip.end, s.end - padding) - Math.max(clip.start, s.start + padding),
+            0
+          );
           setJson(JSON.stringify({
             ok: true,
             regionsFound: silentSections.length,
@@ -950,6 +948,11 @@ export function startBridge(win: BrowserWindow): void {
     }
   });
 
+  server.on('error', (err) => {
+    // Most often another SAM window holds the port. Forget the server so a later start can try again.
+    console.error('[SAM Bridge] Could not start:', err);
+    server = null;
+  });
   server.listen(PORT, '127.0.0.1', () => {
     console.log(`[SAM Bridge] Listening on http://127.0.0.1:${PORT}`);
     console.log(`[SAM Bridge] MCP endpoint: http://127.0.0.1:${PORT}/mcp`);

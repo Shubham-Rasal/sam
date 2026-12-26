@@ -513,7 +513,7 @@ const TOOLS: Tool[] = [
       type: 'object',
       properties: {
         clipId: { type: 'string', description: 'Timeline video clip id' },
-        noiseThresholdDb: { type: 'number', description: 'dB threshold for silence (default -30)' },
+        noiseThresholdDb: { type: 'number', description: 'dB threshold for silence (default -50)' },
         minSilenceDuration: { type: 'number', description: 'Minimum silence length in seconds (default 0.5)' },
         padding: { type: 'number', description: 'Seconds to keep around each cut edge (default 0.1)' },
       },
