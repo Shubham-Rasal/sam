@@ -3,7 +3,7 @@
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
-      "outputs": ["dist/**", ".vite/**"]
+      "outputs": ["dist/**", ".vite/**", ".next/**", "!.next/cache/**", "!.next/dev/**"]
     },
     "build:mcp": {
       "outputs": ["dist/mcp-server.cjs"]
