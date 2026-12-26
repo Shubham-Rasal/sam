@@ -1,8 +1,15 @@
 /** OpenCode, through its local server. Chats are OpenCode's own sessions for the project folder. */
 import path from 'node:path';
 
-import type { AgentEmit, AgentHistory, AgentModel, AgentSessionSummary, ChatItem, ToolStatus } from '../shared/agent-chat';
-import { applyAgentEvent } from '../shared/agent-chat';
+import {
+  applyAgentEvent,
+  type AgentEmit,
+  type AgentHistory,
+  type AgentModel,
+  type AgentSessionSummary,
+  type ChatItem,
+  type ToolStatus,
+} from '../shared/agent-chat';
 import { EDITOR_MCP_NAME } from './agent-instructions';
 import type { AgentMode, AgentProvider, PermissionResponse, RunAgentParams } from './agent-provider';
 import { getOpenCodeServer, type OpenCodeServer } from './opencode-service';

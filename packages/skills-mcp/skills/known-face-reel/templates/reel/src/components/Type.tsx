@@ -1,5 +1,5 @@
 import type { CSSProperties, ReactNode } from "react";
-import { AbsoluteFill, useVideoConfig } from "remotion";
+import { useVideoConfig } from "remotion";
 import { COLOR, FONT } from "../lib/fonts.ts";
 import { ramp, useShot } from "../lib/shot.tsx";
 
@@ -29,4 +29,3 @@ export const Key = ({ text, size, on = 0, color = COLOR.white, x = 0, y = 0, fro
 /** Text typed out character by character between two frames, with a caret. */
 export const typedText = (text: string, f: number, from: number, to: number) => text.slice(0, Math.max(0, Math.ceil(((f - from + 1) / Math.max(1, to - from)) * text.length)));
 export const Caret = ({ f, ch = "|" }: { f: number; ch?: string }) => <span style={{ opacity: Math.floor(f / 8) % 2 ? 0.15 : 1, fontWeight: 500 }}>{ch}</span>;
-export const Fill = AbsoluteFill;

@@ -6,6 +6,7 @@ import {
   toPixels,
   toPercent,
   ClipPropertyRow,
+  CropSection,
   InspectorSection,
 } from './inspector-fields';
 import { MAX_SPEED, MIN_SPEED, getTimelineItems } from './timeline-ops';
@@ -123,8 +124,6 @@ const SoundSection: React.FC<{ audio: AudioClip; onChange: (updates: Partial<Aud
   );
 };
 
-const toCropPercent = (value: number) => clamp(value, 0, 45);
-
 interface InspectorShellProps {
   title: string;
   subtitle?: string;
@@ -196,7 +195,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
       <div className="editor-properties-panel">
         <CaptionOverlayInspector
           item={selectedTextClip}
-          type="textClip"
           onChange={onChange}
           spec={spec}
           aspectRatio={aspectRatio}
@@ -219,13 +217,6 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
     const positionXPx = toPixels(previewX, PREVIEW_FRAME_WIDTH);
     const positionYPx = toPixels(previewY, PREVIEW_FRAME_HEIGHT);
     const scalePercent = Math.round(previewScale * 100);
-    const crop = {
-      left: clip.crop?.left ?? 0,
-      right: clip.crop?.right ?? 0,
-      top: clip.crop?.top ?? 0,
-      bottom: clip.crop?.bottom ?? 0,
-    };
-    const hasCrop = crop.left > 0 || crop.right > 0 || crop.top > 0 || crop.bottom > 0;
     const brightness = clip.colorGrade?.brightness ?? 0;
     const contrast = clip.colorGrade?.contrast ?? 1;
     const saturation = clip.colorGrade?.saturation ?? 1;
@@ -302,89 +293,7 @@ export const PropertiesPanel: React.FC<PropertiesPanelProps> = ({
                 />
               </InspectorSection>
 
-              <InspectorSection
-                title="Crop"
-                action={
-                  hasCrop ? (
-                    <button
-                      type="button"
-                      className="editor-inspector-reset-btn"
-                      onClick={() => patch({ crop: { left: 0, right: 0, top: 0, bottom: 0 } })}
-                    >
-                      Reset
-                    </button>
-                  ) : null
-                }
-              >
-                <ClipPropertyRow
-                  label="Left"
-                  value={crop.left}
-                  unit="%"
-                  decimals={1}
-                  step={0.5}
-                  min={0}
-                  max={45}
-                  onChange={(next) =>
-                    patch({
-                      crop: {
-                        ...crop,
-                        left: toCropPercent(next),
-                      },
-                    })
-                  }
-                />
-                <ClipPropertyRow
-                  label="Right"
-                  value={crop.right}
-                  unit="%"
-                  decimals={1}
-                  step={0.5}
-                  min={0}
-                  max={45}
-                  onChange={(next) =>
-                    patch({
-                      crop: {
-                        ...crop,
-                        right: toCropPercent(next),
-                      },
-                    })
-                  }
-                />
-                <ClipPropertyRow
-                  label="Top"
-                  value={crop.top}
-                  unit="%"
-                  decimals={1}
-                  step={0.5}
-                  min={0}
-                  max={45}
-                  onChange={(next) =>
-                    patch({
-                      crop: {
-                        ...crop,
-                        top: toCropPercent(next),
-                      },
-                    })
-                  }
-                />
-                <ClipPropertyRow
-                  label="Bottom"
-                  value={crop.bottom}
-                  unit="%"
-                  decimals={1}
-                  step={0.5}
-                  min={0}
-                  max={45}
-                  onChange={(next) =>
-                    patch({
-                      crop: {
-                        ...crop,
-                        bottom: toCropPercent(next),
-                      },
-                    })
-                  }
-                />
-              </InspectorSection>
+              <CropSection crop={clip.crop} onChange={(next) => patch({ crop: next })} />
             </div>
           )}
 

@@ -7,7 +7,7 @@ import path from 'node:path';
 import fs from 'node:fs';
 import { app } from 'electron';
 import { runVideoUnderstanding } from './video-understanding-service';
-import type { UnderstandingProgress, ProgressCallback } from './video-understanding-service';
+import type { UnderstandingProgress, } from './video-understanding-service';
 import { runImageIndexing, runAudioIndexing, runDocumentIndexing } from './asset-indexing-service';
 
 export type AnalysisJobKind = 'video' | 'image' | 'audio' | 'document';

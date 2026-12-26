@@ -3,17 +3,17 @@
 import { useState } from "react";
 import { Card, Choice, Copy, Field, num } from "./shared";
 
-export const OPS = [
+const OPS = [
   ["trim", "Trim"], ["vertical", "Crop to vertical"], ["compress", "Compress"], ["subtitles", "Burn subtitles"], ["extract", "Extract audio"],
   ["mute", "Remove audio"], ["join", "Join"], ["speed", "Speed up"], ["gif", "GIF"], ["loudness", "Normalize loudness"],
 ] as const;
-export type Op = (typeof OPS)[number][0];
+type Op = (typeof OPS)[number][0];
 
-export const DEFAULTS = {
+const DEFAULTS = {
   input: "input.mp4", second: "second.mp4", output: "", start: "0:02", end: "0:08", exact: "exact", position: "0.5", crf: "23", height: "keep",
   subs: "subtitles.srt", font: "14", audio: "mp3", join: "same", factor: "1.5", sound: "yes", fps: "12", width: "480", lufs: "-14",
 };
-export type Values = typeof DEFAULTS;
+type Values = typeof DEFAULTS;
 
 /** POSIX shell quoting. A leading dash would be read as an option. */
 function file(name: string) {
@@ -31,7 +31,7 @@ const outputFor = (op: Op, v: Values) => v.output.trim() || (op === "gif" ? "out
 const H264 = "-c:v libx264 -crf 18 -pix_fmt yuv420p";
 
 /** The exact command, or the reason there is none yet. */
-export function buildCommand(op: Op, v: Values): { command: string; error?: string } {
+function buildCommand(op: Op, v: Values): { command: string; error?: string } {
   const fail = (error: string) => ({ command: "", error });
   const input = v.input.trim();
   const output = outputFor(op, v);
@@ -136,7 +136,7 @@ export function FfmpegBuilder({ op = "trim" }: { op?: Op }) {
   return (
     <Card title="FFmpeg command builder">
       <Choice label="Task" value={tab} onChange={(next) => { setTab(next); setV({ ...v, output: "" }); }} options={OPS} />
-      <div className="tt-row tt-fields">
+      <div className="tt-row">
         {text("input", "Input file")}
         {tab === "join" && text("second", "Second file")}
         {(tab === "trim" || tab === "gif") && (

@@ -13,12 +13,8 @@ import { formatLength } from './timeline-view';
 
 export type ItemHandle = 'body' | 'trim-left' | 'trim-right' | 'fade-left' | 'fade-right';
 
-export function getFileUrl(path: string): string {
-  const api = (window as unknown as { electronAPI?: { getFileUrl?: (p: string) => string } }).electronAPI;
-  return api?.getFileUrl ? api.getFileUrl(path) : path;
-}
-
 const fileName = (path: string) => path.split(/[/\\]/).pop() ?? path;
+const fileUrl = (path: string) => window.electronAPI?.getFileUrl?.(path) ?? path;
 
 /** Below this width there is no room to grab anything but the body. */
 const MIN_HANDLE_WIDTH_PX = 18;
@@ -136,12 +132,12 @@ export const VideoItem = React.memo(function VideoItem(
       {image ? (
         <div
           className="editor-timeline-clip-stills"
-          style={{ backgroundImage: `url(${JSON.stringify(getFileUrl(clip.videoPath))})` }}
+          style={{ backgroundImage: `url(${JSON.stringify(fileUrl(clip.videoPath))})` }}
         />
       ) : (
         width >= 16 && (
           <ClipFilmstrip
-            src={getFileUrl(clip.videoPath)}
+            src={fileUrl(clip.videoPath)}
             sourceStartSec={clip.start}
             pixelsPerSourceSecond={pps / speed}
             widthPx={width}
@@ -192,7 +188,6 @@ export const AudioItem = React.memo(function AudioItem(
     <div {...frame}>
       {width >= 16 && (
         <AudioWaveform
-          src={getFileUrl(clip.audioPath)}
           filePath={clip.audioPath}
           trimStartSec={trimStartSec}
           trimEndSecExclusive={trimEndSecExclusive}

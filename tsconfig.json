@@ -1,8 +1,0 @@
-{
-  "files": [],
-  "references": [
-    { "path": "./apps/electron" },
-    { "path": "./apps/site" },
-    { "path": "./packages/mcp-server" }
-  ]
-}

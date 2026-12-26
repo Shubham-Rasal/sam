@@ -83,8 +83,7 @@ function resolveDroppedAssetPath(e: React.DragEvent): string | null {
   if (custom) return custom;
   const file = e.dataTransfer.files?.[0];
   if (!file) return null;
-  const api = (window as unknown as { electronAPI?: { getPathForFile?: (file: File) => string } }).electronAPI;
-  return api?.getPathForFile?.(file) || (file as File & { path?: string }).path || null;
+  return window.electronAPI?.getPathForFile?.(file) || (file as File & { path?: string }).path || null;
 }
 
 export interface TimelineProps {

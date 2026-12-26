@@ -5,7 +5,6 @@ python fx_preview.py --movie FX.mp4 --width 960
 python fx_preview.py --case transfer --movie points.mp4
 """
 import argparse
-import math
 from pathlib import Path
 
 import cv2 as cv

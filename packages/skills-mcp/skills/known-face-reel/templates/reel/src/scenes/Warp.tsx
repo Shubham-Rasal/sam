@@ -34,7 +34,7 @@ export const Warp = ({ img, tiles, cardOn, lines, bg = "img/floor-bw" }: P) => {
                 const last = i === lines.length - 1, on = at(l.on);
                 if (f < on) return null;
                 const s = ramp(f, on, 6);
-                return <div key={l.text} style={{ position: "absolute", whiteSpace: "nowrap", fontFamily: FONT.key, fontWeight: 700, color: "#fff", letterSpacing: "-0.04em", lineHeight: 0.86, fontSize: portrait ? 172 : 172, opacity: s, transform: `translateX(${(1 - s) * (last ? 160 : -160)}px)`, textShadow: "0 6px 30px rgba(0,0,0,.65)", ...(last ? { right: "8%", bottom: portrait ? "13%" : "12%" } : { left: "8%", top: `${(portrait ? 10 : 11) + i * (portrait ? 11.5 : 18)}%` }) }}>{l.text}</div>;
+                return <div key={l.text} style={{ position: "absolute", whiteSpace: "nowrap", fontFamily: FONT.key, fontWeight: 700, color: "#fff", letterSpacing: "-0.04em", lineHeight: 0.86, fontSize: 172, opacity: s, transform: `translateX(${(1 - s) * (last ? 160 : -160)}px)`, textShadow: "0 6px 30px rgba(0,0,0,.65)", ...(last ? { right: "8%", bottom: portrait ? "13%" : "12%" } : { left: "8%", top: `${(portrait ? 10 : 11) + i * (portrait ? 11.5 : 18)}%` }) }}>{l.text}</div>;
               })}
             </div>
           </Pin>

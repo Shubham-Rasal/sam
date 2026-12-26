@@ -26,7 +26,7 @@ if (!timed) words = { duration: S.duration, words: S.segments.flatMap((s) => s.t
 let shots = [];
 try { shots = resolveShots(S, words, 30); ok.push(`${shots.length} shots resolve, average ${(S.duration / shots.length).toFixed(2)} s`); } catch (e) { bad.push(e.message); }
 if (shots.length && timed) {
-  try { const c = resolveSfx(shots, words.words); ok.push(`${c.length} sound effects resolve`); const lib = existsSync("public/sfx/sfx.json") ? JSON.parse(await readFile("public/sfx/sfx.json", "utf8")) : null; if (!lib) later.push("no effects built: npm run sfx"); else for (const x of new Set(c.map((y) => y.id))) if (!lib[x] && !Object.values(lib).some((l) => l?.id === x)) bad.push(`sound effect "${x}" is not in public/sfx/sfx.json`); } catch (e) { bad.push(e.message); }
+  try { const c = resolveSfx(shots, words.words); ok.push(`${c.length} sound effects resolve`); const lib = existsSync("public/sfx/sfx.json") ? JSON.parse(await readFile("public/sfx/sfx.json", "utf8")) : null; if (!lib) later.push("no effects built: npm run sfx"); else for (const x of new Set(c.map((y) => y.id))) if (!lib[x]) bad.push(`sound effect "${x}" is not in public/sfx/sfx.json`); } catch (e) { bad.push(e.message); }
   for (const s of shots) if (s.dur > 75 && s.scene !== "Noir") warn.push(`shot ${s.index + 1} (${s.cue}) holds ${(s.dur / 30).toFixed(1)} s: the format cuts every 1-2 s`);
   if (words.words.at(-1).e > S.duration + 0.1) bad.push(`the voice runs ${(words.words.at(-1).e - S.duration).toFixed(1)} s past duration`);
 }
@@ -42,8 +42,9 @@ const borrowed = [];
 for (const [r, need] of refs) {
   if (!(await stat(dir + r).catch(() => null))) { bad.push(`missing asset ${dir}${r}`); continue; }
   if (r.endsWith(".mp4") && (await dur(dir + r)) + 0.05 < need) warn.push(`${r} is shorter than its shot (${need.toFixed(1)} s) and will freeze`);
-  if (!credits[r.replace(/^\w+\//, "").replace(/(\.cut)?\.\w+$/, "")]) warn.push(`${r} has no licence entry in credits.json`);
-  const key = r.replace(/^\w+\//, "").replace(/(\.cut)?\.\w+$/, ""), a = manifest.images[key] ?? manifest.clips[key], want = a?.commons ?? a?.mixkit;
+  const key = r.replace(/^\w+\//, "").replace(/(\.cut)?\.\w+$/, "");
+  if (!credits[key]) warn.push(`${r} has no licence entry in credits.json`);
+  const a = manifest.images[key] ?? manifest.clips[key], want = a?.commons ?? a?.mixkit;
   if (want && credits[key] && credits[key].title !== want) bad.push(`${r} on disk is "${credits[key].title}", the manifest says "${want}": npm run assets`);
   if (r.startsWith("img/") && used.has(want)) borrowed.push(r);
 }

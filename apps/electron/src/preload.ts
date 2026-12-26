@@ -1,14 +1,12 @@
 // See the Electron documentation for details on how to use preload scripts:
 // https://www.electronjs.org/docs/latest/tutorial/process-model#preload-scripts
 
-console.log('Preload script starting...');
 
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import type { AgentChatApi } from './shared/agent-api';
 import type { AgentEvent } from './shared/agent-chat';
 import type { Theme } from './shared/theme';
 
-console.log('Electron modules imported');
 
 // Helper functions for file type checking
 const getFileExtension = (fileName: string): string => {
@@ -57,7 +55,6 @@ const isMedia = (fileName: string): boolean => {
   return isImage(fileName) || isVideo(fileName) || isAudio(fileName) || isDocument(fileName);
 };
 
-console.log('Setting up contextBridge...');
 
 // Event callback types
 type EventCallback = (data: unknown) => void;
@@ -85,15 +82,9 @@ const agentChatApi: AgentChatApi = {
 };
 
   contextBridge.exposeInMainWorld('electronAPI', {
-    // Select a folder dialog
     selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
     
-    // Read directory contents
-    readDirectory: (folderPath: string) => ipcRenderer.invoke('fs:readDirectory', folderPath),
     readDirectoryRecursive: (folderPath: string) => ipcRenderer.invoke('fs:readDirectoryRecursive', folderPath),
-    
-    // Get file stats
-    getFileStats: (filePath: string) => ipcRenderer.invoke('fs:getFileStats', filePath),
     
     // Get file path for display (convert to custom protocol URL)
     getFileUrl: (filePath: string) => {
@@ -139,48 +130,14 @@ const agentChatApi: AgentChatApi = {
     getAssetsWithTags: (paths: string[]) =>
       ipcRenderer.invoke('assets:getWithTags', paths),
 
-    // Get video understanding status for multiple paths
-    getUnderstandingStatuses: (paths: string[]) =>
-      ipcRenderer.invoke('assets:getUnderstandingStatuses', paths),
-
-    // Indexed metadata for a single asset (preview modal)
-    getAssetPreviewDetails: (assetPath: string) =>
-      ipcRenderer.invoke('assets:getPreviewDetails', assetPath),
-
-    // Segments (clips) for table view — path, time range, tags, description
-    getSegmentsForPaths: (paths: string[]) =>
-      ipcRenderer.invoke('assets:getSegmentsForPaths', paths) as Promise<
-        Array<{ path: string; segmentIndex: number; startTime: number; endTime: number; description: string | null; tags: string[] }>
-      >,
-
-    /** Semantic + keyword search over indexed assets (used by prompt chat). alias: vlm */
-    vlm: {
-      search: (query: string) =>
-        ipcRenderer.invoke('assets:hybridSearch', query) as Promise<
-          Array<{ path: string; tags: string[]; caption: string | null; score: number }>
-        >,
-    },
-
-    /** Keyframe/segment search — returns per-segment matches with timestamps */
-    keyframeSearch: (query: string) =>
-      ipcRenderer.invoke('assets:keyframeSearch', query) as Promise<
-        Array<{ path: string; matches: Array<{ frameTime: number; caption: string }> }>
-      >,
-
-    // Check if file is an image
     isImage,
     
-    // Check if file is a video
     isVideo,
 
     // Audio files (for timeline + asset panel)
     isAudio,
     
-    // Check if file is media (image, video, audio, or document)
     isMedia,
-
-    /** Scripts, markdown, and other text files for the asset manager */
-    isDocument,
 
     /** Absolute path for a File from a file input (Electron). */
     getPathForFile: (file: File) => {
@@ -281,9 +238,6 @@ const agentChatApi: AgentChatApi = {
         >,
     },
 
-    updateAssetDisplayName: (payload: { assetId: number; displayName: string | null }) =>
-      ipcRenderer.invoke('assets:updateDisplayName', payload) as Promise<{ success: boolean; error?: string }>,
-
     // ============ Multi-provider agent API (OpenCode / Codex / Claude Code) ============
 
     agent: {
@@ -307,11 +261,6 @@ const agentChatApi: AgentChatApi = {
         specHash?: string;
         trackId?: string;
       }) => ipcRenderer.invoke('agent:apply_edit_result', payload),
-      onPlanUpdate: (callback: (data: unknown) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: unknown) => callback(data);
-        ipcRenderer.on('agent:plan_update', handler);
-        return () => ipcRenderer.removeListener('agent:plan_update', handler);
-      },
       onAssetProduced: (callback: (data: { path: string; kind: 'frame' | 'clip' }) => void) => {
         const handler = (_event: Electron.IpcRendererEvent, data: { path: string; kind: 'frame' | 'clip' }) =>
           callback(data);
@@ -323,12 +272,6 @@ const agentChatApi: AgentChatApi = {
     // ============ Video Understanding API ============
 
     videoUnderstanding: {
-      enqueue: (assetPath: string, options?: { workspaceId?: number | null; workspaceFolder?: string | null }) =>
-        ipcRenderer.invoke('video:enqueueUnderstanding', {
-          assetPath,
-          workspaceId: options?.workspaceId,
-          workspaceFolder: options?.workspaceFolder,
-        }) as Promise<{ queuePosition: number }>,
       retrySegment: (assetPath: string, segmentIndex: number, options?: { workspaceId?: number | null; workspaceFolder?: string | null }) =>
         ipcRenderer.invoke('video:retrySegment', {
           assetPath,
@@ -336,12 +279,6 @@ const agentChatApi: AgentChatApi = {
           workspaceId: options?.workspaceId,
           workspaceFolder: options?.workspaceFolder,
         }),
-      deleteSegment: (assetPath: string, segmentIndex: number) =>
-        ipcRenderer.invoke('video:deleteSegment', { assetPath, segmentIndex }) as Promise<
-          { ok: true } | { ok: false; error: string }
-        >,
-      getStatus: (assetPath: string) =>
-        ipcRenderer.invoke('video:getUnderstandingStatus', assetPath),
       getQueueStatus: () =>
         ipcRenderer.invoke('video:getQueueStatus') as Promise<Array<{ assetPath: string; queuePosition: number }>>,
       removeFromQueue: (assetPath: string) =>
@@ -377,9 +314,6 @@ const agentChatApi: AgentChatApi = {
     // ============ Video Editor API ============
 
     editor: {
-      parsePrompt: (prompt: string) =>
-        ipcRenderer.invoke('editor:parsePrompt', prompt),
-
       syncSpec: (payload: {
         spec: unknown;
         currentTime: number;
@@ -396,12 +330,6 @@ const agentChatApi: AgentChatApi = {
 
       showItemInFolder: (filePath: string) =>
         ipcRenderer.invoke('editor:showItemInFolder', filePath),
-
-      selectAudioFile: () =>
-        ipcRenderer.invoke('editor:selectAudioFile'),
-
-      selectImageFile: () =>
-        ipcRenderer.invoke('editor:selectImageFile'),
 
       importProjectFont: (workspaceFolder: string | null) =>
         ipcRenderer.invoke('editor:importProjectFont', workspaceFolder) as Promise<{
@@ -453,22 +381,6 @@ const agentChatApi: AgentChatApi = {
     // ============ Local Whisper model management ============
 
     whisper: {
-      /** Returns whether the default (or specified) GGML model is present on disk. */
-      getModelStatus: (modelName?: string) =>
-        ipcRenderer.invoke('whisper:getModelStatus', modelName) as Promise<{
-          modelName: string;
-          modelPath: string;
-          present: boolean;
-          sizeBytes: number | null;
-        }>,
-
-      /**
-       * Download the GGML model file from HuggingFace.
-       * Progress events arrive as `whisper:downloadProgress` on the `on()` channel.
-       */
-      downloadModel: (modelName?: string) =>
-        ipcRenderer.invoke('whisper:downloadModel', modelName) as Promise<string>,
-
       /**
        * Transcribe a portion of a video/audio file using local Whisper.
        * Returns an array of segments: { text, start, end } in seconds.
@@ -483,30 +395,6 @@ const agentChatApi: AgentChatApi = {
           Array<{ text: string; start: number; end: number }>
         >,
 
-      /** Full-file local Whisper STT, saved to project DB (video / audio assets). */
-      transcribeAndSaveToAsset: (payload: { filePath: string; assetId?: number; modelName?: string }) =>
-        ipcRenderer.invoke('whisper:transcribeAndSaveToAsset', payload) as Promise<
-          { ok: true; segmentCount: number } | { ok: false; error: string }
-        >,
-
-      onAssetTranscribeProgress: (callback: (data: { phase: string; message?: string }) => void) => {
-        const handler = (_event: Electron.IpcRendererEvent, data: { phase: string; message?: string }) =>
-          callback(data);
-        ipcRenderer.on('whisper:assetTranscribeProgress', handler);
-        return () => ipcRenderer.removeListener('whisper:assetTranscribeProgress', handler);
-      },
-
-      /** Listen for download progress events. */
-      onDownloadProgress: (
-        callback: (data: { modelName: string; downloaded: number; total: number | null }) => void
-      ) => {
-        const handler = (
-          _event: Electron.IpcRendererEvent,
-          data: { modelName: string; downloaded: number; total: number | null }
-        ) => callback(data);
-        ipcRenderer.on('whisper:downloadProgress', handler);
-        return () => ipcRenderer.removeListener('whisper:downloadProgress', handler);
-      },
     },
 
     // ============ API Key management ============
@@ -529,7 +417,6 @@ const agentChatApi: AgentChatApi = {
       return () => ipcRenderer.removeListener(channel, handler);
     },
   });
-  console.log('contextBridge.exposeInMainWorld completed successfully');
 } catch (error) {
   console.error('Error in contextBridge.exposeInMainWorld:', error);
 }

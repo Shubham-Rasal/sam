@@ -9,12 +9,11 @@ import { cut } from './cut.js';
 import { makeSfx } from './sfx.js';
 import { EFFECTS, makeScore } from './score.js';
 import { analyze, stillsSheet } from './analyze.js';
-import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, TO_JPEG, VIDEO_EXT, whisperModel } from './media.js';
+import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, SKILLS_DIR, TO_JPEG, VIDEO_EXT, whisperModel } from './media.js';
 import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
 import { errorResult, runJob, type CallToolResult } from './tasks.js';
 
-const SKILLS = process.env.SAM_SKILLS ?? join(import.meta.dirname, '..', 'skills');
-const OVERLAY_KIT = join(SKILLS, 'explainer-graphics', 'templates', 'overlay_kit.py');
+const OVERLAY_KIT = join(SKILLS_DIR, 'explainer-graphics', 'templates', 'overlay_kit.py');
 /** Whole starter projects that new_project can put in work/: template name -> folder it becomes. */
 const TEMPLATES = { 'known-face-reel': 'reel', cinetic: 'cinetic' } as const;
 const TEMPLATE_START = {
@@ -220,7 +219,7 @@ export function registerTools(mcp: McpServer) {
         const to = join(dir, 'work', TEMPLATES[template as keyof typeof TEMPLATES]);
         const fresh = !existsSync(to);
         if (fresh) {
-          cpSync(join(SKILLS, template, 'templates', basename(to)), to, { recursive: true });
+          cpSync(join(SKILLS_DIR, template, 'templates', basename(to)), to, { recursive: true });
           writeFileSync(join(to, '.gitignore'), 'node_modules\nout\nmodels\n.venv\n__pycache__\n.DS_Store\n');
         }
         started = `\n${template}: ${to}${fresh ? '' : ' (already there, not changed)'}. ${TEMPLATE_START[template as keyof typeof TEMPLATES]}`;
@@ -671,10 +670,11 @@ export function registerTools(mcp: McpServer) {
       runJob(ctx, 'export', async (job) => {
         const f = exists(path);
         const p = await probe(f);
+        if (!p.width || !p.height) throw new Error(`${basename(f)} has no picture. export_for makes videos.`);
         const spec = PLATFORMS[platform];
         const o = out ? expand(out) : f.replace(/\.[^.]+$/, `.${platform}.mp4`);
-        const short = Math.min(p.width ?? 1920, p.height ?? 1080);
-        const scale = short > spec.maxShort ? (p.width! <= p.height! ? `scale=${spec.maxShort}:-2` : `scale=-2:${spec.maxShort}`) : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+        const short = Math.min(p.width, p.height);
+        const scale = short > spec.maxShort ? (p.width <= p.height ? `scale=${spec.maxShort}:-2` : `scale=-2:${spec.maxShort}`) : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
         const fps = Math.min(p.fps ?? 30, spec.fps);
         const video = ['-hide_banner', '-y', '-i', f, '-vf', `${scale},fps=${fps}`, '-c:v', 'libx264', '-preset', 'slow', '-pix_fmt', 'yuv420p'];
         const audio = ['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-c:a', 'aac', '-b:a', max_mb ? '128k' : '192k', '-ar', '48000', '-movflags', '+faststart', o];
@@ -731,7 +731,7 @@ async function contactSheets(f: string, duration: number, every: number, portrai
 }
 
 /** hyperframes check --json is long (every frame, every element). Group findings so an agent can act on them. */
-export function summarizeCheck(j: unknown): string {
+function summarizeCheck(j: unknown): string {
   type F = { severity?: string; code?: string; rule?: string; message: string; selector?: string; time?: number; fixHint?: string };
   const found: F[] = [];
   const walk = (o: unknown) => {

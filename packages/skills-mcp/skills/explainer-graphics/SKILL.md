@@ -11,7 +11,8 @@ panels, b-roll, captions and sound effects, each keyed to a phrase.
 
 ## Set up
 
-1. `new_project` already put the kit at `<project>/work/overlay_kit.py` (for an older project, copy\n   `templates/overlay_kit.py` from this skill there). Import it; do not retype it.
+1. `new_project` already put the kit at `<project>/work/overlay_kit.py` (for an older project, copy
+   `templates/overlay_kit.py` from this skill there). Import it; do not retype it.
 2. Write `<project>/work/build.py` that imports `Film`, places beats, calls `captions()` and `write()`.
    Run it with `python3 work/build.py`. It prints every graphic's window; fix any it rejects.
 3. `check_composition` on `work/hf`, fix what it reports, then `render_composition` (`draft` first).
@@ -60,12 +61,12 @@ Change tokens in `STYLES` for a brand (colours, fonts) and keep it consistent fo
 | `title(id, s, text)` | 1-4 key words clear of the head; speaker stays visible |
 | `behind(id, s, 'BIG|WORDS')` | huge words behind the speaker (local cut-out, cached) |
 | `fill_gaps()` | punch-ins and key-word titles wherever 5 s is still empty |
+| `captions()` | animated word-by-word captions |
 | `captions(keys=[...])` | key phrases shown bigger on their own line |
 
 `Film(..., analysis='work/base.analysis.json')` (from `analyze_clip`) makes panels, titles and captions keep
 clear of the speaker's head, and `write()` then prints `pacing:` problems. `brand={'accent','ink','paper',
 'bg','display','body','font_css','logo'}` restyles everything. For a hands-off edit follow `auto-edit`.
-| `captions()` | animated word-by-word captions |
 
 For a graphic the kit does not have (a diagram, a timeline, a map), write a new method in the same pattern:
 inner HTML plus a list of GSAP tweens, then `self._full(...)` or `self._panel(...)`. Read

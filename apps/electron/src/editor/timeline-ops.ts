@@ -11,7 +11,7 @@
 import type { AudioClip, Clip, EditSpec, TextClip, Track } from './types';
 import type { SilenceRegion } from '../services/silence-detection';
 import { TIMELINE_FPS, getClipTimelineDurationSec, getClipTimelineEndSec, isImageClip } from './media-utils';
-import { getAudioTracks, getTextTracks, getVideoTracks, isTrackLocked } from './spec-utils';
+import { getAudioTracks, getTextTracks, getVideoTracks, isTrackLocked, newItemId } from './spec-utils';
 
 export type ItemKind = 'video' | 'audio' | 'text';
 export type Edge = 'left' | 'right';
@@ -34,12 +34,6 @@ export const MAX_SPEED = 8;
 
 export function snapToFrame(sec: number): number {
   return Math.round(sec * TIMELINE_FPS) / TIMELINE_FPS;
-}
-
-let idCounter = 0;
-export function newItemId(): string {
-  idCounter += 1;
-  return `id_${Date.now()}_${idCounter.toString(36)}${Math.random().toString(36).slice(2, 7)}`;
 }
 
 function speedOf(item: { speed?: number }): number {

@@ -15,7 +15,7 @@ import { randomUUID } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 
-export const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
+const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
 
 type Status = 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled';
 
@@ -39,7 +39,7 @@ interface TaskRecord {
 }
 
 /** How long a task (and its result) is kept, from creation: longest job plus an hour. */
-export const TASK_TTL_MS = 3 * 60 * 60 * 1000;
+const TASK_TTL_MS = 3 * 60 * 60 * 1000;
 
 export interface JobContext {
   signal: AbortSignal;
@@ -83,7 +83,7 @@ function pollFor(t: TaskRecord) {
 }
 
 /** Whether the request that reached this handler may be answered with a task. */
-export function clientAcceptsTasks(ctx: unknown): boolean {
+function clientAcceptsTasks(ctx: unknown): boolean {
   const env = (ctx as { mcpReq?: { envelope?: Record<string, any> } })?.mcpReq?.envelope;
   const caps = env?.['io.modelcontextprotocol/clientCapabilities'];
   return Boolean(caps?.extensions && TASKS_EXTENSION in caps.extensions);

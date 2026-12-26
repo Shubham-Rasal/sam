@@ -16,7 +16,6 @@ export function JumpCut({ mode = "jump" }: { mode?: Fix }) {
   const second = time >= CUT;
   const covered = fix === "broll" && time > CUT - 0.7 && time < CUT + 0.7;
   const video = useRef<HTMLVideoElement>(null);
-  const inB = useRef(false);
 
   useEffect(() => {
     const v = video.current;
@@ -25,7 +24,6 @@ export function JumpCut({ mode = "jump" }: { mode?: Fix }) {
       v.pause();
       return;
     }
-    inB.current = second;
     v.currentTime = FROM[second ? 1 : 0] + (second ? time - CUT : time);
     v.play().catch(() => {});
     // Seeks once per cut and once per play, not every frame.

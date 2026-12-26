@@ -3,7 +3,7 @@
 // Also writes stems (audio/stems) and the human-readable cue sheet (docs/CUE_SHEET.<id>.md).
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { ff, sh, subjectId, loadSubject, loadWords, audioDir } from "./lib.mjs";
+import { ff, subjectId, loadSubject, loadWords, audioDir } from "./lib.mjs";
 import { resolveShots, resolveSfx } from "../src/lib/timeline.ts";
 const id = subjectId(); const S = await loadSubject(id); const W = await loadWords(id); const A = audioDir(id); const D = S.duration;
 const hasSfx = existsSync("public/sfx/sfx.json"), hasMusic = existsSync(`${A}/raw/music.mp3`);

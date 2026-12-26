@@ -33,10 +33,6 @@ class Span:
     def center(self):
         return (self.left + self.right) / 2
 
-    @property
-    def width(self):
-        return self.right - self.left
-
 
 def row(items, center, gap=0, *, safe=None):
     """Fit measured runs and image widths on one axis. Keep the existing baseline.

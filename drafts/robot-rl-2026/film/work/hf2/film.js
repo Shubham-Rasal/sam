@@ -9,7 +9,6 @@ const bubble=(x,y,w,h,lines,s,side)=>G(side=='r'?x+w:x,y+h,()=>{R(x,y,w,h,'#fff'
 const flag=(x,y,h=120)=>G(x,y,()=>{for(let j=0;j<h/13;j++)for(let i=0;i<3;i++)R(x-19+i*13,y-h+j*13,13,13,(i+j)%2?C.ink:'#fff')});
 const org=e=>{e.style.transformOrigin='50% 100%';return e};
 const fly=(b,at,d,x0,y0,x1,y1,h)=>{const u=cl((b-at)/d);return{x:lp(x0,x1,u),y:lp(y0,y1,u)-4*h*u*(1-u),r:u*360}};
-const inside=(e,from,to)=>{e.in.style.left=-to[0]+'px';e.in.style.top=-to[1]+'px'};
 const box=(e,r)=>{rect(e,r);e.in.style.left=-r[0]+'px';e.in.style.top=-r[1]+'px'};
 
 // ───────── 1 · the dog (44 beats)
@@ -59,7 +58,7 @@ SH('bot',60,()=>{const cap=R(0,0,1000,190,C.paper),lf=BX(0,190,500,373,C.cream),
  const S0=9.4/3.2,I0=16;
  return(b,t)=>{s.forEach(f=>f(b));
   // two halves, then the robot's half takes over
-  const q=P(b,0,.9),z=P(b,8,1);vis(cap,b<9.2);rect(cap,[0,0,1000,190*1]);cap.style.clipPath=`inset(0 0 0 ${b<1?0:0}%)`;
+  const q=P(b,0,.9),z=P(b,8,1);vis(cap,b<9.2);rect(cap,[0,0,1000,190]);
   box(lf,[lp(-500,0,q)-560*z,190,500,373]);rect(bgd,[lp(lp(1000,500,q),0,z),lp(190,0,z),lp(500,1000,z),lp(373,563,z)]);bgd.style.background=b<40?C.lav:mix(C.lav,C.mist,P(b,40,1));
   pose(d,Math.floor(t*7)%2?'sit':'sit2');const drp=[3,5].filter(a=>b>=a-1&&b<a+.02)[0];const hp=b>3&&b<7.6?hop(b-3,16*Math.max(kick(b,3,1.1),b>5?kick(b,5,1.1):0)):0;set(d,{y:hp});
   [bone,pt].forEach((g,i)=>{vis(g,!!drp);if(drp){const u=b-drp+1;set(g,{x:lp(i?750:290,i?750:290,u),y:lp(228,i?310:330,u*u),r:i?0:u*300,s:1.1*sp(u*3.2)})}});lb.forEach((g,i)=>{pop(g,b,1.4+i*.3);vis(g,b>1.4+i*.3&&b<8)});
