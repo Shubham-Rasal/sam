@@ -22,7 +22,6 @@ import type { EditorLayoutPanelVisibility } from './editor-layout-visibility';
 interface PanelSlots {
   leftPanel: React.ReactNode;
   centerPanel: React.ReactNode;
-  agentPanel: React.ReactNode;
   propertiesPanel: React.ReactNode;
   transport: React.ReactNode;
   timeline: React.ReactNode;
@@ -32,7 +31,6 @@ interface PanelSlots {
 const PanelSlotsContext = createContext<PanelSlots>({
   leftPanel: null,
   centerPanel: null,
-  agentPanel: null,
   propertiesPanel: null,
   transport: null,
   timeline: null,
@@ -52,15 +50,6 @@ const PlayerPanelComponent: React.FC<IDockviewPanelProps> = () => {
   const { centerPanel } = useContext(PanelSlotsContext);
   return (
     <div className="dv-editor-panel dv-editor-panel--player">{centerPanel}</div>
-  );
-};
-
-const AgentPanelComponent: React.FC<IDockviewPanelProps> = () => {
-  const { agentPanel } = useContext(PanelSlotsContext);
-  return (
-    <div className="dv-editor-panel dv-editor-panel--agent">
-      <div className="editor-chat-wrapper">{agentPanel}</div>
-    </div>
   );
 };
 
@@ -92,63 +81,18 @@ const PlaygroundPanelComponent: React.FC<IDockviewPanelProps> = () => {
 const dockComponents: Record<string, React.FC<IDockviewPanelProps>> = {
   clipbin: ClipBinPanel,
   player: PlayerPanelComponent,
-  agent: AgentPanelComponent,
+  // Older dock snapshots still contain this panel. The shell now owns chat.
+  agent: () => null,
   properties: PropertiesPanelComponent,
   timeline: TimelinePanelComponent,
   playground: PlaygroundPanelComponent,
 };
-
-// ─── Helpers ──────────────────────────────────────────────────────────────────
-
-function parseInitialChatWidth(style?: React.CSSProperties): number {
-  if (!style) return 280;
-  const w = style.width;
-  if (typeof w === 'number') return w;
-  if (typeof w === 'string') {
-    const n = parseInt(w, 10);
-    if (!isNaN(n)) return n;
-  }
-  return 280;
-}
-
-/** Split legacy single “chat column” width into Agent + Properties dock panels. */
-function splitSideColumnWidth(total: number): { agent: number; properties: number } {
-  if (total <= 0) return { agent: 200, properties: 200 };
-  const left = Math.floor(total / 2);
-  const right = total - left;
-  return {
-    agent: Math.max(120, left),
-    properties: Math.max(120, right),
-  };
-}
-
-function parseInitialLeftPanelWidth(style?: React.CSSProperties): number {
-  if (!style) return 220;
-  const cols = style.gridTemplateColumns;
-  if (typeof cols === 'string') {
-    const n = parseInt(cols, 10);
-    if (!isNaN(n)) return n;
-  }
-  return 220;
-}
-
-function parseInitialTimelineHeight(style?: React.CSSProperties): number {
-  if (!style) return 200;
-  const h = style.height;
-  if (typeof h === 'number') return h;
-  if (typeof h === 'string') {
-    const n = parseInt(h, 10);
-    if (!isNaN(n)) return n;
-  }
-  return 200;
-}
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
 export interface EditorLayoutProps {
   leftPanel: React.ReactNode;
   centerPanel: React.ReactNode;
-  agentPanel: React.ReactNode;
   propertiesPanel: React.ReactNode;
   transport: React.ReactNode;
   timeline: React.ReactNode;
@@ -157,15 +101,9 @@ export interface EditorLayoutProps {
   /** Fires when Dockview API is ready (e.g. to add optional panels). */
   onDockApiReady?: (api: DockviewApi) => void;
 
-  /** Show/hide dock regions: AI (agent), Media (clips), Transcript (properties), Timeline. */
   panelVisibility: EditorLayoutPanelVisibility;
-
-  // Legacy style props – used only to read initial panel sizes.
-  /** Grid columns for media + preview row (e.g. `220px 1fr`). */
-  topRowStyle?: React.CSSProperties;
-  /** Combined width of Agent + Properties columns (split 50/50 initially). */
-  chatColumnStyle?: React.CSSProperties;
-  bottomAreaStyle?: React.CSSProperties;
+  mediaWidth: number;
+  timelineHeight: number;
 
   /** Increment (e.g. parent `setSeq(s => s + 1)`) to clear DockView and restore default panels. */
   layoutResetSeq?: number;
@@ -176,41 +114,30 @@ export interface EditorLayoutProps {
 export function EditorLayout({
   leftPanel,
   centerPanel,
-  agentPanel,
   propertiesPanel,
   transport,
   timeline,
   playgroundPanel = null,
   onDockApiReady,
   panelVisibility,
-  topRowStyle,
-  chatColumnStyle,
-  bottomAreaStyle,
+  mediaWidth,
+  timelineHeight,
   layoutResetSeq = 0,
 }: EditorLayoutProps) {
   const slots: PanelSlots = {
     leftPanel,
     centerPanel,
-    agentPanel,
     propertiesPanel,
     transport,
     timeline,
     playgroundPanel,
   };
 
-  const initialChatTotalRef = useRef(parseInitialChatWidth(chatColumnStyle));
-  const initialSplitRef = useRef(splitSideColumnWidth(initialChatTotalRef.current));
-  const initialClipBinWidthRef = useRef(parseInitialLeftPanelWidth(topRowStyle));
-  const initialTimelineHeightRef = useRef(parseInitialTimelineHeight(bottomAreaStyle));
-
+  const initialSizes = useRef({ mediaWidth, timelineHeight });
+  initialSizes.current = { mediaWidth, timelineHeight };
+  const appliedResetSeq = useRef(layoutResetSeq);
   const dockApiRef = useRef<DockviewApi | null>(null);
   const suppressPersistUntilRef = useRef(0);
-  const agentWidthRef = useRef(initialSplitRef.current.agent);
-  const propertiesWidthRef = useRef(initialSplitRef.current.properties);
-  const clipbinWidthRef = useRef(initialClipBinWidthRef.current);
-  const timelineHeightRestoreRef = useRef(initialTimelineHeightRef.current);
-  const panelVisibilityRef = useRef(panelVisibility);
-  panelVisibilityRef.current = panelVisibility;
   const [layoutReady, setLayoutReady] = useState(false);
 
   const markLayoutHydrating = useCallback((ms = 1200) => {
@@ -218,62 +145,43 @@ export function EditorLayout({
   }, []);
 
   const applyEditorPanels = useCallback((api: DockviewApi) => {
-    const v = panelVisibilityRef.current;
-    const split = splitSideColumnWidth(initialChatTotalRef.current);
-
-    // Root grid is horizontal: first cell uses initialWidth (not initialHeight only).
-    // Without width + follow-up layout(), the timeline row can end up with no space for tracks.
-    const dockW = api.width;
-    const th = initialTimelineHeightRef.current;
-    const cw = initialClipBinWidthRef.current;
+    const { mediaWidth, timelineHeight } = initialSizes.current;
     api.addPanel({
       id: 'timeline',
       component: 'timeline',
       title: 'Timeline',
-      initialHeight: v.timeline ? th : 0,
-      initialWidth: dockW > 0 ? dockW : undefined,
-      minimumHeight: v.timeline ? 160 : 0,
+      initialHeight: timelineHeight,
+      initialWidth: api.width || undefined,
+      minimumHeight: 178,
     });
 
     api.addPanel({
       id: 'player',
       component: 'player',
-      title: 'Player',
+      title: 'Preview',
+      minimumWidth: 190,
       position: { direction: 'above', referencePanel: 'timeline' },
     });
 
     api.addPanel({
       id: 'clipbin',
       component: 'clipbin',
-      title: 'Clips',
+      title: 'Media',
       position: { direction: 'left', referencePanel: 'player' },
-      initialWidth: v.media ? cw : 0,
+      initialWidth: mediaWidth,
+      minimumWidth: 140,
+      maximumWidth: 320,
     });
 
     api.addPanel({
       id: 'properties',
       component: 'properties',
-      title: 'Properties',
+      title: 'Inspector',
       position: { direction: 'right', referencePanel: 'player' },
-      initialWidth: v.transcript ? split.properties : 0,
+      initialWidth: 190,
+      minimumWidth: 160,
+      maximumWidth: 280,
     });
-
-    api.addPanel({
-      id: 'agent',
-      component: 'agent',
-      title: 'Agent',
-      position: { direction: 'left', referencePanel: 'clipbin' },
-      initialWidth: v.ai ? split.agent : 0,
-    });
-
-    const timeline = api.getPanel('timeline');
-    const clipbin = api.getPanel('clipbin');
-    const agent = api.getPanel('agent');
-    const properties = api.getPanel('properties');
-    if (!v.timeline && timeline) timeline.group.api.setSize({ height: 0 });
-    if (!v.media && clipbin) clipbin.group.api.setSize({ width: 0 });
-    if (!v.ai && agent) agent.group.api.setSize({ width: 0 });
-    if (!v.transcript && properties) properties.group.api.setSize({ width: 0 });
 
     // createDockview() already called layout() before onReady; adding panels does not.
     queueMicrotask(() => {
@@ -296,6 +204,10 @@ export function EditorLayout({
       if (saved) {
         try {
           api.fromJSON(saved);
+          api.getPanel('agent')?.api.close();
+          api.getPanel('player')?.api.setTitle('Preview');
+          api.getPanel('clipbin')?.api.setTitle('Media');
+          api.getPanel('properties')?.api.setTitle('Inspector');
           queueMicrotask(() => {
             api.layout(api.width, api.height);
             requestAnimationFrame(() => {
@@ -304,6 +216,7 @@ export function EditorLayout({
             });
           });
         } catch {
+          api.clear();
           applyEditorPanels(api);
         }
       } else {
@@ -316,9 +229,10 @@ export function EditorLayout({
   );
 
   useEffect(() => {
-    if (layoutResetSeq === 0) return;
+    if (layoutResetSeq === appliedResetSeq.current) return;
     const api = dockApiRef.current;
     if (!api) return;
+    appliedResetSeq.current = layoutResetSeq;
     markLayoutHydrating();
     clearSavedDockLayout();
     api.clear();
@@ -355,53 +269,23 @@ export function EditorLayout({
     };
   }, [layoutReady]);
 
-  // Sync panel visibility → dock group sizes (clipbin / agent / properties widths, timeline height).
+  const { media, transcript, timeline: showTimeline } = panelVisibility;
   useEffect(() => {
-    if (!layoutReady || !dockApiRef.current) return;
     const api = dockApiRef.current;
-    const clipbin = api.getPanel('clipbin');
-    const agent = api.getPanel('agent');
-    const properties = api.getPanel('properties');
-    const timeline = api.getPanel('timeline');
-    if (!clipbin || !agent || !properties || !timeline) return;
-
-    const v = panelVisibility;
-    const split = splitSideColumnWidth(initialChatTotalRef.current);
-
-    if (v.media) {
-      clipbin.group.api.setSize({ width: clipbinWidthRef.current || initialClipBinWidthRef.current });
-    } else {
-      clipbinWidthRef.current = clipbin.group.width || clipbinWidthRef.current;
-      clipbin.group.api.setSize({ width: 0 });
+    if (!layoutReady || !api) return;
+    const visibility: Record<string, boolean> = {
+      clipbin: media,
+      properties: transcript,
+      timeline: showTimeline,
+    };
+    for (const group of api.groups) {
+      const visible = group.panels.filter((panel) => visibility[panel.id] !== false);
+      group.api.setVisible(visible.length > 0);
+      if (visible.length && group.activePanel && !visible.includes(group.activePanel)) {
+        visible[0].api.setActive();
+      }
     }
-
-    if (v.ai) {
-      agent.group.api.setSize({ width: agentWidthRef.current || split.agent });
-    } else {
-      agentWidthRef.current = agent.group.width || agentWidthRef.current;
-      agent.group.api.setSize({ width: 0 });
-    }
-
-    if (v.transcript) {
-      properties.group.api.setSize({ width: propertiesWidthRef.current || split.properties });
-    } else {
-      propertiesWidthRef.current = properties.group.width || propertiesWidthRef.current;
-      properties.group.api.setSize({ width: 0 });
-    }
-
-    if (v.timeline) {
-      timeline.group.api.setSize({
-        height: timelineHeightRestoreRef.current || initialTimelineHeightRef.current,
-      });
-    } else {
-      timelineHeightRestoreRef.current = timeline.group.height || timelineHeightRestoreRef.current;
-      timeline.group.api.setSize({ height: 0 });
-    }
-
-    requestAnimationFrame(() => {
-      api.layout(api.width, api.height);
-    });
-  }, [panelVisibility, layoutReady]);
+  }, [layoutReady, layoutResetSeq, media, transcript, showTimeline]);
 
   return (
     <PanelSlotsContext.Provider value={slots}>

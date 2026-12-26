@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DockviewApi } from 'dockview';
-import { createPortal } from 'react-dom';
 import type { PlayerRef } from '@remotion/player';
 import { ClipBin, type TextTemplateInsertPayload, type VideoAsset } from './ClipBin';
 import { AgentChat } from './AgentChat';
 import { AgentChatProvider, type ChatReview } from './useAgentChat';
 import { CommentEditor } from './CommentEditor';
-import { ReviewBar } from './ReviewBar';
-import { SimpleView } from './SimpleView';
+import { ReviewBar, ShapePicker } from './ReviewBar';
+import { EditorShell, EmptyStage } from './EditorShell';
 import { useTimedComments } from './useTimedComments';
 import type { FirstRun, ProjectsApi } from '../shell/projects';
 import { fileName } from '../shell/Footage';
@@ -25,14 +24,10 @@ import { SilenceRemovalDialog } from './SilenceRemovalDialog';
 import { PerformanceOverlay, shouldShowPerformanceOverlay } from './PerformanceOverlay';
 import { SettingsModal, SETTINGS_OPEN_EVENT } from './SettingsModal';
 import {
-  IconExport,
   IconClose,
   IconLoader,
   IconLayers,
-  IconRedo,
   IconSave,
-  IconSettings,
-  IconUndo,
 } from './EditorIcons';
 import { LayoutModifiersMenu } from './LayoutModifiersMenu';
 import { loadEditorLayoutPanelVisibility, saveEditorLayoutPanelVisibility } from './editor-layout-visibility';
@@ -123,7 +118,6 @@ import type {
   TransitionType,
   ColorGrade,
 } from './types';
-import { ASPECT_RATIO_PRESETS } from './types';
 import {
   isImageClip,
   isImageMediaPath,
@@ -133,12 +127,6 @@ import {
   mediaPathsEqual,
   TIMELINE_FPS,
 } from './media-utils';
-import {
-  CHAT_WIDTH_MAX,
-  CHAT_WIDTH_MIN,
-  TIMELINE_HEIGHT_MAX,
-  TIMELINE_HEIGHT_MIN,
-} from '../settings/types';
 import { loadEditorLayoutFromGlobal, patchGlobalSettings } from '../settings/global-settings';
 import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
 
@@ -472,7 +460,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     saveEditorLayoutPanelVisibility(panelVisibility);
   }, [panelVisibility]);
 
-  /** Bumped to restore DockView panels (Clips, Player, Agent, Timeline) after a tab close or drag-away. */
+  /** Bumped when the editor panels are reset. */
   const [editorLayoutResetSeq, setEditorLayoutResetSeq] = useState(0);
 
   useEffect(() => {
@@ -565,7 +553,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   const viewRef = useRef(view);
   viewRef.current = view;
-  // The colours follow the Mac, except beside the timeline, which is dark like any editing room.
   useLayoutEffect(() => {
     document.documentElement.dataset.view = view;
   }, [view]);
@@ -2670,95 +2657,42 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   );
   const projectTitle = workspaceName ?? (workspaceFolder ? (workspaceFolder.split(/[/\\]/).filter(Boolean).pop() ?? 'Untitled') : 'Untitled');
 
-  const editorTopBar = (
-    <div className="editor-nav-shell">
-      <div className="editor-nav-meta">
-        <span className="editor-project-title">{projectTitle}</span>
-      </div>
-      <div className="editor-nav-controls">
-        <div className="editor-nav-tools">
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Undo (⌘Z)"
-            aria-label="Undo"
-            disabled={!canUndo}
-            onClick={handleUndo}
-          >
-            <IconUndo className="editor-nav-icon" />
-          </button>
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Redo (⇧⌘Z)"
-            aria-label="Redo"
-            disabled={!canRedo}
-            onClick={handleRedo}
-          >
-            <IconRedo className="editor-nav-icon" />
-          </button>
-          {workspaceFolder ? (
-            <button
-              type="button"
-              className={`editor-nav-icon-btn editor-nav-save-btn${
-                isSaving ? ' editor-nav-save-btn--saving' : hasUnsavedChanges ? ' editor-nav-save-btn--dirty' : ' editor-nav-save-btn--synced'
-              }`}
-              title={isSaving ? 'Saving…' : hasUnsavedChanges ? 'Saves by itself in a moment. Save now (⌘S)' : 'All changes saved'}
-              aria-label={isSaving ? 'Saving project' : hasUnsavedChanges ? 'Save project' : 'All changes saved'}
-              disabled={isSaving || !hasUnsavedChanges}
-              onClick={() => void handleSave()}
-            >
-              {isSaving ? (
-                <IconLoader className="editor-nav-icon editor-nav-save-icon editor-nav-save-loader" />
-              ) : (
-                <IconSave className="editor-nav-icon editor-nav-save-icon" />
-              )}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Playground timeline — scratch pad (toggle panel)"
-            aria-label="Toggle Playground timeline panel"
-            onClick={togglePlaygroundPanel}
-          >
-            <IconLayers className="editor-nav-icon" />
-          </button>
-          <LayoutModifiersMenu
-            visibility={panelVisibility}
-            onVisibilityChange={setPanelVisibility}
-            onResetDockLayout={() => setEditorLayoutResetSeq((n) => n + 1)}
-          />
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Settings (⌘,)"
-            aria-label="Settings"
-            onClick={() => setShowSettingsModal(true)}
-          >
-            <IconSettings className="editor-nav-icon" />
-          </button>
-          <button
-            type="button"
-            className="editor-export-btn editor-export-btn-nav"
-            onClick={handleExportClick}
-            title="Export (⌘E)"
-            disabled={
-              !hasRenderableMainTimeline || exporting
-            }
-          >
-            <IconExport className="editor-export-btn-icon" />
-            Export
-          </button>
-          <button type="button" className="sam-button is-primary" title="Back to the chat and the video" onClick={() => showView('simple')}>
-            Done
-          </button>
-        </div>
-      </div>
-    </div>
+  const manual = view === 'hand';
+  const footageActions = {
+    footage: mediaPaths,
+    onAddFiles: async (paths: string[]) => showNotice(await addFootage(paths)),
+    onUseFile: (path: string): void => { void appendToCut([path]); },
+  };
+  const manualTools = manual && (
+    <>
+      {workspaceFolder && (
+        <button
+          type="button"
+          className="sam-icon-btn"
+          title={isSaving ? 'Saving…' : hasUnsavedChanges ? 'Save now (⌘S)' : 'All changes saved'}
+          aria-label={isSaving ? 'Saving project' : 'Save project'}
+          disabled={isSaving || !hasUnsavedChanges}
+          onClick={() => void handleSave()}
+        >
+          {isSaving ? <IconLoader className="editor-nav-save-loader" /> : <IconSave />}
+        </button>
+      )}
+      <button
+        type="button"
+        className="sam-icon-btn"
+        title="Toggle Playground timeline"
+        aria-label="Toggle Playground timeline"
+        onClick={togglePlaygroundPanel}
+      >
+        <IconLayers />
+      </button>
+      <LayoutModifiersMenu
+        visibility={panelVisibility}
+        onVisibilityChange={setPanelVisibility}
+        onResetDockLayout={() => setEditorLayoutResetSeq((n) => n + 1)}
+      />
+    </>
   );
-
-  const editorNavSlot = typeof document !== 'undefined' ? document.getElementById('editor-nav-slot') : null;
 
   return (
     <div className="editor-layout">
@@ -2771,7 +2705,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           {activityBanner.text}
         </div>
       )}
-      {editorNavSlot ? createPortal(editorTopBar, editorNavSlot) : <div className="editor-top-bar">{editorTopBar}</div>}
       <AgentChatProvider workspaceFolder={workspaceFolder} agentMode={agentMode} review={chatReview} firstMessage={firstMessage}>
         <PlaygroundProjectProvider value={playgroundProjectValue}>
         <EditorProjectProvider
@@ -2809,20 +2742,19 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                 selectedTrackId,
               }}
             >
-              {view === 'simple' ? (
-                <SimpleView
+                <EditorShell
                   title={projectTitle}
                   projects={projects}
-                  footage={mediaPaths}
-                  onAddFiles={async (paths) => showNotice(await addFootage(paths))}
-                  onUseFile={(path) => void appendToCut([path])}
+                  {...footageActions}
+                  showChat={!manual || panelVisibility.ai}
                   loaded={loaded}
                   hasCut={hasRenderableMainTimeline}
                   canUndo={canUndo}
                   canRedo={canRedo}
                   onUndo={handleUndo}
                   onRedo={handleRedo}
-                  onEditByHand={() => showView('hand')}
+                  onToggleMode={() => showView(manual ? 'simple' : 'hand')}
+                  manualTools={manualTools}
                   onExport={handleExportClick}
                   exporting={exporting}
                   isPlaying={isPlaying}
@@ -2857,211 +2789,195 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                       onCancelComment={() => finishComment(comments.cancel)}
                     />
                   }
-                />
-              ) : (
-              <EditorLayout
-                layoutResetSeq={editorLayoutResetSeq}
-                onDockApiReady={handleDockApiReady}
-                playgroundPanel={
-                  <PlaygroundPanel
-                    playbackTime={
-                      previewTimeline === 'playground' ? playbackTime : playgroundCurrentTime
-                    }
-                    onSeek={handleSeekPlaygroundTimeline}
-                    onActivatePreview={handleActivatePlaygroundPreview}
-                    isPlaying={previewTimeline === 'playground' && isPlaying}
-                    onDropTimelineClipTransfer={handleTimelineClipTransfer}
-                    selectedIds={previewTimeline === 'playground' ? selectedIds : NO_IDS}
-                    onSelectionChange={setSelection}
-                    snapping={snapping}
-                    ripple={ripple}
-                    sourceDurationOf={getKnownDuration}
-                    onDropClip={(path, timelineStart, trackId) => {
-                      void handleAddClip(path, undefined, undefined, trackId, timelineStart, {
-                        addImportedToTimeline: true,
-                        timelineTarget: 'playground',
-                      });
-                    }}
-                  />
-                }
-                panelVisibility={panelVisibility}
-                chatColumnStyle={{
-                  width: chatWidth,
-                  minWidth: CHAT_WIDTH_MIN,
-                  maxWidth: CHAT_WIDTH_MAX,
-                  flexShrink: 0,
-                }}
-                topRowStyle={{ gridTemplateColumns: `${leftPanelWidth}px 1fr` }}
-                bottomAreaStyle={{
-                  height: timelineHeight,
-                  minHeight: TIMELINE_HEIGHT_MIN,
-                  maxHeight: TIMELINE_HEIGHT_MAX,
-                }}
-                leftPanel={
-                  <ClipBin
-                    videos={projectPanelMedia}
-                    clipsInTimeline={clipsInTimeline}
-                    onAddCaption={addCaptionAtPlayhead}
-                    onAddTextClip={addTextClipAtPlayhead}
-                    onAddTextTemplate={handleAddTextTemplate}
-                    assetTags={assetTags}
-                    workspaceFolder={workspaceFolder}
-                    onLoadFromWorkspace={handleLoadFromWorkspace}
-                    isLoadingAssets={isLoadingAssets}
-                    projectLibraryActions={projectLibraryActionsAvailable}
-                    onAddProjectAssets={handleAddProjectAssets}
-                    onIndexProject={handleIndexProject}
-                    onRemoveProjectAsset={
-                      projectRemoveAssetAvailable ? handleRemoveProjectAsset : undefined
-                    }
-                    projectLibraryAssetPaths={projectLibraryAssetPathsSet}
-                  />
-                }
-                centerPanel={
-                  <>
-                    <div className="editor-player-aspect-bar">
-                      <span className="editor-player-aspect-label">Aspect</span>
-                      <div className="editor-player-aspect-btns" role="group" aria-label="Aspect ratio">
-                        {(Object.keys(ASPECT_RATIO_PRESETS) as AspectRatioId[]).map((id) => (
-                          <button
-                            key={id}
-                            type="button"
-                            className={`editor-player-aspect-btn ${aspectRatio === id ? 'active' : ''}`}
-                            onClick={() => setAspectRatio(id)}
-                            title={`${ASPECT_RATIO_PRESETS[id].label} (${ASPECT_RATIO_PRESETS[id].width}×${ASPECT_RATIO_PRESETS[id].height})`}
-                          >
-                            {ASPECT_RATIO_PRESETS[id].label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <PlayerPanel
-                      key={previewTimeline === 'playground' ? 'preview-pg' : 'preview-main'}
-                      spec={previewSpec}
-                      workspaceFolder={workspaceFolder}
-                      outputAudioGain={outputAudioGain}
-                      playbackRate={playbackRate}
-                      selectedClipId={selectedClipId}
-                      onSelectClip={selectOne}
-                      onClipChange={handleClipChangeById}
-                      playerRef={playerRef}
-                      aspectRatio={aspectRatio}
-                      currentTime={playbackTime}
-                      onTextClipChange={handleTextClipChangeById}
-                      onSelectTextClip={selectOne}
-                      selectedTextClipId={selectedTextClipId}
+                  manualEditor={manual ? (
+                    <EditorLayout
+                      layoutResetSeq={editorLayoutResetSeq}
+                      onDockApiReady={handleDockApiReady}
+                      playgroundPanel={
+                        <PlaygroundPanel
+                          playbackTime={
+                            previewTimeline === 'playground' ? playbackTime : playgroundCurrentTime
+                          }
+                          onSeek={handleSeekPlaygroundTimeline}
+                          onActivatePreview={handleActivatePlaygroundPreview}
+                          isPlaying={previewTimeline === 'playground' && isPlaying}
+                          onDropTimelineClipTransfer={handleTimelineClipTransfer}
+                          selectedIds={previewTimeline === 'playground' ? selectedIds : NO_IDS}
+                          onSelectionChange={setSelection}
+                          snapping={snapping}
+                          ripple={ripple}
+                          sourceDurationOf={getKnownDuration}
+                          onDropClip={(path, timelineStart, trackId) => {
+                            void handleAddClip(path, undefined, undefined, trackId, timelineStart, {
+                              addImportedToTimeline: true,
+                              timelineTarget: 'playground',
+                            });
+                          }}
+                        />
+                      }
+                      panelVisibility={panelVisibility}
+                      mediaWidth={leftPanelWidth}
+                      timelineHeight={timelineHeight}
+                      leftPanel={
+                        <ClipBin
+                          videos={projectPanelMedia}
+                          clipsInTimeline={clipsInTimeline}
+                          onAddCaption={addCaptionAtPlayhead}
+                          onAddTextClip={addTextClipAtPlayhead}
+                          onAddTextTemplate={handleAddTextTemplate}
+                          assetTags={assetTags}
+                          workspaceFolder={workspaceFolder}
+                          onLoadFromWorkspace={handleLoadFromWorkspace}
+                          isLoadingAssets={isLoadingAssets}
+                          projectLibraryActions={projectLibraryActionsAvailable}
+                          onAddProjectAssets={handleAddProjectAssets}
+                          onIndexProject={handleIndexProject}
+                          onRemoveProjectAsset={
+                            projectRemoveAssetAvailable ? handleRemoveProjectAsset : undefined
+                          }
+                          projectLibraryAssetPaths={projectLibraryAssetPathsSet}
+                        />
+                      }
+                      centerPanel={
+                        <>
+                          {(previewTimeline === 'main' ? hasRenderableMainTimeline : hasRenderablePlayground) ? (
+                            <>
+                              <div className="sam-stage sam-hand-stage">
+                                <PlayerPanel
+                                  key={previewTimeline === 'playground' ? 'preview-pg' : 'preview-main'}
+                                  spec={previewSpec}
+                                  workspaceFolder={workspaceFolder}
+                                  outputAudioGain={outputAudioGain}
+                                  playbackRate={playbackRate}
+                                  selectedClipId={selectedClipId}
+                                  onSelectClip={selectOne}
+                                  onClipChange={handleClipChangeById}
+                                  playerRef={playerRef}
+                                  aspectRatio={aspectRatio}
+                                  currentTime={playbackTime}
+                                  onTextClipChange={handleTextClipChangeById}
+                                  onSelectTextClip={selectOne}
+                                  selectedTextClipId={selectedTextClipId}
+                                />
+                              </div>
+                              <div className="sam-hand-preview-controls">
+                                <ShapePicker aspectRatio={aspectRatio} onAspectRatioChange={setAspectRatio} />
+                              </div>
+                            </>
+                          ) : (
+                            <EmptyStage {...footageActions} />
+                          )}
+                          {comments.draft && (
+                            <CommentEditor
+                              key={comments.draft.id ?? 'new'}
+                              draft={comments.draft}
+                              hint="Mark in and out first to cover a stretch"
+                              onSave={(text) => finishComment(() => comments.save(text))}
+                              onCancel={() => finishComment(comments.cancel)}
+                              onDelete={comments.draft.id ? () => comments.remove(comments.draft!.id!) : undefined}
+                            />
+                          )}
+                        </>
+                      }
+                      propertiesPanel={
+                        <PropertiesPanel
+                          spec={activeSpec}
+                          selectedIds={selectedIds}
+                          aspectRatio={aspectRatio}
+                          selectedClipId={selectedClipId}
+                          selectedAudioClipId={selectedAudioClipId}
+                          selectedTextClipId={selectedTextClipId}
+                          onTextClipChange={handleTextClipChange}
+                          onTextClipChangeById={handleTextClipChangeById}
+                          onClipChange={handleClipChangeById}
+                          onAudioClipChangeById={handleAudioClipChangeById}
+                          onImportSubtitles={handleImportSubtitlesFromVideo}
+                          onTranscribeClip={handleTranscribeClip}
+                          onRemoveSilence={setSilenceRemovalClip}
+                          workspaceFolder={workspaceFolder}
+                          onProjectFontImported={handleProjectFontImported}
+                        />
+                      }
+                      transport={
+                        <TransportBar
+                          currentTime={currentTime}
+                          formatTimeDisplay={formatTimeDisplay}
+                          isEditingTimecode={isEditingTimecode}
+                          timecodeInput={timecodeInput}
+                          onTimecodeChange={handleTimecodeChange}
+                          onTimecodeKeyDown={handleTimecodeKeyDown}
+                          onTimecodeBlur={handleTimecodeBlur}
+                          onTimecodeClick={handleTimecodeClick}
+                          isPlaying={isPlaying}
+                          onPlayPause={handlePlayPause}
+                          onPrevFrame={handlePrevFrame}
+                          onNextFrame={handleNextFrame}
+                          playbackRate={playbackRate}
+                          onSplitAtPlayhead={() => handleSplit(false)}
+                          onDuplicateClip={handleDuplicate}
+                          canSplitAtPlayhead={canSplitAtPlayhead}
+                          onComment={() => handleComment()}
+                          selectedClipId={primaryId}
+                          onTrimToPlayhead={handleTrimToPlayhead}
+                          onDelete={handleDelete}
+                          canDelete={selectedIds.size > 0}
+                          snapping={snapping}
+                          onToggleSnapping={toggleSnapping}
+                          ripple={ripple}
+                          onToggleRipple={toggleRipple}
+                          onShowShortcuts={() => setShowShortcutsHelp(true)}
+                          totalDuration={activeTimelineDuration}
+                          timelineZoom={timelineZoom}
+                          onTimelineZoom={setTimelineZoom}
+                          onFitTimeline={handleFitTimeline}
+                          timelineZoomMin={TIMELINE_ZOOM_MIN}
+                          timelineZoomMax={TIMELINE_ZOOM_MAX}
+                          outputAudioGain={outputAudioGain}
+                          onOutputAudioGainChange={handleOutputAudioGainChange}
+                        />
+                      }
+                      timeline={
+                        <div
+                          className="editor-main-timeline-focus-root"
+                          onPointerDownCapture={() => setPreviewTimeline('main')}
+                        >
+                          <EditorTimelineThrottled
+                            spec={spec}
+                            onChange={commit}
+                            totalDuration={totalDuration}
+                            selectedIds={previewTimeline === 'main' ? selectedIds : NO_IDS}
+                            onSelectionChange={setSelection}
+                            selectedTrackId={selectedTrackId}
+                            onSelectTrack={setSelectedTrackId}
+                            onAddTrack={handleAddTrack}
+                            onDeleteTrack={handleDeleteTrack}
+                            playbackTime={previewTimeline === 'main' ? playbackTime : currentTimeState}
+                            onSeek={handleSeekMainTimeline}
+                            onPlayheadDragStart={handlePlayheadDragStart}
+                            onPlayheadDragEnd={handlePlayheadDragEnd}
+                            zoom={timelineZoom}
+                            onZoomChange={setTimelineZoom}
+                            fitSeq={fitSeq}
+                            snapping={snapping}
+                            ripple={ripple}
+                            sourceDurationOf={getKnownDuration}
+                            scrollContainerRef={timelineScrollRef}
+                            onDropClip={(path, timelineStart, trackId) => {
+                              handleAddClip(path, undefined, undefined, trackId, timelineStart, {
+                                addImportedToTimeline: true,
+                              });
+                            }}
+                            timelineTransferSource="main"
+                            onDropTimelineClipTransfer={handleTimelineClipTransfer}
+                            inPoint={inPoint}
+                            outPoint={outPoint}
+                            isPlaying={previewTimeline === 'main' && isPlaying}
+                          />
+                        </div>
+                      }
                     />
-                    {comments.draft && (
-                      <CommentEditor
-                        key={comments.draft.id ?? 'new'}
-                        draft={comments.draft}
-                        hint="Mark in and out first to cover a stretch"
-                        onSave={(text) => finishComment(() => comments.save(text))}
-                        onCancel={() => finishComment(comments.cancel)}
-                        onDelete={comments.draft.id ? () => comments.remove(comments.draft!.id!) : undefined}
-                      />
-                    )}
-                  </>
-                }
-                agentPanel={agentChat}
-                propertiesPanel={
-                  <PropertiesPanel
-                    spec={activeSpec}
-                    selectedIds={selectedIds}
-                    aspectRatio={aspectRatio}
-                    selectedClipId={selectedClipId}
-                    selectedAudioClipId={selectedAudioClipId}
-                    selectedTextClipId={selectedTextClipId}
-                    onTextClipChange={handleTextClipChange}
-                    onTextClipChangeById={handleTextClipChangeById}
-                    onClipChange={handleClipChangeById}
-                    onAudioClipChangeById={handleAudioClipChangeById}
-                    onImportSubtitles={handleImportSubtitlesFromVideo}
-                    onTranscribeClip={handleTranscribeClip}
-                    onRemoveSilence={setSilenceRemovalClip}
-                    workspaceFolder={workspaceFolder}
-                    onProjectFontImported={handleProjectFontImported}
-                  />
-                }
-                transport={
-                  <TransportBar
-                    currentTime={currentTime}
-                    formatTimeDisplay={formatTimeDisplay}
-                    isEditingTimecode={isEditingTimecode}
-                    timecodeInput={timecodeInput}
-                    onTimecodeChange={handleTimecodeChange}
-                    onTimecodeKeyDown={handleTimecodeKeyDown}
-                    onTimecodeBlur={handleTimecodeBlur}
-                    onTimecodeClick={handleTimecodeClick}
-                    isPlaying={isPlaying}
-                    onPlayPause={handlePlayPause}
-                    onPrevFrame={handlePrevFrame}
-                    onNextFrame={handleNextFrame}
-                    playbackRate={playbackRate}
-                    onSplitAtPlayhead={() => handleSplit(false)}
-                    onDuplicateClip={handleDuplicate}
-                    canSplitAtPlayhead={canSplitAtPlayhead}
-                    onComment={() => handleComment()}
-                    selectedClipId={primaryId}
-                    onTrimToPlayhead={handleTrimToPlayhead}
-                    onDelete={handleDelete}
-                    canDelete={selectedIds.size > 0}
-                    snapping={snapping}
-                    onToggleSnapping={toggleSnapping}
-                    ripple={ripple}
-                    onToggleRipple={toggleRipple}
-                    onShowShortcuts={() => setShowShortcutsHelp(true)}
-                    totalDuration={activeTimelineDuration}
-                    timelineZoom={timelineZoom}
-                    onTimelineZoom={setTimelineZoom}
-                    onFitTimeline={handleFitTimeline}
-                    timelineZoomMin={TIMELINE_ZOOM_MIN}
-                    timelineZoomMax={TIMELINE_ZOOM_MAX}
-                    outputAudioGain={outputAudioGain}
-                    onOutputAudioGainChange={handleOutputAudioGainChange}
-                  />
-                }
-                timeline={
-                  <div
-                    className="editor-main-timeline-focus-root"
-                    onPointerDownCapture={() => setPreviewTimeline('main')}
-                  >
-                  <EditorTimelineThrottled
-                    spec={spec}
-                    onChange={commit}
-                    totalDuration={totalDuration}
-                    selectedIds={previewTimeline === 'main' ? selectedIds : NO_IDS}
-                    onSelectionChange={setSelection}
-                    selectedTrackId={selectedTrackId}
-                    onSelectTrack={setSelectedTrackId}
-                    onAddTrack={handleAddTrack}
-                    onDeleteTrack={handleDeleteTrack}
-                    playbackTime={previewTimeline === 'main' ? playbackTime : currentTimeState}
-                    onSeek={handleSeekMainTimeline}
-                    onPlayheadDragStart={handlePlayheadDragStart}
-                    onPlayheadDragEnd={handlePlayheadDragEnd}
-                    zoom={timelineZoom}
-                    onZoomChange={setTimelineZoom}
-                    fitSeq={fitSeq}
-                    snapping={snapping}
-                    ripple={ripple}
-                    sourceDurationOf={getKnownDuration}
-                    scrollContainerRef={timelineScrollRef}
-                    onDropClip={(path, timelineStart, trackId) => {
-                      handleAddClip(path, undefined, undefined, trackId, timelineStart, {
-                        addImportedToTimeline: true,
-                      });
-                    }}
-                    timelineTransferSource="main"
-                    onDropTimelineClipTransfer={handleTimelineClipTransfer}
-                    inPoint={inPoint}
-                    outPoint={outPoint}
-                    isPlaying={previewTimeline === 'main' && isPlaying}
-                  />
-                  </div>
-                }
-              />
-              )}
+                  ) : null}
+                />
             </EditorSelectionProvider>
           </EditorPlaybackProvider>
             )}

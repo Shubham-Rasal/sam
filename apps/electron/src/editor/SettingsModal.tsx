@@ -11,13 +11,13 @@ import {
   type GlobalSettings,
   type WorkspaceSettingsFile,
 } from '../settings/types';
-import { readGlobalSettings, writeGlobalSettings } from '../settings/global-settings';
+import { getAgentMainContext, readGlobalSettings, writeGlobalSettings } from '../settings/global-settings';
 import { normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
 import { THEMES, type Theme } from '../shared/theme';
 import { useTheme } from '../shell/useTheme';
 import { AgentSetup } from './AgentSetup';
 import { IconClose } from './EditorIcons';
-import { AGENT_SETTINGS_EVENT, useAgentStatuses } from './useAgentChat';
+import { AGENT_NAMES, AGENT_SETTINGS_EVENT, useAgentModels, useAgentStatuses } from './useAgentChat';
 
 type SettingsTab = 'agent' | 'keys' | 'editor' | 'project';
 
@@ -130,12 +130,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Only what was read is written back, so a failed or unfinished read can't blank out what is saved.
   const [keysLoaded, setKeysLoaded] = useState(false);
   const [projectLoaded, setProjectLoaded] = useState(false);
-  const { statuses, checking, check } = useAgentStatuses(open, () => ({
-    providerKind: globalDraft.agentProvider,
-    claudeBinaryPath: globalDraft.claudeBinaryPath,
-    codexBinaryPath: globalDraft.codexBinaryPath,
-    modelId: '',
-  }));
+  const { statuses, checking, check } = useAgentStatuses(open, () => getAgentMainContext(globalDraft));
+  const provider = globalDraft.agentProvider;
+  const defaultModel = globalDraft.agentDefaultModels[provider] ?? '';
+  const agentReady = statuses?.find((s) => s.kind === provider)?.state === 'ready';
+  const models = useAgentModels(workspaceFolder, globalDraft, open && tab === 'agent' && agentReady);
 
   const patch = (change: Partial<GlobalSettings>) => setGlobalDraft((d) => ({ ...d, ...change }));
 
@@ -271,6 +270,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChoose={(kind) => patch({ agentProvider: kind, agentChosen: true })}
                 onCheckAgain={checkAgents}
               />
+              <Field label="Default model" hint="For new chats. A model picked in a chat is only for that chat.">
+                <select
+                  value={defaultModel}
+                  onChange={(e) =>
+                    patch({
+                      agentDefaultModels: { ...globalDraft.agentDefaultModels, [provider]: e.target.value },
+                      agentChosen: true,
+                    })
+                  }
+                >
+                  <option value="">{AGENT_NAMES[provider]} default</option>
+                  {defaultModel && !models?.some((m) => m.id === defaultModel) && (
+                    <option value={defaultModel}>{defaultModel}</option>
+                  )}
+                  {models?.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
               <details className="sam-settings-more">
                 <summary>Installed somewhere unusual?</summary>
                 <Field label="Claude Code command">

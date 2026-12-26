@@ -235,6 +235,13 @@ export const IconFilm: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
   </svg>
 );
 
+export const IconArrowLeft: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <line x1="19" y1="12" x2="5" y2="12" />
+    <polyline points="12 19 5 12 12 5" />
+  </svg>
+);
+
 export const IconLoader: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
   <svg {...defaultProps} {...props} viewBox="0 0 24 24">
     <line x1="12" y1="2" x2="12" y2="6" />

@@ -1,8 +1,8 @@
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { fileName, Thumb, useFileDrop } from '../shell/Footage';
 import { ProjectSidebar, SidebarButton, useSidebar } from '../shell/ProjectSidebar';
 import type { ProjectsApi } from '../shell/projects';
-import { IconExport, IconFilm, IconPlus, IconRedo, IconUndo } from './EditorIcons';
+import { IconArrowLeft, IconExport, IconFilm, IconPlus, IconRedo, IconUndo } from './EditorIcons';
 import { Popover } from './Popover';
 import { useAgentChat } from './useAgentChat';
 
@@ -11,7 +11,7 @@ const CHAT_MIN = 300;
 const CHAT_MAX = 560;
 const clampChat = (w: number) => Math.max(CHAT_MIN, Math.min(CHAT_MAX, w));
 
-interface SimpleViewProps {
+interface EditorShellProps {
   title: string;
   projects: ProjectsApi;
   /** Files in the project, whether or not they are in the cut. */
@@ -26,7 +26,10 @@ interface SimpleViewProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  onEditByHand: () => void;
+  onToggleMode: () => void;
+  manualEditor?: React.ReactNode;
+  manualTools?: React.ReactNode;
+  showChat: boolean;
   onExport: () => void;
   exporting: boolean;
   isPlaying: boolean;
@@ -42,7 +45,7 @@ function FootageMenu({
   onUseFile,
   onClose,
   anchor,
-}: Pick<SimpleViewProps, 'footage' | 'onAddFiles' | 'onUseFile'> & {
+}: Pick<EditorShellProps, 'footage' | 'onAddFiles' | 'onUseFile'> & {
   onClose: () => void;
   anchor: React.RefObject<HTMLElement | null>;
 }) {
@@ -73,7 +76,7 @@ function FootageMenu({
   );
 }
 
-function EmptyStage({ footage, onAddFiles, onUseFile }: Pick<SimpleViewProps, 'footage' | 'onAddFiles' | 'onUseFile'>) {
+export function EmptyStage({ footage, onAddFiles, onUseFile }: Pick<EditorShellProps, 'footage' | 'onAddFiles' | 'onUseFile'>) {
   const pick = async () => {
     const paths = await window.electronAPI.workspace.pickMediaFiles();
     if (paths?.length) void onAddFiles(paths);
@@ -105,16 +108,25 @@ function EmptyStage({ footage, onAddFiles, onUseFile }: Pick<SimpleViewProps, 'f
   );
 }
 
-/** The app as most people use it: say what you want on the left, watch the result on the right. */
-export function SimpleView(props: SimpleViewProps) {
+export function EditorShell(props: EditorShellProps) {
   const { title, projects, footage, onAddFiles, onUseFile, loaded, hasCut, chat, player, review } = props;
+  const manual = props.manualEditor != null;
+  const queueSlot = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const queue = document.querySelector('.analysis-queue-anchor');
+    const parent = queue?.parentElement;
+    if (!manual || !queueSlot.current || !queue || !parent) return;
+    queueSlot.current.appendChild(queue);
+    return () => { parent.appendChild(queue); };
+  }, [manual]);
+
   const { running } = useAgentChat();
   const sidebar = useSidebar();
   const footageButton = useRef<HTMLButtonElement>(null);
   const [showFootage, setShowFootage] = useState(false);
   const closeFootage = useCallback(() => setShowFootage(false), []);
   const dropping = useFileDrop((paths) => void onAddFiles(paths));
-  const [chatWidth, setChatWidth] = useState(() => clampChat(Number(localStorage.getItem(CHAT_KEY)) || 380));
+  const [chatWidth, setChatWidth] = useState(() => clampChat(Number(window.localStorage?.getItem(CHAT_KEY)) || 380));
 
   /** Opening another video ends the turn, because an agent works on whatever is open. */
   const guarded = <A extends unknown[]>(go: (...args: A) => void) => (...args: A) => {
@@ -128,6 +140,7 @@ export function SimpleView(props: SimpleViewProps) {
   };
 
   const resizeChat = (e: React.PointerEvent) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     const from = e.clientX;
     let width = chatWidth;
@@ -138,10 +151,12 @@ export function SimpleView(props: SimpleViewProps) {
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
-      localStorage.setItem(CHAT_KEY, String(width));
+      window.removeEventListener('pointercancel', up);
+      window.localStorage?.setItem(CHAT_KEY, String(width));
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
   };
 
   return (
@@ -169,8 +184,17 @@ export function SimpleView(props: SimpleViewProps) {
           >
             <IconFilm />
           </button>
-          <button type="button" className="sam-button" title="Open the timeline" disabled={!loaded} onClick={props.onEditByHand}>
-            Edit by hand
+          {manual && <div className="sam-hand-queue" ref={queueSlot} />}
+          {manual && props.manualTools}
+          <button
+            type="button"
+            className="sam-button"
+            title={manual ? 'Back to agent' : 'Open the timeline'}
+            disabled={!manual && !loaded}
+            onClick={props.onToggleMode}
+          >
+            {manual && <IconArrowLeft aria-hidden="true" />}
+            {manual ? 'Back to agent' : 'Edit by hand'}
           </button>
           <button type="button" className="sam-button is-primary" title="Export (⌘E)" disabled={!hasCut || props.exporting} onClick={props.onExport}>
             <IconExport />
@@ -181,12 +205,12 @@ export function SimpleView(props: SimpleViewProps) {
           <FootageMenu footage={footage} onAddFiles={onAddFiles} onUseFile={onUseFile} onClose={closeFootage} anchor={footageButton} />
         )}
         <div className="sam-panels">
-          <section className="sam-panel" style={{ flex: `0 0 min(${chatWidth}px, 46%)` }} aria-label="Chat">
+          <section className="sam-panel sam-chat-panel" hidden={!props.showChat} style={{ flexBasis: `min(${chatWidth}px, ${manual ? 34 : 46}%)` }} aria-label="Chat">
             {chat}
           </section>
-          <div className="sam-panel-divider" onPointerDown={resizeChat} />
-          <section className="sam-panel sam-watch" aria-label="Video">
-            {!loaded ? null : hasCut ? (
+          {props.showChat && <div className="sam-panel-divider" onPointerDown={resizeChat} />}
+          <section className={manual ? 'sam-panel sam-watch sam-hand' : 'sam-panel sam-watch'} aria-label={manual ? 'Video editor' : 'Video'}>
+            {manual ? props.manualEditor : !loaded ? null : hasCut ? (
               <>
                 <div className="sam-stage">
                   {player}

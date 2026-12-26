@@ -12,7 +12,8 @@
     "premake": "pnpm --filter @sam/mcp-server build",
     "make": "electron-forge make",
     "dmg": "scripts/make-dmg.sh",
-    "lint": "eslint --ext .ts,.tsx .",
+    "lint": "eslint --ext .ts,.tsx . --cache --cache-location node_modules/.cache/eslint/",
+    "typecheck": "tsc -p . --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc.tsbuildinfo",
     "test": "vitest run",
     "benchmark": "vitest run src/editor/__tests__/performance --reporter=verbose",
     "benchmark:watch": "vitest src/editor/__tests__/performance"

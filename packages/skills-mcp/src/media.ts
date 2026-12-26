@@ -37,7 +37,9 @@ export function run(
       if (stderr.length > 200_000) stderr = stderr.slice(-100_000);
       opts.onStderr?.(s);
     });
-    const kill = () => p.kill('SIGTERM');
+    // ffmpeg answers SIGTERM by encoding what it has queued, seconds of full CPU for a file nobody wants.
+    // Everything else gets the chance to stop its own helpers (HyperFrames closes its Chrome).
+    const kill = () => p.kill(/ffmpeg$/.test(cmd) ? 'SIGKILL' : 'SIGTERM');
     opts.signal?.addEventListener('abort', kill, { once: true });
     p.on('error', (e) => rej(new Error(`${cmd}: ${e.message}`)));
     p.on('close', (code) => {

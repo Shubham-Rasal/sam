@@ -36,8 +36,8 @@ export interface GlobalSettings {
   agentProvider: AgentProviderKind;
   /** False until the person picks an agent; until then SAM uses the first one that is ready. */
   agentChosen: boolean;
-  /** Each agent's own model. Missing or empty means the agent's default. */
-  agentModels: Partial<Record<AgentProviderKind, string>>;
+  /** The model new chats start with, for each agent. Missing or empty means the agent's own default. */
+  agentDefaultModels: Partial<Record<AgentProviderKind, string>>;
   /** Path to `claude` executable (default name resolves via PATH). */
   claudeBinaryPath: string;
   /** Path to `codex` executable (default name resolves via PATH). */
@@ -50,7 +50,7 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   editorLayout: { ...DEFAULT_EDITOR_LAYOUT },
   agentProvider: 'claude',
   agentChosen: false,
-  agentModels: {},
+  agentDefaultModels: {},
   claudeBinaryPath: 'claude',
   codexBinaryPath: 'codex',
 };

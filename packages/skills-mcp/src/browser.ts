@@ -1,7 +1,7 @@
 /** Headless Chrome for web references (screenshots with highlight boxes) and HTML stills (thumbnails, cards). */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import puppeteer, { type Browser } from 'puppeteer-core';
+import type { Browser } from 'puppeteer-core';
 import { bins, run } from './media.js';
 
 async function chromePath(): Promise<string> {
@@ -19,6 +19,8 @@ async function chromePath(): Promise<string> {
 }
 
 async function withBrowser<T>(fn: (b: Browser) => Promise<T>, signal?: AbortSignal): Promise<T> {
+  // Loaded on first use: every agent session keeps a Sam server open, and few of them need Chrome.
+  const { default: puppeteer } = await import('puppeteer-core');
   const b = await puppeteer.launch({ executablePath: await chromePath(), headless: true, args: ['--no-sandbox', '--allow-file-access-from-files'] });
   const close = () => b.close().catch(() => {});
   signal?.addEventListener('abort', close, { once: true });

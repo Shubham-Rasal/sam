@@ -5734,6 +5734,7 @@ body {
 }
 
 .sam-agent-name {
+  flex: 1;
   font-weight: 500;
 }
 
@@ -5804,37 +5805,142 @@ body {
   color: var(--s-text);
 }
 
-.sam-models {
-  margin-top: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--s-line);
+.sam-popover:has(.sam-provider-strip) {
+  display: flex;
+  flex-direction: column;
+  max-width: calc(100vw - 16px);
+  padding: 8px;
+  border-radius: 14px;
+  font-family: var(--s-font);
 }
 
-.sam-models h4 {
-  padding: 0 10px 2px;
+.sam-popover:has(.sam-provider-strip) > :not(.sam-models) {
+  flex-shrink: 0;
+}
+
+.sam-provider-strip [role='radiogroup'] {
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  background: var(--s-well);
+  border-radius: 9px;
+}
+
+.sam-provider-strip .sam-agent {
+  flex: 1;
+  background: none;
+}
+
+.sam-provider-strip .sam-agent-row {
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 3px;
   color: var(--s-dim);
   font-size: 12px;
-  font-weight: 400;
+  font-weight: 500;
+  border-radius: 7px;
 }
 
-.sam-models input {
-  width: calc(100% - 20px);
-  height: 28px;
-  margin: 4px 10px 6px;
-  padding: 0 9px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--s-well);
+.sam-provider-strip .is-selected .sam-agent-row {
+  background: var(--s-popover);
   color: var(--s-text);
-  font: inherit;
+  box-shadow: var(--s-shadow);
 }
 
-.sam-models span {
+.sam-provider-strip i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--s-ember);
+}
+
+svg.sam-provider-mark {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: inherit;
+}
+
+svg.sam-provider-mark--claude {
+  color: light-dark(#c25936, #f59b75);
+}
+
+svg.sam-provider-mark--codex {
+  color: var(--s-accent);
+}
+
+.sam-chat-agent[aria-expanded='true'] > svg:last-child,
+.sam-models-more[aria-expanded='true'] svg {
+  transform: rotate(180deg);
+}
+
+.sam-model-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 9px;
+  height: 39px;
+  color: var(--s-dim);
+  border-bottom: 1px solid var(--s-line);
+}
+
+.sam-model-search:focus-within svg {
+  color: var(--s-accent);
+}
+
+.sam-model-search input[type='search'] {
+  flex: 1;
   min-width: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--s-text);
+  border: none;
+  outline: none;
+}
+
+.sam-models {
+  min-height: 66px;
+  max-height: 310px;
+  margin: 5px 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sam-models span,
+.sam-models small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .sam-models small {
-  margin-left: 6px;
+  margin-left: auto;
+  max-width: 46%;
+  color: var(--s-dim);
+  font-size: 11px;
+}
+
+.sam-models button[role='radio'] {
+  min-height: 33px;
+  border-radius: 7px;
+}
+
+.sam-models button[aria-checked='true'] {
+  background: color-mix(in srgb, var(--s-accent) 10%, transparent);
+  font-weight: 550;
+}
+
+.sam-models button[aria-checked='true'] svg {
+  color: var(--s-accent);
+}
+
+.sam-models button[role='radio']:focus-visible {
+  outline-offset: -2px;
+}
+
+.sam-models button.sam-models-more {
+  justify-content: flex-start;
+  gap: 8px;
   color: var(--s-dim);
   font-size: 12px;
 }
@@ -5869,14 +5975,11 @@ body {
   background: var(--s-hover);
 }
 
+.sam-model-search svg,
 .sam-models svg {
   flex-shrink: 0;
   width: 14px;
   height: 14px;
-}
-
-.sam-models .sam-models-more {
-  color: var(--s-dim);
 }
 
 .sam-sessions span {

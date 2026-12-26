@@ -120,14 +120,9 @@ function parseAgentProvider(value: unknown): AgentProviderKind {
   return DEFAULT_GLOBAL_SETTINGS.agentProvider;
 }
 
-function parseAgentModels(o: Partial<GlobalSettings> & { defaultModelId?: unknown }): GlobalSettings['agentModels'] {
-  if (o.agentModels && typeof o.agentModels === 'object') {
-    const entries = Object.entries(o.agentModels).filter(([, id]) => typeof id === 'string');
-    return Object.fromEntries(entries) as GlobalSettings['agentModels'];
-  }
-  // One model used to be shared by all agents. Only OpenCode's ids ("provider/model") are still valid.
-  const old = o.defaultModelId;
-  return typeof old === 'string' && old.includes('/') ? { opencode: old } : {};
+function parseAgentDefaultModels(value: unknown): GlobalSettings['agentDefaultModels'] {
+  if (!value || typeof value !== 'object') return {};
+  return Object.fromEntries(Object.entries(value).filter(([, id]) => typeof id === 'string'));
 }
 
 function parseGlobalSettings(raw: string | null): GlobalSettings | null {
@@ -142,7 +137,8 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
       agentProvider: parseAgentProvider(o.agentProvider),
       // OpenCode was the default, so only another agent was certainly picked by hand.
       agentChosen: o.agentChosen ?? (o.agentProvider === 'codex' || o.agentProvider === 'claude'),
-      agentModels: parseAgentModels(o),
+      // The older `agentModels` and `defaultModelId` held whatever was last picked in the chat, not a default.
+      agentDefaultModels: parseAgentDefaultModels(o.agentDefaultModels),
       claudeBinaryPath: readBinaryPath(o.claudeBinaryPath, DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath),
       codexBinaryPath: readBinaryPath(o.codexBinaryPath, DEFAULT_GLOBAL_SETTINGS.codexBinaryPath),
     };
@@ -218,12 +214,11 @@ export function isPerformanceOverlayEnabled(): boolean {
 }
 
 /** The agent settings the main process needs with every request. */
-export function getAgentMainContext(): AgentMainContext {
-  const g = readGlobalSettings();
+export function getAgentMainContext(g: GlobalSettings = readGlobalSettings()): AgentMainContext {
   return {
     providerKind: g.agentProvider,
     claudeBinaryPath: g.claudeBinaryPath,
     codexBinaryPath: g.codexBinaryPath,
-    modelId: g.agentModels[g.agentProvider] ?? '',
+    modelId: g.agentDefaultModels[g.agentProvider] ?? '',
   };
 }
