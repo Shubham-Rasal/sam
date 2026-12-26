@@ -49,14 +49,17 @@ interface AgentSetupProps {
   current: AgentProviderKind;
   checking: boolean;
   disabled?: boolean;
+  compact?: boolean;
   onChoose: (kind: AgentProviderKind) => void;
   onCheckAgain: () => void;
 }
 
 /** Choose which of your own agents works in SAM, and see what is missing. */
-export function AgentSetup({ statuses, current, checking, disabled, onChoose, onCheckAgain }: AgentSetupProps) {
+export function AgentSetup({ statuses, current, checking, disabled, compact, onChoose, onCheckAgain }: AgentSetupProps) {
+  const status = statuses?.find((s) => s.kind === current);
+  const state = status?.state;
   return (
-    <div className="sam-agents">
+    <div className={compact ? 'sam-provider-strip' : 'sam-agents'}>
       <div role="radiogroup" aria-label="Agent">
         {KINDS.map((kind) => {
           const status = statuses?.find((s) => s.kind === kind);
@@ -69,30 +72,68 @@ export function AgentSetup({ statuses, current, checking, disabled, onChoose, on
                 role="radio"
                 aria-checked={selected}
                 className="sam-agent-row"
+                title={compact ? [status?.account || ABOUT[kind], state && STATE[state]].filter(Boolean).join(' · ') : undefined}
                 disabled={disabled}
                 onClick={() => onChoose(kind)}
               >
-                <span className="sam-agent-name">
-                  {AGENT_NAMES[kind]}
-                  <small>{(state === 'ready' && status?.account) || ABOUT[kind]}</small>
-                </span>
-                <span className={`sam-agent-state sam-agent-state--${state ?? 'checking'}`}>
-                  {state ? STATE[state] : 'Checking…'}
-                </span>
+                {compact ? (
+                  <>
+                    <AgentMark kind={kind} />
+                    {kind === 'claude' ? 'Claude' : AGENT_NAMES[kind]}
+                    {state && state !== 'ready' && <i aria-label={STATE[state]} />}
+                  </>
+                ) : (
+                  <>
+                    <AgentMark kind={kind} />
+                    <span className="sam-agent-name">
+                      {AGENT_NAMES[kind]}
+                      <small>{(state === 'ready' && status?.account) || ABOUT[kind]}</small>
+                    </span>
+                    <span className={`sam-agent-state sam-agent-state--${state ?? 'checking'}`}>{state ? STATE[state] : 'Checking…'}</span>
+                  </>
+                )}
               </button>
-              {selected && status && state !== 'ready' && (
-                <div className="sam-agent-help">
-                  <p>{status.message ?? (state && HELP[state])}</p>
-                  {status.command && <CopyCommand command={status.command} />}
-                  <button type="button" className="sam-link" onClick={onCheckAgain} disabled={checking}>
-                    {checking ? 'Checking…' : 'Check again'}
-                  </button>
-                </div>
-              )}
             </div>
           );
         })}
       </div>
+      {status && state !== 'ready' && (
+        <div className="sam-agent-help">
+          <p>{status.message ?? (state && HELP[state])}</p>
+          {status.command && <CopyCommand command={status.command} />}
+          <button type="button" className="sam-link" onClick={onCheckAgain} disabled={checking}>
+            {checking ? 'Checking…' : 'Check again'}
+          </button>
+        </div>
+      )}
     </div>
+  );
+}
+
+export function AgentMark({ kind }: { kind: AgentProviderKind }) {
+  return (
+    <svg
+      className={`sam-provider-mark sam-provider-mark--${kind}`}
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      aria-hidden="true"
+    >
+      {kind === 'claude' && Array.from({ length: 6 }, (_, i) => <path key={i} d="M10 2v16" transform={`rotate(${i * 30 + 9} 10 10)`} />)}
+      {kind === 'codex' && (
+        <>
+          <rect x="2" y="3" width="16" height="14" rx="4" />
+          <path d="m6 7 3 3-3 3m5 0h3" />
+        </>
+      )}
+      {kind === 'opencode' && (
+        <>
+          <path d="M3 2.5h14v15H3z" />
+          <path d="M7 7h6v7H7z" fill="currentColor" stroke="none" />
+        </>
+      )}
+    </svg>
   );
 }
