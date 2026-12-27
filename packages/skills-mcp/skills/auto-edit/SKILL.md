@@ -1,6 +1,6 @@
 ---
 name: auto-edit
-description: Put effects and captions across a talking-head cut automatically - a planned effect about every 4 seconds, keyed to what is said and kept clear of the speaker's head, with words behind the speaker, punch-ins, key-word titles, number cards, b-roll, chin-level captions and sound, then a look-and-fix loop on the render. Use for "auto edit this", a reel or short from a talking clip, or any cut that should feel edited without a brief for each graphic.
+description: Put effects and captions across a talking-head cut automatically - a planned effect about every 4 seconds, keyed to what is said and kept clear of the speaker's head, with words behind the speaker, punch-ins, key-word titles, number cards, b-roll, chin-level captions and sound, then a look-and-fix loop on the render. Use for "auto edit this" or any cut that should feel edited without a brief for each graphic. For a vertical short in a caption style use short-form.
 ---
 
 # Auto edit

@@ -517,6 +517,10 @@ class Film:
             if x['e'] - x['s'] < 1.0:
                 sys.exit(f'{x.get("id", x.get("k"))}: only {x["e"] - x["s"]:.2f} s after overlaps were trimmed; move it')
 
+    def _extras(self, comp):
+        """For kits built on this one (short_kit): write more compositions into comp and return their host elements."""
+        return ''
+
     def _dur(self, path):
         try:
             out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path], capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
@@ -544,6 +548,7 @@ class Film:
 </script>
 </template>
 """)
+        extras = self._extras(comp)
         cap_host = ''
         if self._captions:
             self._write_captions(comp)
@@ -623,6 +628,7 @@ class Film:
   <video id="base" class="clip" src="{base}" data-start="0" data-duration="{self.total}" data-track-index="0" data-has-audio="true"></video>
 {chr(10).join(bvid)}
 {chr(10).join(bh)}
+{extras}
 {hosts}
 {cap_host}
 {chr(10).join(audio)}

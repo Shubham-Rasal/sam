@@ -47,6 +47,9 @@ function levels(wav: string): Float64Array {
 }
 
 const FRAME = 0.02;
+/** Quiet put before the audio, s: whisper drops the first word of a clip that starts talking at 0. With 0.5 it often
+ *  leaves out all punctuation, which captions break on; 0.25 kept both in tests. */
+const LEAD = 0.25;
 
 export async function transcribe(
   source: string,
@@ -61,7 +64,7 @@ export async function transcribe(
     if (opts.from) cut.push('-ss', String(opts.from));
     if (opts.to) cut.push('-to', String(opts.to));
     opts.progress?.('extracting audio');
-    await run(need('ffmpeg'), ['-hide_banner', '-y', ...cut, '-i', source, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav], { signal: opts.signal });
+    await run(need('ffmpeg'), ['-hide_banner', '-y', ...cut, '-i', source, '-vn', '-af', `adelay=${LEAD * 1000}:all=1`, '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav], { signal: opts.signal });
     opts.progress?.('transcribing');
     const lang = opts.language ?? 'auto';
     // -dtw aligns every token to the audio: whisper's own segment times drift by up to half a second.
@@ -69,9 +72,10 @@ export async function transcribe(
     const args = ['-m', model, '-f', wav, '-l', lang, '-np', '-sow', '-dtw', dtw + (/\.en\.bin$/.test(model) ? '.en' : ''), '-nfa', '-ojf', '-of', join(tmp, 'out'), '-t', '8'];
     await run(need('whisper'), args, { signal: opts.signal });
     const j = JSON.parse(readFileSync(join(tmp, 'out.json'), 'utf8'));
-    const off = opts.from ?? 0;
+    const start0 = opts.from ?? 0;
+    const off = start0 - LEAD;
     const lv = levels(wav);
-    const sorted = Array.from(lv).filter(Number.isFinite).sort((a, b) => a - b);
+    const sorted = Array.from(lv.subarray(Math.round(LEAD / FRAME))).filter(Number.isFinite).sort((a, b) => a - b);
     // Speech sits well above the room: call a frame voiced when it is near the typical speech level.
     const floor = sorted[Math.floor(sorted.length * 0.1)] ?? -60;
     const speech = sorted[Math.floor(sorted.length * 0.7)] ?? -20;
@@ -119,7 +123,31 @@ export async function transcribe(
         if (quiet >= 6) break;
       }
       const e = f >= nextF ? next : Math.min(next, (f - quiet + 1) * FRAME + 0.04);
-      words.push({ w: ws[i].w, s: round(s + off), e: round(Math.max(e, s + 0.06) + off) });
+      words.push({ w: ws[i].w, s: round(Math.max(start0, s + off)), e: round(Math.max(e, s + 0.06) + off) });
+    }
+    // The aligner marks a word where its sound settles, which after a pause is up to 0.6 s late ("Writing", "every").
+    // Walk back from the mark to where the sound really starts, or a cut there clips the first syllable.
+    // Soft consonants (s, sh, f, w) are well below the voice, so this listens lower than `voiced`.
+    const soft = Math.max(floor + 10, speech - 24, -55);
+    const heard = (f: number) => f >= 0 && f < lv.length && lv[f] > soft;
+    // Whisper likes to end a silent tail with "Thank you.": drop words with no sound anywhere near them.
+    if (soft < speech - 12) {
+      for (let i = words.length - 1; i >= 0; i--) {
+        let sound = false;
+        for (let f = Math.floor((words[i].s - off - 0.25) / FRAME); f * FRAME <= words[i].e - off + 0.25 && !sound; f++) sound = heard(f);
+        if (!sound) words.splice(i, 1);
+      }
+    }
+    for (let i = 0; i < words.length; i++) {
+      const s = words[i].s - off;
+      const min = Math.max(LEAD, s - 0.7, i ? words[i - 1].e - off + 0.02 : 0);
+      if (s - min < 0.04) continue;
+      let start = s;
+      for (let f = Math.floor(s / FRAME), quiet = 0; f * FRAME >= min && quiet < 6; f--) {
+        if (heard(f)) { start = f * FRAME; quiet = 0; } else quiet++;
+      }
+      // A little air: a soft consonant (s, f, h, w) starts below the speech level.
+      if (start < s) words[i].s = round(Math.max(min, start - 0.04) + off);
     }
     // Speech with no words: runs of voiced frames longer than 0.6 s that no word covers.
     const unheard: Array<[number, number]> = [];
@@ -135,7 +163,7 @@ export async function transcribe(
         runStart = -1;
       }
     }
-    return { source, language: j.result?.language ?? lang, from: off, to: opts.to, words, unheard };
+    return { source, language: j.result?.language ?? lang, from: start0, to: opts.to, words, unheard };
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }

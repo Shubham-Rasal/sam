@@ -8,9 +8,9 @@
  * Needs ffmpeg, whisper-cli + a model, Python 3, HyperFrames, and a computer voice to make a talking test clip
  * (built in on a Mac and Windows; espeak-ng on Linux).
  */
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -122,6 +122,24 @@ console.log('     ' + txText.split('\n').slice(0, 3).join('\n     '));
 const wordsJson = tx.final?.result?.structuredContent?.wordsJson;
 ok(wordsJson && existsSync(wordsJson), 'words JSON written');
 
+// After a pause a word starts where its sound starts, or a cut there clips its first syllable.
+{
+  const heard = spawnSync('ffmpeg', ['-hide_banner', '-i', clip, '-af', 'highpass=f=75,silencedetect=n=-38dB:d=0.25', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  const ends = [...heard.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]);
+  const tw = JSON.parse(readFileSync(wordsJson, 'utf8')), list = Array.isArray(tw) ? tw : tw.words;
+  const late = ends.map((t) => ({ t, w: list.find((w: any) => w.e > t) })).filter((x) => x.w && x.w.s - x.t > 0.12 && x.w.s - x.t < 0.4);
+  ok(!late.length, `words after a pause start on their sound (${ends.length} pauses${late.length ? ', late: ' + late.map((x) => x.w.w).join(' ') : ''})`);
+}
+// A clip that starts talking at once keeps its first word.
+{
+  const first = JSON.parse(readFileSync(wordsJson, 'utf8')).words[0];
+  const tight = join(OUT, 'tight.mp4'), tightJson = join(OUT, 'tight.words.json');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(Math.max(0, first.s)), '-i', clip, '-t', '4', '-vn', '-c:a', 'aac', tight]);
+  await asTask('transcribe', { path: tight, out: tightJson });
+  const tw = JSON.parse(readFileSync(tightJson, 'utf8')).words;
+  const bare = (w?: string) => (w ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  ok(bare(tw[0]?.w) === bare(first.w) && tw[0].s < 0.4, `a clip that starts talking at once keeps its first word (${tw[0]?.w})`);
+}
 const fp: any = await rpc('tools/call', { name: 'find_phrase', arguments: { words_json: wordsJson, phrases: ['you know why', 'providing value'] } });
 const hits = fp.result?.structuredContent?.hits ?? [];
 ok(hits.length === 2 && hits.every((h: any) => h.start !== undefined), `find_phrase ${JSON.stringify(hits.map((h: any) => [h.start, h.end]))}`);
@@ -219,6 +237,22 @@ print('\u2192 \u65e5\u672c')
 const built = execFileSync(PYTHON, ['build.py'], { cwd: join(OUT, 'p', 'work'), encoding: 'utf8' });
 const page = join(OUT, 'p', 'work', 'hf', 'index.html');
 ok(existsSync(page) && built.includes('\u2192 \u65e5\u672c') && readFileSync(join(OUT, 'p', 'work', 'hf', 'compositions', 't1.html'), 'utf8').includes('\u65e5'), 'the graphics kit builds a page with any text in it');
+// The short-form kit, on the cut made above: it lays out, times and writes a vertical short.
+const shortDir = join(OUT, 'short');
+mkdirSync(shortDir, { recursive: true });
+for (const k of ['overlay_kit.py', 'short_kit.py']) copyFileSync(join(OUT, 'p', 'work', k), join(shortDir, k));
+const vcut: any = await asTask('cut_video', { source: clip, out: join(shortDir, 'base.mp4'), words_json: wordsJson, ranges: [{ from: 0, to: 8 }], aspect: '9:16', max_pause: 0.3 });
+ok(!vcut.error && existsSync(join(shortDir, 'base.edit.json')), 'a vertical cut for the short kit');
+writeFileSync(join(shortDir, 'build.py'), `from short_kit import Short, LOOKS
+for look in LOOKS:
+    f = Short('base.edit.json', 'hf-' + look, look=look)
+    f.hook('One thing changes everything \u2192 \u00e9l\u00e8ve'); f.captions(); f.wave(); f.progress(); f.fill_gaps(); f.write()
+`, 'utf8');
+const shorts = execFileSync(PYTHON, ['build.py'], { cwd: shortDir, encoding: 'utf8' });
+const looks = ['bold', 'pop', 'stack', 'native', 'karaoke', 'serif', 'neon'];
+ok(looks.every((l) => existsSync(join(shortDir, `hf-${l}`, 'index.html')) && existsSync(join(shortDir, `hf-${l}`, 'compositions', 'parts.html'))) && /captions/.test(shorts), 'the short kit builds every look');
+const shortChecks = await Promise.all(['karaoke', 'native'].map((l) => asTask('check_composition', { dir: join(shortDir, `hf-${l}`) })));
+ok(shortChecks.every((r: any) => /ok: true/.test(JSON.stringify(r.final ?? r.inline ?? ''))), 'and they pass the layout check');
 const np0: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'scratch', root: OUT } });
 ok(!np0.result?.isError && existsSync(join(OUT, 'scratch', 'project.json')), 'new_project works with no sources');
 const reel = join(OUT, 'reel', 'work', 'reel');
