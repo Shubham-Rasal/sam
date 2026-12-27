@@ -44,14 +44,15 @@ function npmInstall(dir: string): Promise<void> {
 function starts(server: string, version: string): Promise<void> {
   return new Promise((res, rej) => {
     const p = spawn(process.execPath, [server], { env: { ...process.env, SAM_NO_UPDATE: '1' }, stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true });
-    let ended = false;
+    let answer: Error | 'ok' | undefined;
+    const settle = () => (answer === 'ok' ? res() : rej(answer ?? new Error('the new version stopped at once')));
     // Settles once it has ended: Windows does not move a folder that a program is running from.
     const done = (e?: Error) => {
+      if (answer) return;
+      answer = e ?? 'ok';
       clearTimeout(timer);
-      const settle = () => (e ? rej(e) : res());
-      if (ended || p.pid === undefined) return settle();
-      p.once('close', settle);
-      p.kill();
+      if (p.pid === undefined) settle();
+      else p.kill();
     };
     const timer = setTimeout(() => done(new Error('the new version did not answer')), 30_000);
     let out = '';
@@ -63,8 +64,8 @@ function starts(server: string, version: string): Promise<void> {
     });
     p.on('error', done);
     p.on('close', () => {
-      ended = true;
-      done(new Error('the new version stopped at once'));
+      clearTimeout(timer);
+      settle();
     });
     p.stdin.on('error', () => {});
     p.stdin.write(JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'sam-update', version: '1' } } }) + '\n');

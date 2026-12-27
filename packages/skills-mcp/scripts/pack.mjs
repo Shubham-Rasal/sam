@@ -3,6 +3,7 @@
 // Each build gets the next version number: that is how a Sam people already have knows there is a new one.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { createRequire } from 'node:module';
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -13,11 +14,11 @@ const site = resolve(process.argv[2] ?? join(root, '../../apps/site/public'));
 const out = join(site, 'sam-mcp.tgz');
 const manifest = join(site, 'sam-mcp.json');
 const num = (v) => v.split('.').reduce((n, x) => n * 1e4 + Number(x), 0);
-const shell = process.platform === 'win32'; // npm and npx are scripts there, which need one
+const shell = process.platform === 'win32'; // npm is a script there, which needs one
 const stage = mkdtempSync(join(tmpdir(), 'sam-mcp-'));
 try {
   rmSync(join(root, 'dist'), { recursive: true, force: true });
-  execFileSync('npx', ['tsc', '-p', '.'], { cwd: root, stdio: 'inherit', shell });
+  execFileSync(process.execPath, [createRequire(import.meta.url).resolve('typescript/bin/tsc'), '-p', '.'], { cwd: root, stdio: 'inherit' });
   for (const f of ['dist', 'skills', 'README.md']) {
     cpSync(join(root, f), join(stage, f), { recursive: true, filter: (p) => !/__pycache__|\.DS_Store/.test(p) });
   }
