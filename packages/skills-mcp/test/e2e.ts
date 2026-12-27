@@ -96,10 +96,12 @@ async function asTask(name: string, args: any, maxS = 300) {
   if (r.error) return { error: r.error };
   if (r.result?.resultType !== 'task') return { inline: r.result };
   const t0 = Date.now();
+  let wait = r.result.pollIntervalMs;
   for (;;) {
-    await new Promise((s) => setTimeout(s, Math.min(2000, r.result.pollIntervalMs ?? 2000)));
+    await new Promise((s) => setTimeout(s, wait));
     const g = await rpc('tasks/get', { taskId: r.result.taskId });
     if (g.error) return { error: g.error };
+    wait = g.result.pollIntervalMs;
     if (g.result.status !== 'working') return { task: r.result, final: g.result };
     if (Date.now() - t0 > maxS * 1000) return { timeout: true };
   }
