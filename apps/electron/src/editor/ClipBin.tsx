@@ -333,9 +333,6 @@ export const TEXT_TEMPLATE_CATEGORIES: TextTemplateCategory[] = [
   },
 ];
 
-/** Flat list of all templates (e.g. for search indexing). */
-export const TEXT_TEMPLATES: TextTemplateDefinition[] = TEXT_TEMPLATE_CATEGORIES.flatMap((c) => c.templates);
-
 /** Same CSS path as timeline preview/export for caption presets (scaled for thumbnails). */
 function getTemplatePreviewStyle(config: Partial<TextClip>, previewScale = 0.32): CSSProperties {
   const fontSize = config.fontSize ?? 48;

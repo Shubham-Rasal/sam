@@ -21,7 +21,7 @@ export const SockTv = ({ words, note, noteOn }: P) => {
                 <g transform={`translate(0 ${bob}) rotate(${sway} 0 330)`}>
                   <path d="M-96 360 C-92 200 -118 110 -112 10 C-108 -96 -44 -150 34 -150 C140 -150 214 -108 214 -46 C214 0 170 18 96 20 C84 90 92 200 96 360Z" fill="#f3efe6" stroke="#2a2622" strokeWidth={7} />
                   <path d="M-103 210H93 M-100 262H94" stroke="#d3172c" strokeWidth={30} /><path d="M-104 236H92" stroke="#1f4fb0" strokeWidth={14} />
-                  <path d={`M66 ${2} C120 ${24 + talk} 180 ${10 + talk} 206 ${-22 + talk * 0.4} L212 -34 C180 -6 120 2 66 2Z`} fill="#8e1020" stroke="#2a2622" strokeWidth={6} />
+                  <path d={`M66 2 C120 ${24 + talk} 180 ${10 + talk} 206 ${-22 + talk * 0.4} L212 -34 C180 -6 120 2 66 2Z`} fill="#8e1020" stroke="#2a2622" strokeWidth={6} />
                   <path d="M206 -72a17 17 0 1 1 .1 0Z" fill="#2a2622" />
                   {[[-8, -128, 34], [70, -138, 38]].map(([x, y, r], i) => <g key={i}><circle cx={x} cy={y} r={r} fill="#fff" stroke="#2a2622" strokeWidth={6} /><circle cx={x + Math.cos(f * 0.35 + i) * 12} cy={y + Math.sin(f * 0.5 + i) * 11} r={14} fill="#111" /></g>)}
                 </g>

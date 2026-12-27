@@ -28,7 +28,7 @@ function show(cell: Cell) {
 
 export function DataTable({ columns, rows, filterBy, note }: {
   columns: string[];
-  rows: (string | number | boolean)[][];
+  rows: Cell[][];
   filterBy?: string;
   note?: string;
 }) {
@@ -40,7 +40,7 @@ export function DataTable({ columns, rows, filterBy, note }: {
   if (sort) shown.sort((a, b) => compare(a[sort.column], b[sort.column]) * sort.dir);
 
   return (
-    <div className="tt tt-data">
+    <div className="tt">
       {chips.length > 1 && (
         <Choice label={`Filter by ${filterBy}`} value={filter} onChange={setFilter} options={[["", "All"], ...chips.map((c) => [c, c] as const)]} />
       )}

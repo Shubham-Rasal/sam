@@ -66,8 +66,7 @@ interface ChatMarkdownProps {
 }
 
 const ChatMarkdownInner: React.FC<ChatMarkdownProps> = ({ children, className }) => {
-  const raw = typeof children === 'string' ? children : String(children ?? '');
-  const text = normalizeTableMarkdown(raw);
+  const text = normalizeTableMarkdown(children);
   if (!text.trim()) return null;
   return (
     <div className={`editor-chat-md ${className ?? ''}`.trim()}>

@@ -27,15 +27,14 @@ With `perf=1`, the renderer emits `performance.mark('sam:…')` entries (see `sr
 
 - **Renderer**: DevTools on the **editor** window (same as Chromium).  
 - **Main process**: macOS **Activity Monitor** → filter `SAM` / `Electron` → CPU % during export and AI analysis.  
-- **Export**: macOS builds prefer **VideoToolbox** (`h264_videotoolbox`) when available (`ffmpeg` path in `src/main.ts`).
 
 ## Automated benchmarks
 
 ```bash
-pnpm benchmark
+pnpm --filter @sam/electron benchmark
 ```
 
-Timeline tests live under `src/editor/__tests__/performance.test.tsx` (mount time, ruler tick cap for long `totalDuration`).
+Timeline tests live under `apps/electron/src/editor/__tests__/performance.test.tsx` (mount time, ruler tick cap for long `totalDuration`).
 
 ## What we optimized (summary)
 
@@ -45,7 +44,7 @@ Timeline tests live under `src/editor/__tests__/performance.test.tsx` (mount tim
 | Clip previews | Capped tile count + off-screen clips skip thumbnail/video work |
 | Playback vs React | `PlaybackSync` isolates frame updates; timeline uses throttled props + DOM playhead |
 | Waveforms | Main-process FFmpeg peaks + disk cache (`audio:getWaveformPeaks`) |
-| Export | macOS hardware encoder path; atomic `project.json` save |
+| Saving | Atomic `project.json` save |
 | Assets | `asset://` responses use cache-friendly headers for local immutable files |
 
 ## Optional: export measure entries

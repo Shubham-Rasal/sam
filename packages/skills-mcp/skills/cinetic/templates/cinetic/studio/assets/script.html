@@ -45,7 +45,7 @@ select:disabled{opacity:1;color:var(--ink);cursor:default}select option{backgrou
 #soundLabel{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#clearSound{border-radius:7px;width:33px;min-width:33px}
 #watch{margin-left:auto;padding:5px 9px;border-radius:6px;color:var(--mint);white-space:nowrap}
 #remarks{margin:10px 0 0;color:var(--gold);font-size:13px}
-aside{display:flex;flex-direction:column;min-height:0;height:0;min-width:0;align-self:stretch;min-height:100%}
+aside{display:flex;flex-direction:column;height:0;min-width:0;align-self:stretch;min-height:100%}
 aside .row{padding-bottom:12px;gap:9px;justify-content:space-between;border-bottom:1px solid var(--hair)}
 h2{font-size:16px;font-weight:550;letter-spacing:-.022em}.label{font-size:12px;color:var(--muted)}
 #lines{flex:1 1 0;overflow-y:auto;scrollbar-color:#43464d transparent;scrollbar-width:thin;padding:0 8px 0 0}
@@ -169,7 +169,7 @@ function refresh(force=false){
  $('gap').hidden=visible.length>0||playing;
  if(force||signature!==key){
   signature=key;face.replaceChildren(...visible.map(x=>el('span',x.line)));fit();
-  const live=lines.findLastIndex?lines.findLastIndex(x=>f>=x.first&&f<x.until):lines.indexOf(visible[visible.length-1]);
+  const live=lines.findLastIndex(x=>f>=x.first&&f<x.until);
   for(let i=0;i<lines.length;i++)list.children[i].setAttribute('aria-current',String(visible.includes(lines[i])));
   if(live>=0&&performance.now()>=followUntil){
    const b=list.children[live],r=b.getBoundingClientRect(),l=list.getBoundingClientRect();

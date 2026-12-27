@@ -14,8 +14,12 @@
 import { randomUUID } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
+import { heavy } from './heavy.js';
 
-export const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
+const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
+
+/** Jobs that keep every core or the GPU busy: a few run at once on this computer, the rest wait. */
+const HEAVY = new Set(['transcribe', 'cut', 'analyze', 'check', 'render', 'cutout', 'export']);
 
 type Status = 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled';
 
@@ -39,7 +43,7 @@ interface TaskRecord {
 }
 
 /** How long a task (and its result) is kept, from creation: longest job plus an hour. */
-export const TASK_TTL_MS = 3 * 60 * 60 * 1000;
+const TASK_TTL_MS = 3 * 60 * 60 * 1000;
 
 export interface JobContext {
   signal: AbortSignal;
@@ -48,6 +52,13 @@ export interface JobContext {
 }
 
 const tasks = new Map<string, TaskRecord>();
+/** Every job in progress, task or inline, so all of them can be stopped when the client goes away. */
+const running = new Set<AbortController>();
+
+/** Stop every job: nobody is left to read the results, and an encode would otherwise run to its end. */
+export function abortJobs() {
+  for (const a of running) a.abort();
+}
 
 function sweep() {
   const cutoff = Date.now() - TASK_TTL_MS;
@@ -70,13 +81,13 @@ function wire(t: TaskRecord, pollIntervalMs: number) {
 }
 
 function pollFor(t: TaskRecord) {
-  // Short jobs answer sooner; long renders don't need chatter.
+  // A finished job sits unseen until the next poll, so ask often at first and never wait more than 2 s.
   const age = Date.now() - Date.parse(t.createdAt);
-  return age < 60_000 ? 2000 : 10_000;
+  return Math.min(2000, Math.max(250, Math.round(age / 10)));
 }
 
 /** Whether the request that reached this handler may be answered with a task. */
-export function clientAcceptsTasks(ctx: unknown): boolean {
+function clientAcceptsTasks(ctx: unknown): boolean {
   const env = (ctx as { mcpReq?: { envelope?: Record<string, any> } })?.mcpReq?.envelope;
   const caps = env?.['io.modelcontextprotocol/clientCapabilities'];
   return Boolean(caps?.extensions && TASKS_EXTENSION in caps.extensions);
@@ -92,12 +103,23 @@ export async function runJob(
   work: (job: JobContext) => Promise<CallToolResult>,
 ): Promise<any> {
   const abort = new AbortController();
+  const turn = (job: JobContext) =>
+    HEAVY.has(label) ? heavy(() => work(job), { signal: job.signal, onWait: (n) => job.progress(`waiting, ${n} job(s) ahead on this computer`) }) : work(job);
   const inline: JobContext = { signal: abort.signal, progress: () => {} };
   if (!clientAcceptsTasks(ctx)) {
+    // The client cancels the request itself (a timeout, the person pressing stop).
+    const request = (ctx as { mcpReq?: { signal?: AbortSignal } })?.mcpReq?.signal;
+    const stop = () => abort.abort();
+    if (request?.aborted) stop();
+    request?.addEventListener('abort', stop, { once: true });
+    running.add(abort);
     try {
-      return await work(inline);
+      return await turn(inline);
     } catch (e) {
       return errorResult(e);
+    } finally {
+      running.delete(abort);
+      request?.removeEventListener('abort', stop);
     }
   }
   sweep();
@@ -112,6 +134,7 @@ export async function runJob(
     abort,
   };
   tasks.set(t.taskId, t);
+  running.add(abort);
   const touch = (patch: Partial<TaskRecord>) => {
     if (t.status !== 'working') return; // terminal states never change
     Object.assign(t, patch, { lastUpdatedAt: new Date().toISOString() });
@@ -123,16 +146,18 @@ export async function runJob(
   // Answer first, then work (Claude Code needs the task answer inside its request timer).
   setImmediate(async () => {
     try {
-      const result = await work(job);
+      const result = await turn(job);
       if (abort.signal.aborted) return touch({ status: 'cancelled', statusMessage: `${label}: cancelled` });
       touch({ status: 'completed', statusMessage: `${label}: done`, result });
     } catch (e) {
       if (abort.signal.aborted) return touch({ status: 'cancelled', statusMessage: `${label}: cancelled` });
       const message = e instanceof Error ? e.message : String(e);
       touch({ status: 'failed', statusMessage: `${label}: failed`, error: { code: -32603, message } });
+    } finally {
+      running.delete(abort);
     }
   });
-  return { resultType: 'task', ...wire(t, 2000) };
+  return { resultType: 'task', ...wire(t, pollFor(t)) };
 }
 
 export function errorResult(e: unknown): CallToolResult {

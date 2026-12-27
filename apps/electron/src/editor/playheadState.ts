@@ -5,8 +5,6 @@
  */
 export const playheadState: {
   position: number;
-  isPlaying: boolean;
 } = {
   position: 0,
-  isPlaying: false,
 };

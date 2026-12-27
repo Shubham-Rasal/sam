@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react';
 import type { TextAlign, TimedWord } from './types';
 
 /** Split block-level caption typography into a flex row + per-word active/inactive spans. */
-export function splitCaptionStyleForKaraokeWords(full: CSSProperties): {
+function splitCaptionStyleForKaraokeWords(full: CSSProperties): {
   line: CSSProperties;
   wordActive: CSSProperties;
   wordInactive: CSSProperties;
@@ -71,6 +71,29 @@ export function splitCaptionStyleForKaraokeWords(full: CSSProperties): {
   return { line, wordActive, wordInactive };
 }
 
+interface WordRowProps {
+  words: string[];
+  isActive: (index: number) => boolean;
+  textStyle: CSSProperties;
+  align: TextAlign;
+}
+
+const WordRow: React.FC<WordRowProps> = ({ words, isActive, textStyle, align }) => {
+  const { line, wordActive, wordInactive } = splitCaptionStyleForKaraokeWords(textStyle);
+  line.justifyContent =
+    align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
+
+  return (
+    <div style={line}>
+      {words.map((word, i) => (
+        <span key={i} style={isActive(i) ? wordActive : wordInactive}>
+          {word}
+        </span>
+      ))}
+    </div>
+  );
+};
+
 export interface KaraokeWordRowProps {
   words: TimedWord[];
   textStyle: CSSProperties;
@@ -88,18 +111,13 @@ export const KaraokeWordRow: React.FC<KaraokeWordRowProps> = ({
   const activeIndex = words.findIndex(
     (w) => absoluteCurrentTime >= w.start && absoluteCurrentTime < w.end
   );
-  const { line, wordActive, wordInactive } = splitCaptionStyleForKaraokeWords(textStyle);
-  line.justifyContent =
-    align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
-
   return (
-    <div style={line}>
-      {words.map((w, i) => (
-        <span key={`${w.start}-${i}`} style={i === activeIndex ? wordActive : wordInactive}>
-          {w.text}
-        </span>
-      ))}
-    </div>
+    <WordRow
+      words={words.map((w) => w.text)}
+      isActive={(i) => i === activeIndex}
+      textStyle={textStyle}
+      align={align}
+    />
   );
 };
 
@@ -119,21 +137,11 @@ export const BracketKaraokeWordRow: React.FC<BracketKaraokeWordRowProps> = ({
   highlightEnd,
   textStyle,
   align,
-}) => {
-  const { line, wordActive, wordInactive } = splitCaptionStyleForKaraokeWords(textStyle);
-  line.justifyContent =
-    align === 'left' ? 'flex-start' : align === 'right' ? 'flex-end' : 'center';
-
-  return (
-    <div style={line}>
-      {words.map((w, i) => (
-        <span
-          key={i}
-          style={i >= highlightStart && i < highlightEnd ? wordActive : wordInactive}
-        >
-          {w}
-        </span>
-      ))}
-    </div>
-  );
-};
+}) => (
+  <WordRow
+    words={words}
+    isActive={(i) => i >= highlightStart && i < highlightEnd}
+    textStyle={textStyle}
+    align={align}
+  />
+);

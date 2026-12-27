@@ -7,7 +7,7 @@
     "build": "tsc -p .",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
-    "test": "tsx test/e2e.ts",
+    "test": "tsx test/picture.ts && tsx test/e2e.ts",
     "pack:site": "node scripts/pack.mjs",
     "typecheck": "tsc -p . --noEmit"
   },
@@ -25,7 +25,8 @@
     "typescript": "^7.0.2"
   },
   "bin": {
-    "sam-mcp": "dist/index.js"
+    "sam-mcp": "dist/index.js",
+    "sam-heavy": "dist/heavy.js"
   },
   "engines": {
     "node": ">=22.12"

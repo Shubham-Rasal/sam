@@ -124,4 +124,7 @@ not in every guide.
 
 ## Before you hand it in
 
-`node scripts/check-posts.mjs <slug> [slug…]` must pass. Then read the page once as a reader.
+`node scripts/check-posts.mjs <slug> [slug…]` must pass. `node scripts/fetch-pages.mjs --posts <slug> [slug…]` opens every link and
+lists the ones that fail; some sites refuse scripts, so open those by hand. Then read the page once as a reader.
+
+To read several sources, fetch them together: `node scripts/fetch-pages.mjs --save <folder> <url> <url>…` keeps each as text.

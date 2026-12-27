@@ -113,7 +113,7 @@ export default function Home() {
             <figcaption><b>Before</b>Your raw take</figcaption>
             <Reel clip="take" label="The raw take: one long, unedited shot of a barista" />
           </figure>
-          <figure className="after">
+          <figure>
             <figcaption><b><em>After</em></b>Cut by Sam</figcaption>
             <Reel clip="cut" captions label="The same take after Sam: shorter, captioned, with a cutaway" />
           </figure>

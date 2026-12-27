@@ -45,6 +45,8 @@ const match = (script, heard) => {
   return t;
 };
 
+const silent = S.segments.find((s) => !s.text.split(/\s+/).some((w) => norm(w)));
+if (silent) throw new Error(`segment "${silent.id}" has no words to say: write its text or remove it`);
 const voices = [...new Set(S.segments.map((s) => s.voice ?? "main"))];
 const pieces = []; // {seg, file, s, e, words[]}
 for (const v of voices) {

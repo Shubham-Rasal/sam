@@ -43,8 +43,8 @@ ACTS=[
 ]
 def b64(im,q=82):
     b=io.BytesIO();im.save(b,'WEBP',quality=q);return 'data:image/webp;base64,'+base64.b64encode(b.getvalue()).decode()
-def spr(n,s=6):
-    im=Image.open(f'assets/sprites/{n}.png');b=io.BytesIO();im.save(b,'PNG');return 'data:image/png;base64,'+base64.b64encode(b.getvalue()).decode()
+def spr(n):
+    return 'data:image/png;base64,'+base64.b64encode(open(f'assets/sprites/{n}.png','rb').read()).decode()
 e=html.escape
 bar=''.join(f'<a href="#a{i}" style="flex:{float(b)-float(a):.2f};background:{c};color:{"#fff" if c in("#C4001D","#232434") else "#171622"}"><b>{e(n)}</b><i>{float(a):.0f}s</i></a>' for i,(n,a,b,c,_) in enumerate(ACTS))
 board='';k=0

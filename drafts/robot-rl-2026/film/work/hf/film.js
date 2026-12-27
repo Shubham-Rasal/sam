@@ -82,7 +82,7 @@ SH('f07',6,()=>{paper();const mo=BX(40,123,206,316,'',()=>{MOS(40,123,206,316,34
  const rb=[];const ink=BX(716,123,244,316,C.ink,()=>{const g=rnd(3);return G(716,123,()=>{for(let j=0;j<11;j++)for(let i=0;i<6;i++){const q=g();const c=R(728+i*37.5,135+j*42,34,38,q<.2?C.vio:q<.3?C.amb:'#2a2434');const e=foot('stand',745+i*37.5,169+j*42,1.75);rb.push([e,c,Math.floor(g()*8),q])}})});
  const inn=ink.r;cue(0,'whoosh',.8);cue(.75,'whoosh',.6);cue(1.6,'pop',.5);cue(2,'pock',.9);cue(2.75,'pock',.8);
  return(b,t)=>{const p=P(b,0,1),q=P(b,.75,1.2),m=P(b,1.4,1.1),off=P(b,6,1.2)*1100;const x=lp(lp(0,378,p),716,q),w=lp(1000,244,p),y=lp(0,123,p),h=lp(563,316,p);rect(ink,[x+off,y,w,h]);set(inn,{s:w/244});
-  const mx=lp(378,246,q),ox=lp(0,0,m);rect(mi,[mx+off,123,q>0?x-mx:0,316]);rect(mo,[lp(246,40,m),123,lp(0,206,m),316]);if(b>6)vis(mo,0);
+  const mx=lp(378,246,q);rect(mi,[mx+off,123,q>0?x-mx:0,316]);rect(mo,[lp(246,40,m),123,lp(0,206,m),316]);if(b>6)vis(mo,0);
   const v=mi.r;drop(v.h,b,1.35,{g:.04});const c=P(b,1.7,1.6);vis(v.a,b>1.7);txt(v.a,Math.round(lp(1,252,c))+'×');const c2=P(b,2.6,1.3);vis(v.b,b>2.6);txt(v.b,Math.round(lp(1,475,c2))+'×');wipeT(v.c,b,1.9);wipeT(v.d,b,2.8);wipes(v.n,b,2);
   rb.forEach(([e,c,k,qv],i)=>{const n=(Math.floor(t*11)+k)%8;pose(e,n>6?'cheer':n%2?'run':'run2')})}},1.2);
 
@@ -155,7 +155,7 @@ SH('f14',6,()=>{paper();const u=4.7,x=40,H=TL(40,84,46,'One year of practice');
  const RT=250,cv=(w,full_,end)=>{if(w>=full_-.5)return end;const s=Math.round(w/u*60),h=Math.floor(s/3600);return(h?h+':'+String(Math.floor(s%3600/60)).padStart(2,'0'):Math.floor(s/60))+':'+String(s%60).padStart(2,'0')};
  cue(0,'whoosh',.8);cue(1+269/RT,'pock',.8);cue(1+755/RT,'thud',.7);for(let i=0;i<14;i++)cue(1.1+i*.25,'click',.25);
  return(b,t)=>{drop(H,b,.5,{g:.03});const p=P(b,0,1);rect(am,LR(full,[40,378,237,84],p));const k=lp(300/44,1,p);am_.style.transformOrigin='0 '+(.86*44)+'px';set(am_,{s:k,x:lp(500-am_.W*(300/44)/2-58,0,p),y:lp(326-435,0,p)});
-  const w=cl((b-1)*RT,0,1e4);[[b0,r0],[b1,r1]].forEach(([k,r],i)=>{const ww=Math.min(k.w,w);rect(k.e,[x,k.y,ww,84]);txt(k.e.r,cv(ww,k.w,i?'57:20':'2:40:42'));const done=w>=k.w;vis(r,b>1&&(!done||!i));if(i&&done)vis(r,0);RUN(r,t,done?.001:10);set(r,{x:x+ww+34+(i?0:done?0:0),y:done?0:hop(0,b*2.4,5)});const at=1+k.w/RT;wipeT(k.L,b,at)});
+  const w=cl((b-1)*RT,0,1e4);[[b0,r0],[b1,r1]].forEach(([k,r],i)=>{const ww=Math.min(k.w,w);rect(k.e,[x,k.y,ww,84]);txt(k.e.r,cv(ww,k.w,i?'57:20':'2:40:42'));const done=w>=k.w;vis(r,b>1&&(!done||!i));if(i&&done)vis(r,0);RUN(r,t,done?.001:10);set(r,{x:x+ww+34,y:done?0:hop(0,b*2.4,5)});const at=1+k.w/RT;wipeT(k.L,b,at)});
   if(w>=b0.w){pose(r0,'down');set(r0,{x:x+b0.w+44,y:0,r:0})}pop(sh,b,1+269/RT);vis(r2,b>.7);RUN(r2,t,b<1.1?10:.001);if(b>1.1)pose(r2,'cheer');set(r2,{x:lp(-260,0,P(b,.7,.8)),y:b>1.1?hop(0,b,7):0});wipeT(L2,b,1.2);wipeT(f,b,.7)}},1.2);
 
 // 15 · 8.64
@@ -164,7 +164,7 @@ SH('f15',4,()=>{const bgv=R(40,126,755,84,C.lav),tk=G(0,0,()=>track(330,233,4,C.
  cue(0,'whoosh',.7);cue(.7,'swish',.6);cue(1.2,'slam',1);cue(1.15,'whoosh',.8);
  return(b,t)=>{const p=P(b,0,.8);rect(bgv,LR([40,126,755,84],full,p));bgv.style.background=mix(C.lav,C.vio,p);set(tk,{y:lp(260,0,P(b,.1,.9))});drop(h,b,.3,{g:.02});dg.forEach((g,i)=>pop(g,b,.5+i*.12));drop(o,b,.3,{g:.03});wipeT(ol,b,.4);set(sl,{sx:P(b,.75,.35)});
   const u=P(b,1.1,.3,inE);vis(n,b>1.1);n.style.transformOrigin='40% 60%';set(n,{s:b<1.4?lp(2.6,1,u):1+.05*kick(b,1.4,5),o:b<1.4?u:1});wipeT(se,b,1.55,.5);wipeT(f,b,.5);
-  const X=b=>lp(-260,768,P(b,1,2.6));gh.forEach((e,i)=>{const l=(6-i)*.085;vis(e,b>1);pose(e,Math.floor((t-l*B)*12)%2&&b<3.6?'cover2':'cover');set(e,{x:X(b-l)-(6-i)*6*P(b,1,2)+0,y:0,o:[.06,.1,.15,.22,.32,.48,1][i]})})}},.02);
+  const X=b=>lp(-260,768,P(b,1,2.6));gh.forEach((e,i)=>{const l=(6-i)*.085;vis(e,b>1);pose(e,Math.floor((t-l*B)*12)%2&&b<3.6?'cover2':'cover');set(e,{x:X(b-l)-(6-i)*6*P(b,1,2),y:0,o:[.06,.1,.15,.22,.32,.48,1][i]})})}},.02);
 
 // 16 · nobody designed this
 SH('f16',6,()=>{R(...full,C.mist);const pg=BX(150,84,330,394,C.paper,()=>R(150,84,330,394,GP('#17131D12',33))),rb=foot('cover',315,444,17);rb.style.transformOrigin='50% 100%';let H,s,tg,n;
@@ -225,7 +225,7 @@ const AT=i=>[40+(i%8)*115.4,236+(i/8|0)*134],AC=i=>[C.mist,C.lav,C.honey,C.mist,
 SH('f23',5,()=>{const pw=R(1000,0,1000,563,C.paper),a=[];for(let i=0;i<16;i++){const[x,y]=AT(i);let r,s;const g=G(x+55,y+65,()=>{r=R(x,y,111,130,AC(i));s=G(x+30,y+90,()=>S('arm',x+16,y+22,5))});a.push([g,r,s,AC(i)])}
  const n=T(40,122,110,'0%'),H=ls(300,72,36,40,['16 robots, 8 jobs,','one shared brain']),s=T(300,150,16.5,'Each robot’s practice improves them all.',{c:C.g}),q=T(960,60,13,'LEARNING WHILE DEPLOYING, MAY 2026',{f:'m',c:C.g,a:'r'}),l=T(40,156,17,'average success');
  cue(0,'whoosh',.8);cue(1.3,'tick',.7);cue(2,'ripple',.8);cue(3.2,'ripple',.8);cue(2.6,'pock',.7);
- return b=>{rect(pw,[lp(1000,0,P(b,0,.7)),0,1000,563]);a.forEach(([g,r,s,c],i)=>{set(g,{x:lp(1000+(i%8)*60,0,P(b,.05+(i%8)*.05+(i/8|0)*.12,1))});const d=Math.hypot(i%8,(i/8|0)*1.4),at=i?2+d*.11:1.3,at2=3.2+d*.11;const m=u=>u<0?0:Math.exp(-2.6*u)*Math.sin(u*8);set(s,{r:-16*(m(b-at)+m(b-at2)+(i?0:m(b-2)))});r.style.background=mix(c,C.coral,0);const k=Math.max(kick(b,at,3.2),kick(b,at2,3.2));r.style.background=k>.03?mix(c,i?C.amb:C.amb,Math.min(1,k*1.2)):c;if(b>5)vis(g,0)});
+ return b=>{rect(pw,[lp(1000,0,P(b,0,.7)),0,1000,563]);a.forEach(([g,r,s,c],i)=>{set(g,{x:lp(1000+(i%8)*60,0,P(b,.05+(i%8)*.05+(i/8|0)*.12,1))});const d=Math.hypot(i%8,(i/8|0)*1.4),at=i?2+d*.11:1.3,at2=3.2+d*.11;const m=u=>u<0?0:Math.exp(-2.6*u)*Math.sin(u*8);set(s,{r:-16*(m(b-at)+m(b-at2)+(i?0:m(b-2)))});const k=Math.max(kick(b,at,3.2),kick(b,at2,3.2));r.style.background=k>.03?mix(c,C.amb,Math.min(1,k*1.2)):c;if(b>5)vis(g,0)});
   vis(n,b>.7);txt(n,Math.round(95*P(b,.7,2.2))+'%');wipeT(l,b,1);drops(H,b,.6,{g:.025,lg:.35});wipeT(s,b,1.2);wipeT(q,b,.8)}},0);
 
 // 24 · icon orbit
@@ -249,13 +249,13 @@ SH('f26',4,()=>{const r=rnd(17),w=WAVE(C.deep,36,850,480,(e,x,y)=>{const q=r();c
 SH('f27',6,()=>{const w=WAVE(C.haze,50,0,563);const base=470,HH=330/413,D=[['8 s','LAST YEAR',8,C.lav],['39 s','APRIL',39,C.iris],['almost 7 min','DECEMBER',413,C.vio]];const bs=D.map(([t,l,s,c],i)=>{const x=40+i*312;const r=R(x,base,296,0,c);return{r,x,h:s*HH,t:T(x+(i==2?20:0),0,i==2?40:46,t,{c:i==2?'#fff':C.ink}),l:T(x,base+24,12,l,{f:'m',c:C.g})}});
  const rb=foot('cheer',910,470,8),ln=R(40,470,920,1.4,C.ink,{transformOrigin:'0 0'}),H=TL(40,86,46,'How long a job can it handle?'),f=src('PHYSICAL INTELLIGENCE, π0.5 TO π1. RL IS ONE PART OF THE RECIPE. MEASURED AT 50% TASK PROGRESS.',C.g,40,532);
  cue(.7,'tick',.6);cue(1.4,'pop',.6);cue(2.4,'riser',.8);cue(3.9,'slam',.7);
- return b=>{w(P(b,0,.9,lin));if(b>.9){}const z=lp(6,1,P(b,2.7,1.5,io));const g=[P(b,.7,.7),P(b,1.4,.8),P(b,2.4,1.5,x=>x*x*(3-2*x))];
+ return b=>{w(P(b,0,.9,lin));const z=lp(6,1,P(b,2.7,1.5,io));const g=[P(b,.7,.7),P(b,1.4,.8),P(b,2.4,1.5,x=>x*x*(3-2*x))];
   bs.forEach((k,i)=>{const h=k.h*z*g[i];rect(k.r,[k.x,base-h,296,h]);vis(k.t,g[i]>0&&(i<2||h>60&&b>3.4));k.t.style.top=px((i==2?Math.max(base-h,0)+50:base-h-14)-.86*k.t.p.size);wipeT(k.l,b,[.7,1.4,2.4][i])});set(ln,{sx:P(b,.4,.8)});drop(H,b,.5,{g:.02});wipeT(f,b,.9);vis(rb,b>4.1);set(rb,{y:lp(120,0,P(b,4.1,.5))+hop(0,b,12)*(b>4.6)});if(b<4.6)pose(rb,'stand');else pose(rb,'cheer')}},0);
 
 // 28 · 400 robots (hard cut)
 SH('f28',4,()=>{const r=rnd(5),a=[];const W=G(500,281,()=>{for(let j=0;j<16;j++)for(let i=0;i<25;i++){const q=r();const c=R(i*40+1,j*35.16+1,38,33.2,C.vio);a.push([c,foot('stand',i*40+20,j*35.16+33,1.62),q<.4?C.vio:q<.68?C.deep:'#2a2236',Math.floor(r()*24)])}});W.parentNode.style.background=C.ink;
  const c=BX(240,175,520,212,C.paper,()=>[T(500,290,136,'1',{a:'c'}),T(500,336,29,'robot washing dishes',{a:'c'}),T(500,368,13,'THE LOOP, FIGURE, 22 DEC 2026',{f:'m',a:'c',c:C.g})]);cue(0,'slam',1);for(let i=0;i<8;i++)cue(.9+i*.13,'click',.4);cue(2,'pock',.9);
- return(b,t)=>{set(W,{s:lp(1.9,1,P(b,0,1.6))});a.forEach(([c,e,k,n],i)=>{const m=(Math.floor(t*7)+n)%24;const w=m<2,x=m==9;c.style.background=w?C.amb:x?C.coral:k;pose(e,w?'cheer':x?'down':m%4<2?'stand':'stand');set(e,{y:(m%4<2?0:-1.6)})});const p=P(b,.8,.8);rect(c,[lp(500,240,p),175,520*p,212]);c.in.style.left=-lp(500,240,p)+'px';const n=Math.round(lp(1,400,P(b,.9,1.1)));txt(c.r[0],String(n));txt(c.r[1],n==1?'robot washing dishes':'robots washing dishes')}},.02);
+ return(b,t)=>{set(W,{s:lp(1.9,1,P(b,0,1.6))});a.forEach(([c,e,k,n],i)=>{const m=(Math.floor(t*7)+n)%24;const w=m<2,x=m==9;c.style.background=w?C.amb:x?C.coral:k;pose(e,w?'cheer':x?'down':'stand');set(e,{y:(m%4<2?0:-1.6)})});const p=P(b,.8,.8);rect(c,[lp(500,240,p),175,520*p,212]);c.in.style.left=-lp(500,240,p)+'px';const n=Math.round(lp(1,400,P(b,.9,1.1)));txt(c.r[0],String(n));txt(c.r[1],n==1?'robot washing dishes':'robots washing dishes')}},.02);
 
 // 29 · every five minutes
 SH('f29',6,()=>{R(...full,C.haze);const H=TL(500,92,46,'Every five minutes, they compare notes',{a:'c'});const D=[[60,'dish',MV,'Wash',['400 robots try.','Some tries fail.'],2],[375,'box',MA,'Share',['Every success and every','failure goes in one pile.'],6],[690,'chip',MD,'Update',['An updated brain','goes back to all 400.'],8]];

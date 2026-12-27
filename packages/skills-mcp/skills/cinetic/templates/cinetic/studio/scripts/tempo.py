@@ -80,8 +80,7 @@ def summarize(rows, duration, *, tail=1.2, window=1.4):
 
     # Merge a single low excursion within an otherwise quiet passage only.
     quiet = (area < .035) & (center < .085)
-    if n > 2:
-        quiet[1:-1] |= quiet[:-2] & quiet[2:] & (area[1:-1] < .065)
+    quiet[1:-1] |= quiet[:-2] & quiet[2:] & (area[1:-1] < .065)
     ends = np.flatnonzero(np.diff(np.r_[False, quiet, False]))
     spans = [(a, b) for a, b in ends.reshape(-1, 2) if b - a >= 9]
     lulls = [passage(a, b) for a, b in sorted(spans, key=lambda x: x[0] - x[1])]

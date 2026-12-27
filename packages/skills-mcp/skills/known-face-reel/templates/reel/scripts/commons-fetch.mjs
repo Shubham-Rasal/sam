@@ -8,14 +8,14 @@ export async function commonsFile(title, width, out) {
     try {
       const d = JSON.parse(await (await fetch(url, UA)).text());
       const i = Object.values(d.query.pages)[0].imageinfo?.[0];
-      if (!i) throw new Error("missing " + title);
+      if (!i) throw Object.assign(new Error("missing " + title), { permanent: true });
       const r = await fetch(i.thumburl ?? i.url, UA);
       if (!r.ok) throw new Error("HTTP " + r.status);
       await writeFile(out, Buffer.from(await r.arrayBuffer()));
       const m = i.extmetadata;
       return { page: i.descriptionurl, author: strip(m.Artist?.value) || "unknown", licence: m.LicenseShortName?.value ?? "?", licenceUrl: m.LicenseUrl?.value ?? "" };
     } catch (e) {
-      if (k === 7) throw e;
+      if (k === 7 || e.permanent) throw e;
       await new Promise((r) => setTimeout(r, 3000 * (k + 1)));
     }
   }

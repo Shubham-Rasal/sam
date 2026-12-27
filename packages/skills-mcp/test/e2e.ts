@@ -89,17 +89,19 @@ const rpc = (method: string, params: any = {}) =>
     proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params: { ...params, _meta: env } }) + '\n');
   });
 const disc = await rpc('server/discover');
-ok(disc.result?.supportedVersions?.includes('2026-07-28') || disc.result, 'server/discover answers');
+ok(disc.result?.supportedVersions?.includes('2026-07-28'), 'server/discover answers');
 
 async function asTask(name: string, args: any, maxS = 300) {
   const r = await rpc('tools/call', { name, arguments: args });
   if (r.error) return { error: r.error };
   if (r.result?.resultType !== 'task') return { inline: r.result };
   const t0 = Date.now();
+  let wait = r.result.pollIntervalMs;
   for (;;) {
-    await new Promise((s) => setTimeout(s, Math.min(2000, r.result.pollIntervalMs ?? 2000)));
+    await new Promise((s) => setTimeout(s, wait));
     const g = await rpc('tasks/get', { taskId: r.result.taskId });
     if (g.error) return { error: g.error };
+    wait = g.result.pollIntervalMs;
     if (g.result.status !== 'working') return { task: r.result, final: g.result };
     if (Date.now() - t0 > maxS * 1000) return { timeout: true };
   }
@@ -204,6 +206,30 @@ if (ex.result?.resultType === 'task') {
 }
 const unk = await rpc('tasks/get', { taskId: 'nope' });
 ok(unk.error?.code === -32602, 'unknown task id -> -32602');
+
+// two sessions share one place: the second waits, says so, then runs
+const slow = spawn('node', ['dist/heavy.js', 'sleep', '3'], { env: { ...process.env, SAM_HEAVY_SLOTS: '1' }, stdio: 'ignore' });
+await new Promise((s) => setTimeout(s, 700));
+const second = spawn('node', ['dist/heavy.js', 'echo', 'my turn'], { env: { ...process.env, SAM_HEAVY_SLOTS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+let said = '';
+second.stdout.on('data', (d) => (said += d));
+second.stderr.on('data', (d) => (said += d));
+await new Promise((s) => second.on('close', s));
+ok(/waiting, 1 job\(s\) ahead[\s\S]*my turn/.test(said) && slow.exitCode === 0, 'sam-heavy waits for another session');
+
+// the session ends in the middle of an export: the encode stops with it
+const long = join(OUT, 'long.mp4');
+const longOut = join(OUT, 'abandoned.mp4');
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-stream_loop', '60', '-i', clip, '-c', 'copy', long]);
+const encoding = () => execFileSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').some((l) => /^\S*ffmpeg /.test(l) && l.includes(longOut));
+const until = async (want: boolean, s: number) => {
+  for (const end = Date.now() + s * 1000; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (encoding() === want) return true;
+  return false;
+};
+await rpc('tools/call', { name: 'export_for', arguments: { path: long, platform: 'youtube', out: longOut } });
+const began = await until(true, 20);
+proc.stdin.end();
+ok(began && (await until(false, 4)), 'an export stops when the session ends');
 
 proc.kill();
 console.log(failures ? `\n${failures} failure(s)` : '\nall passed');

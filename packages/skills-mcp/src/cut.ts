@@ -16,8 +16,6 @@ export interface CutOptions {
   source: string;
   ranges: Range[];
   out: string;
-  /** Write the export-clock word list and captions here (default: next to `out`, .edit.json). */
-  editJson?: string;
   /** Source-clock words (from transcribe) to carry onto the export clock. */
   words?: Word[];
   aspect?: '16:9' | '9:16' | '1:1' | '4:5' | 'source';
@@ -42,15 +40,12 @@ export interface CutOptions {
   maxShot?: number;
   /** Output frame rate. Default: the source's. */
   fps?: number;
-  /** Keep the rendered pieces (for debugging). */
-  keepParts?: boolean;
   /** Reduce steady background noise (hiss, hum, room tone). 0 = off, 1 = light, 2 = strong. Default 1. */
   denoise?: 0 | 1 | 2;
   /** Even out the voice (quiet words up, loud words down) so it sits at one level, like a broadcast voice. Default true. */
   compress?: boolean;
   /** Integrated loudness target, LUFS. Default -14 (YouTube/Instagram). null to skip. */
   lufs?: number | null;
-  crf?: number;
   signal?: AbortSignal;
   progress?: (m: string) => void;
 }
@@ -188,7 +183,7 @@ export async function cut(o: CutOptions) {
   });
   // The pieces are only read once, by the join below. The Mac's video hardware writes them for a fraction of the
   // CPU; elsewhere (or if it refuses) x264 does, with settings that spend disk space instead of time.
-  const software = ['-c:v', 'libx264', '-preset', 'superfast', '-crf', String(Math.max(10, (o.crf ?? 18) - 5)), '-threads', '4'];
+  const software = ['-c:v', 'libx264', '-preset', 'superfast', '-crf', '13', '-threads', '4'];
   const hardware = ['-c:v', 'h264_videotoolbox', '-q:v', '80'];
   const total = pieces.reduce((s, x) => s + x.d, 0);
   let done = 0;
@@ -238,7 +233,7 @@ export async function cut(o: CutOptions) {
   writeFileSync(list, pieces.map((x) => `file '${x.file.replace(/'/g, "'\\''")}'`).join('\n') + '\n');
   const loud = o.lufs === null || silent ? [] : ['-af', `loudnorm=I=${o.lufs ?? -14}:TP=-1.5:LRA=${o.compress === false ? 11 : 5},aresample=48000`];
   await run(ff, ['-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0:v:0', '-map', '0:a:0',
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', String(o.crf ?? 18), '-pix_fmt', 'yuv420p', '-r', String(fps),
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', String(fps),
     ...loud, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', o.out], {
     signal: o.signal,
     onStderr: (s) => {
@@ -246,7 +241,7 @@ export async function cut(o: CutOptions) {
       if (m) o.progress?.(`joining ${Math.min(99, Math.round(((+m[1] * 3600 + +m[2] * 60 + +m[3]) / total) * 100))}%`);
     },
   });
-  if (!o.keepParts) rmSync(parts, { recursive: true, force: true });
+  rmSync(parts, { recursive: true, force: true });
 
   // Carry words onto the export clock: a word is kept when its middle falls inside a kept piece.
   const segments: Array<{ from: number; to: number; start: number; end: number; zoom: number }> = [];
@@ -261,7 +256,7 @@ export async function cut(o: CutOptions) {
     t += x.d;
   }
   const edit = { faceFocus: face ? { x: round(face.cx), y: round(face.cy) } : undefined, source: o.source, out: o.out, total: round(t), width: W, height: H, fps, segments, words, captions: captionGroups(words) };
-  const editJson = o.editJson ?? o.out.replace(/\.[^.]+$/, '.edit.json');
+  const editJson = o.out.replace(/\.[^.]+$/, '.edit.json');
   writeFileSync(editJson, JSON.stringify(edit, null, 1));
   return { ...edit, editJson };
 }

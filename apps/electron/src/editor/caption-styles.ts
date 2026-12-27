@@ -249,11 +249,7 @@ function applyCaptionOverrides(
   }
 
   if (options.highlightColor) {
-    if (out.backgroundColor !== undefined) {
-      out.backgroundColor = options.highlightColor;
-    } else {
-      out.backgroundColor = options.highlightColor;
-    }
+    out.backgroundColor = options.highlightColor;
   }
 
   return out;

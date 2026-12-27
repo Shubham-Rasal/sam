@@ -1,4 +1,5 @@
 import React, { useRef, useState } from 'react';
+import type { ClipCrop } from './types';
 
 export const clamp = (value: number, min: number, max: number) => Math.max(min, Math.min(max, value));
 
@@ -149,5 +150,44 @@ export const ClipPropertyRow: React.FC<ClipPropertyRowProps> = ({
         </div>
       </div>
     </div>
+  );
+};
+
+const CROP_SIDES = ['left', 'right', 'top', 'bottom'] as const;
+
+export const CropSection: React.FC<{ crop: ClipCrop | undefined; onChange: (crop: ClipCrop) => void }> = ({
+  crop,
+  onChange,
+}) => {
+  const full = { left: 0, right: 0, top: 0, bottom: 0, ...crop };
+  return (
+    <InspectorSection
+      title="Crop"
+      action={
+        CROP_SIDES.some((side) => full[side] > 0) ? (
+          <button
+            type="button"
+            className="editor-inspector-reset-btn"
+            onClick={() => onChange({ left: 0, right: 0, top: 0, bottom: 0 })}
+          >
+            Reset
+          </button>
+        ) : null
+      }
+    >
+      {CROP_SIDES.map((side) => (
+        <ClipPropertyRow
+          key={side}
+          label={side[0].toUpperCase() + side.slice(1)}
+          value={full[side]}
+          unit="%"
+          decimals={1}
+          step={0.5}
+          min={0}
+          max={45}
+          onChange={(next) => onChange({ ...full, [side]: clamp(next, 0, 45) })}
+        />
+      ))}
+    </InspectorSection>
   );
 };

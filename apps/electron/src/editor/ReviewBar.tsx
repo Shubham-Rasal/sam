@@ -192,13 +192,7 @@ export function ReviewBar({
           {formatClock(currentTime, 1)} <small>/ {formatClock(duration, 1)}</small>
         </span>
         {isPlaying && playbackRate !== 1 && <span className="sam-clock">{playbackRate}×</span>}
-        <div className="sam-shape" role="radiogroup" aria-label="Shape of the video">
-          {(Object.keys(ASPECT_RATIO_PRESETS) as AspectRatioId[]).map((id) => (
-            <button key={id} type="button" role="radio" aria-checked={id === aspectRatio} onClick={() => onAspectRatioChange(id)}>
-              {id}
-            </button>
-          ))}
-        </div>
+        <ShapePicker aspectRatio={aspectRatio} onAspectRatioChange={onAspectRatioChange} />
         <button
           type="button"
           className="sam-button sam-comment-button"
@@ -210,6 +204,18 @@ export function ReviewBar({
           Comment
         </button>
       </div>
+    </div>
+  );
+}
+
+export function ShapePicker({ aspectRatio, onAspectRatioChange }: Pick<ReviewBarProps, 'aspectRatio' | 'onAspectRatioChange'>) {
+  return (
+    <div className="sam-shape" role="radiogroup" aria-label="Shape of the video">
+      {(Object.keys(ASPECT_RATIO_PRESETS) as AspectRatioId[]).map((id) => (
+        <button key={id} type="button" role="radio" aria-checked={id === aspectRatio} onClick={() => onAspectRatioChange(id)}>
+          {id}
+        </button>
+      ))}
     </div>
   );
 }

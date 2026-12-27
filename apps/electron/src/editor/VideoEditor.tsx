@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DockviewApi } from 'dockview';
-import { createPortal } from 'react-dom';
 import type { PlayerRef } from '@remotion/player';
 import { ClipBin, type TextTemplateInsertPayload, type VideoAsset } from './ClipBin';
 import { AgentChat } from './AgentChat';
 import { AgentChatProvider, type ChatReview } from './useAgentChat';
 import { CommentEditor } from './CommentEditor';
-import { ReviewBar } from './ReviewBar';
-import { SimpleView } from './SimpleView';
+import { ReviewBar, ShapePicker } from './ReviewBar';
+import { EditorShell, EmptyStage } from './EditorShell';
 import { useTimedComments } from './useTimedComments';
 import type { FirstRun, ProjectsApi } from '../shell/projects';
 import { fileName } from '../shell/Footage';
@@ -25,14 +24,10 @@ import { SilenceRemovalDialog } from './SilenceRemovalDialog';
 import { PerformanceOverlay, shouldShowPerformanceOverlay } from './PerformanceOverlay';
 import { SettingsModal, SETTINGS_OPEN_EVENT } from './SettingsModal';
 import {
-  IconExport,
   IconClose,
   IconLoader,
   IconLayers,
-  IconRedo,
   IconSave,
-  IconSettings,
-  IconUndo,
 } from './EditorIcons';
 import { LayoutModifiersMenu } from './LayoutModifiersMenu';
 import { loadEditorLayoutPanelVisibility, saveEditorLayoutPanelVisibility } from './editor-layout-visibility';
@@ -58,12 +53,14 @@ import {
   normalizeSpec,
   createDefaultTracks,
   getVideoTracks,
-  getAudioTracks,
   getTextTracks,
   CAPTIONS_TRACK_ID,
+  addTextTrackWithClips,
+  withCaptionsTrack,
   addTrack,
   getMainVideoTrack,
   isTrackLocked,
+  newItemId,
   deleteTrackFromSpec,
 } from './spec-utils';
 import {
@@ -121,7 +118,6 @@ import type {
   TransitionType,
   ColorGrade,
 } from './types';
-import { ASPECT_RATIO_PRESETS } from './types';
 import {
   isImageClip,
   isImageMediaPath,
@@ -131,15 +127,7 @@ import {
   mediaPathsEqual,
   TIMELINE_FPS,
 } from './media-utils';
-import {
-  CHAT_WIDTH_MAX,
-  CHAT_WIDTH_MIN,
-  LEFT_PANEL_WIDTH_MAX,
-  LEFT_PANEL_WIDTH_MIN,
-  TIMELINE_HEIGHT_MAX,
-  TIMELINE_HEIGHT_MIN,
-} from '../settings/types';
-import { loadEditorLayoutFromGlobal, patchGlobalSettings } from '../settings/global-settings';
+import { loadEditorLayoutFromGlobal, patchGlobalSettings, readGlobalSettings } from '../settings/global-settings';
 import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
 
 const FPS = 30;
@@ -165,10 +153,6 @@ function useStoredFlag(key: string, initial: boolean): [boolean, () => void] {
     });
   }, [key]);
   return [on, toggle];
-}
-
-function generateId(): string {
-  return `id_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
 /** The timeline editor puts its panels on screen a little later, so the player may take some frames to appear. */
@@ -225,7 +209,7 @@ function makeClip(
   start: number,
   end: number,
   isImage: boolean,
-  id = generateId()
+  id = newItemId()
 ): { clip: Clip; audio: AudioClip | null } {
   const clip: Clip = {
     id,
@@ -255,7 +239,6 @@ interface SavedProjectState {
   videoAssets: VideoAsset[];
   currentTime?: number;
   timelineZoom?: number;
-  activeTab?: 'timeline' | 'studio';
   inPoint?: number | null;
   outPoint?: number | null;
   aspectRatio?: AspectRatioId;
@@ -263,37 +246,24 @@ interface SavedProjectState {
   outputAudioGain?: number;
 }
 
-/** Stable JSON for dirty detection (excludes playhead `currentTime` so playback does not flash Save). */
-function computeProjectDigest(input: {
+/** "1:02:03.5", "2:03.5" or plain seconds. */
+function parseTimecode(input: string): number | null {
+  const match = input.trim().match(/^(?:(\d+):)?(\d{1,2}):(\d{1,2}(?:\.\d{1,3})?)$/);
+  if (match) return Number(match[1] ?? 0) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+  const seconds = parseFloat(input);
+  return seconds >= 0 ? seconds : null;
+}
+
+/** Everything a save writes, except the playhead: playback must not flash Save. */
+interface ProjectState {
   spec: EditSpec;
   playgroundSpec: EditSpec;
   videoAssets: VideoAsset[];
   timelineZoom: number;
-  activeTab: 'timeline' | 'studio';
   inPoint: number | null;
   outPoint: number | null;
   aspectRatio: AspectRatioId;
   outputAudioGain: number;
-}): string {
-  const assets = [...input.videoAssets]
-    .map((a) => ({
-      path: a.path,
-      name: a.name,
-      size: a.size ?? null,
-      displayName: a.displayName ?? null,
-    }))
-    .sort((a, b) => a.path.localeCompare(b.path));
-  return JSON.stringify({
-    spec: input.spec,
-    playgroundSpec: input.playgroundSpec,
-    videoAssets: assets,
-    timelineZoom: input.timelineZoom,
-    activeTab: input.activeTab,
-    inPoint: input.inPoint,
-    outPoint: input.outPoint,
-    aspectRatio: input.aspectRatio,
-    outputAudioGain: input.outputAudioGain,
-  });
 }
 
 /** Stable digest for project library list only (autosave assets without touching timeline). */
@@ -310,26 +280,9 @@ function computeAssetsDigest(videoAssets: VideoAsset[]): string {
 }
 
 /** Timeline + UI dirty detection (excludes library list so asset-only edits don't require Save). */
-function computeRestDigest(input: {
-  spec: EditSpec;
-  playgroundSpec: EditSpec;
-  timelineZoom: number;
-  activeTab: 'timeline' | 'studio';
-  inPoint: number | null;
-  outPoint: number | null;
-  aspectRatio: AspectRatioId;
-  outputAudioGain: number;
-}): string {
-  return JSON.stringify({
-    spec: input.spec,
-    playgroundSpec: input.playgroundSpec,
-    timelineZoom: input.timelineZoom,
-    activeTab: input.activeTab,
-    inPoint: input.inPoint,
-    outPoint: input.outPoint,
-    aspectRatio: input.aspectRatio,
-    outputAudioGain: input.outputAudioGain,
-  });
+function computeRestDigest(state: Omit<ProjectState, 'videoAssets'>): string {
+  const { spec, playgroundSpec, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain } = state;
+  return JSON.stringify({ spec, playgroundSpec, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain });
 }
 
 export const VideoEditor: React.FC<VideoEditorProps> = ({
@@ -343,6 +296,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 }) => {
   /** `simple` is the chat and the video; `hand` adds the timeline, the library and the inspector. */
   const [view, setView] = useState<'simple' | 'hand'>('simple');
+  const [handEditing, setHandEditing] = useState(() => readGlobalSettings().handEditingEnabled);
   const [videoAssets, setVideoAssets] = useState<VideoAsset[]>(initialVideoAssets);
   const [isLoadingAssets, setIsLoadingAssets] = useState(false);
   const {
@@ -419,7 +373,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [projectHydrationVersion, setProjectHydrationVersion] = useState(0);
   /** Increment when workspace asset list has settled (or no scanner). */
   const [assetHydrationVersion, setAssetHydrationVersion] = useState(0);
-  const [lastSavedDigest, setLastSavedDigest] = useState<string | null>(null);
   /** Baseline for Save / dirty UI: timeline + layout, not library list. */
   const [lastSavedRestDigest, setLastSavedRestDigest] = useState<string | null>(null);
   /** Baseline for library-only autosave (does not include timeline/spec). */
@@ -468,22 +421,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [aspectRatio, setAspectRatio] = useState<AspectRatioId>('16:9');
   /** Master output volume for preview and export (1 = 100%, same as Remotion gain multiplier). */
   const [outputAudioGain, setOutputAudioGain] = useState(1);
-  const projectDigestInputsRef = useRef<{
-    spec: EditSpec;
-    playgroundSpec: EditSpec;
-    videoAssets: VideoAsset[];
-    timelineZoom: number;
-    activeTab: 'timeline' | 'studio';
-    inPoint: number | null;
-    outPoint: number | null;
-    aspectRatio: AspectRatioId;
-    outputAudioGain: number;
-  }>({
+  const projectDigestInputsRef = useRef<ProjectState>({
     spec: initialSpec,
     playgroundSpec: initialSpec,
     videoAssets: initialVideoAssets,
     timelineZoom: 1,
-    activeTab: 'timeline',
     inPoint: null,
     outPoint: null,
     aspectRatio: '16:9',
@@ -491,6 +433,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   });
   const [activityBanner, setActivityBanner] = useState<{ text: string; kind: 'info' | 'success' } | null>(null);
   const activityBannerTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Without `ms` the banner stays until the next one. */
+  const showBanner = useCallback((text: string, kind: 'info' | 'success', ms?: number) => {
+    if (activityBannerTimeoutRef.current) clearTimeout(activityBannerTimeoutRef.current);
+    activityBannerTimeoutRef.current = ms ? setTimeout(() => setActivityBanner(null), ms) : null;
+    setActivityBanner({ text, kind });
+  }, []);
   const playerRef = useRef<PlayerRef>(null);
   const timelineScrollRef = useRef<HTMLDivElement | null>(null);
   /** Live time while playing (updated frequently via PlaybackSync). */
@@ -513,11 +461,10 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     saveEditorLayoutPanelVisibility(panelVisibility);
   }, [panelVisibility]);
 
-  /** Bumped to restore DockView panels (Clips, Player, Agent, Timeline) after a tab close or drag-away. */
+  /** Bumped when the editor panels are reset. */
   const [editorLayoutResetSeq, setEditorLayoutResetSeq] = useState(0);
 
   useEffect(() => {
-    setLastSavedDigest(null);
     setLastSavedRestDigest(null);
     setLastSavedAssetsDigest(null);
     setProjectHydrationVersion(0);
@@ -554,7 +501,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         return;
       }
       const saved = data as Partial<SavedProjectState> & { loadNotice?: string };
-      if (saved.loadNotice) setActivityBanner({ text: saved.loadNotice, kind: 'info' });
+      if (saved.loadNotice) showBanner(saved.loadNotice, 'info');
       loadEditProject(
         normalizeSpec(saved.spec && typeof saved.spec === 'object' ? (saved.spec as EditSpec) : initialSpec)
       );
@@ -586,7 +533,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       // Stay un-hydrated: autosave must not write an empty timeline over a project we could not read.
       if (cancelled) return;
       console.error('[VideoEditor] Could not open the project:', err);
-      setActivityBanner({ text: 'This project could not be opened, so changes will not be saved.', kind: 'info' });
+      showBanner('This project could not be opened, so changes will not be saved.', 'info');
     });
     return () => {
       cancelled = true;
@@ -605,76 +552,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     return () => window.removeEventListener(SETTINGS_OPEN_EVENT, onOpen);
   }, []);
 
-  const handleLeftPanelResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = leftPanelWidth;
-    const onMove = (ev: MouseEvent) => {
-      const delta = ev.clientX - startX;
-      setLeftPanelWidth((w) =>
-        Math.max(LEFT_PANEL_WIDTH_MIN, Math.min(LEFT_PANEL_WIDTH_MAX, startWidth + delta))
-      );
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.body.style.cursor = 'ew-resize';
-    document.body.style.userSelect = 'none';
-  }, [leftPanelWidth]);
-
-  /** Chat column on the left (timeline): drag the handle right to widen. */
-  const handleChatResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = chatWidth;
-    const onMove = (ev: MouseEvent) => {
-      const delta = ev.clientX - startX;
-      setChatWidth((w) =>
-        Math.max(CHAT_WIDTH_MIN, Math.min(CHAT_WIDTH_MAX, startWidth + delta))
-      );
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.body.style.cursor = 'ew-resize';
-    document.body.style.userSelect = 'none';
-  }, [chatWidth]);
-
-  const handleTimelineResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startHeight = timelineHeight;
-    const onMove = (ev: MouseEvent) => {
-      const delta = ev.clientY - startY;
-      setTimelineHeight((h) =>
-        Math.max(TIMELINE_HEIGHT_MIN, Math.min(TIMELINE_HEIGHT_MAX, startHeight - delta))
-      );
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.body.style.cursor = 'ns-resize';
-    document.body.style.userSelect = 'none';
-  }, [timelineHeight]);
-
   const viewRef = useRef(view);
   viewRef.current = view;
-  // The colours follow the Mac, except beside the timeline, which is dark like any editing room.
   useLayoutEffect(() => {
     document.documentElement.dataset.view = view;
   }, [view]);
@@ -729,14 +608,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     });
   }, [workspaceFolder]);
 
-  useEffect(() => {
-    return () => {
-      if (activityBannerTimeoutRef.current) {
-        clearTimeout(activityBannerTimeoutRef.current);
-        activityBannerTimeoutRef.current = null;
-      }
-    };
-  }, []);
+  useEffect(
+    () => () => {
+      if (activityBannerTimeoutRef.current) clearTimeout(activityBannerTimeoutRef.current);
+    },
+    []
+  );
 
   const onPlaybackTime = useCallback((t: number) => {
     playbackTimeRef.current = t;
@@ -780,15 +657,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const activeScrubTime = previewTimeline === 'playground' ? playgroundCurrentTime : currentTimeState;
   const currentTime = hasPlayer && isPlaying ? livePlaybackForHooks : activeScrubTime;
 
-  const chatPlayheadTime = previewTimeline === 'playground' ? currentTimeState : currentTime;
-
   useLayoutEffect(() => {
     projectDigestInputsRef.current = {
       spec,
       playgroundSpec,
       videoAssets,
       timelineZoom,
-      activeTab: 'timeline',
       inPoint,
       outPoint,
       aspectRatio,
@@ -802,7 +676,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         spec,
         playgroundSpec,
         timelineZoom,
-        activeTab: 'timeline',
         inPoint,
         outPoint,
         aspectRatio,
@@ -830,19 +703,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   useLayoutEffect(() => {
     if (!workspaceFolder || projectHydrationVersion === 0 || assetHydrationVersion === 0) return;
     const inputs = projectDigestInputsRef.current;
-    setLastSavedDigest(computeProjectDigest(inputs));
-    setLastSavedRestDigest(
-      computeRestDigest({
-        spec: inputs.spec,
-        playgroundSpec: inputs.playgroundSpec,
-        timelineZoom: inputs.timelineZoom,
-        activeTab: inputs.activeTab,
-        inPoint: inputs.inPoint,
-        outPoint: inputs.outPoint,
-        aspectRatio: inputs.aspectRatio,
-        outputAudioGain: inputs.outputAudioGain,
-      })
-    );
+    setLastSavedRestDigest(computeRestDigest(inputs));
     setLastSavedAssetsDigest(computeAssetsDigest(inputs.videoAssets));
   }, [workspaceFolder, projectHydrationVersion, assetHydrationVersion]);
 
@@ -858,27 +719,26 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     };
     const result = await window.electronAPI.editor.saveProject(workspaceFolder, state);
     if (!result?.success) throw new Error(result?.error ?? 'The project could not be written');
-    setLastSavedDigest(computeProjectDigest(inputs));
     setLastSavedRestDigest(computeRestDigest(inputs));
     setLastSavedAssetsDigest(computeAssetsDigest(inputs.videoAssets));
   }, [workspaceFolder]);
 
   const handleSave = useCallback(async () => {
-    if (lastSavedDigest === null) return;
-    if (computeProjectDigest(projectDigestInputsRef.current) === lastSavedDigest) return;
+    if (lastSavedRestDigest === null) return;
+    const now = projectDigestInputsRef.current;
+    if (computeRestDigest(now) === lastSavedRestDigest && computeAssetsDigest(now.videoAssets) === lastSavedAssetsDigest) {
+      return;
+    }
     setIsSaving(true);
     try {
       await writeProject();
     } catch (err) {
       console.warn('[VideoEditor] Save failed:', err);
-      setActivityBanner({
-        text: `Could not save: ${err instanceof Error ? err.message : String(err)}`.slice(0, 160),
-        kind: 'info',
-      });
+      showBanner(`Could not save: ${err instanceof Error ? err.message : String(err)}`.slice(0, 160), 'info');
     } finally {
       setIsSaving(false);
     }
-  }, [lastSavedDigest, writeProject]);
+  }, [lastSavedRestDigest, lastSavedAssetsDigest, writeProject]);
 
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
@@ -1329,20 +1189,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     }
   ) => {
     commit((prev) => {
-      const textTracks = getTextTracks(prev);
-      const hasCaptionsTrack = textTracks.some((t) => t.id === CAPTIONS_TRACK_ID);
-      let tracks = prev.tracks ?? [];
-      if (!hasCaptionsTrack) {
-        const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
-        tracks = [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text' as const, name: 'Captions', order: maxOrder + 1 }];
-      }
-      const trackId = textTracks.find((t) => t.id === CAPTIONS_TRACK_ID)?.id ?? CAPTIONS_TRACK_ID;
       return {
         ...prev,
-        tracks,
+        tracks: withCaptionsTrack(prev.tracks),
         textClips: [
           ...(prev.textClips ?? []),
-          { id: generateId(), trackId, mode: 'block' as const, text, start, end, ...style },
+          { id: newItemId(), trackId: CAPTIONS_TRACK_ID, mode: 'block' as const, text, start, end, ...style },
         ],
       };
     });
@@ -1363,27 +1215,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         fontFamilyId?: string;
       }
     ) => {
-      commit((prev) => {
-        const textTracks = getTextTracks(prev);
-        const hasCaptionsTrack = textTracks.some((t) => t.id === CAPTIONS_TRACK_ID);
-        let tracks = prev.tracks ?? [];
-        if (!hasCaptionsTrack) {
-          const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
-          tracks = [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text' as const, name: 'Captions', order: maxOrder + 1 }];
-        }
-        const trackId = textTracks.find((t) => t.id === CAPTIONS_TRACK_ID)?.id ?? CAPTIONS_TRACK_ID;
-        const position = type === 'lower-third' ? 'bottom' : ('center' as const);
-        return {
-          ...prev,
-          tracks,
-          textClips: [
-            ...(prev.textClips ?? []),
-            { id: generateId(), trackId, mode: 'block' as const, text, start, end, position, ...style },
-          ],
-        };
-      });
+      handleAddCaption(text, start, end, { position: type === 'lower-third' ? 'bottom' : 'center', ...style });
     },
-    [commit]
+    [handleAddCaption]
   );
 
   /** `field` keys one undo step per dragged or typed property. */
@@ -1449,23 +1283,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const handleAddTextClip = useCallback(
     (textClip: Omit<TextClip, 'id'>) => {
       commit((prev) => {
-        const textTracks = getTextTracks(prev);
-        let tracks = prev.tracks ?? [];
-        let resolvedTrackId = textClip.trackId ?? textTracks[0]?.id ?? 'track_text_0';
-        if (textClip.trackId === CAPTIONS_TRACK_ID) {
-          const hasCaptionsTrack = textTracks.some((t) => t.id === CAPTIONS_TRACK_ID);
-          if (!hasCaptionsTrack) {
-            const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
-            tracks = [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text' as const, name: 'Captions', order: maxOrder + 1 }];
-          }
-          resolvedTrackId = CAPTIONS_TRACK_ID;
-        }
+        const trackId = textClip.trackId ?? getTextTracks(prev)[0]?.id ?? 'track_text_0';
         return {
           ...prev,
-          tracks,
+          tracks: trackId === CAPTIONS_TRACK_ID ? withCaptionsTrack(prev.tracks) : prev.tracks,
           textClips: [
             ...(prev.textClips ?? []),
-            { ...textClip, id: generateId(), trackId: resolvedTrackId },
+            { ...textClip, id: newItemId(), trackId },
           ],
         };
       });
@@ -1483,17 +1307,14 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   /** Put a new text layer at the playhead and select it. */
   const insertTextAtPlayhead = useCallback(
     (layer: Partial<TextClip> & { text: string }, lengthSec: number, onCaptionsTrack: boolean) => {
-      const id = generateId();
+      const id = newItemId();
       const start = getPlayhead();
       edit((prev) => {
         let tracks = prev.tracks;
         let trackId = getTextTracks(prev).find((t) => !t.locked && t.id !== CAPTIONS_TRACK_ID)?.id;
         if (onCaptionsTrack || !trackId) {
           trackId = CAPTIONS_TRACK_ID;
-          if (!tracks.some((t) => t.id === CAPTIONS_TRACK_ID)) {
-            const order = Math.max(-1, ...tracks.map((t) => t.order)) + 1;
-            tracks = [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text', name: 'Captions', order }];
-          }
+          tracks = withCaptionsTrack(tracks);
         }
         return {
           ...prev,
@@ -1546,12 +1367,10 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     (trackId: string) => {
       const r = deleteTrackFromSpec(store.getSpec(), trackId);
       if (!r.ok) {
-        setActivityBanner({ text: r.reason, kind: 'info' });
-        setTimeout(() => setActivityBanner(null), 4000);
+        showBanner(r.reason, 'info', 4000);
         return;
       }
-      const next = r.spec;
-      commit(next);
+      commit(r.spec);
       setSelectedTrackId((id) => (id === trackId ? null : id));
     },
     [store, commit]
@@ -1561,31 +1380,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     async (videoPath: string) => {
       const entries = await window.electronAPI?.extractSubtitles?.(videoPath) ?? [];
       if (entries.length === 0) return;
-      const tracks = spec.tracks ?? createDefaultTracks();
-      const textTracks = getTextTracks({ ...spec, tracks });
-      const maxOrder = Math.max(-1, ...textTracks.map((t) => t.order));
-      const newTrack = {
-        id: `track_text_${Date.now()}`,
-        type: 'text' as const,
-        name: 'Subtitles',
-        order: maxOrder + 1,
-      };
-      const newClips: TextClip[] = entries.map((e) => ({
-        id: generateId(),
-        trackId: newTrack.id,
-        start: e.start,
-        end: e.end,
-        mode: 'block' as const,
-        text: e.text,
-      }));
-      commit((prev) => ({
-        ...prev,
-        tracks: [...(prev.tracks ?? createDefaultTracks()), newTrack],
-        textClips: [...(prev.textClips ?? []), ...newClips],
-      }));
-      setSelectedTrackId(newTrack.id);
+      const trackId = `track_text_${Date.now()}`;
+      commit((prev) => addTextTrackWithClips(prev, trackId, 'Subtitles', entries));
+      setSelectedTrackId(trackId);
     },
-    [spec]
+    [commit]
   );
 
   /** Local Whisper on the selected timeline clip → new “Transcription” text track. */
@@ -1593,12 +1392,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     async (clip: Clip) => {
       const transcribeVideo = window.electronAPI?.whisper?.transcribeVideo;
       if (!transcribeVideo) {
-        setActivityBanner({ text: 'Transcription is not available in this build.', kind: 'info' });
-        setTimeout(() => setActivityBanner(null), 5000);
+        showBanner('Transcription is not available in this build.', 'info', 5000);
         return;
       }
 
-      setActivityBanner({ text: 'Transcribing… this may take a moment', kind: 'info' });
+      showBanner('Transcribing… this may take a moment', 'info');
 
       try {
         const clipStart = clip.start ?? 0;
@@ -1610,52 +1408,33 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         });
 
         if (segments.length === 0) {
-          setActivityBanner({ text: 'No speech detected in this clip', kind: 'info' });
-          setTimeout(() => setActivityBanner(null), 4000);
+          showBanner('No speech detected in this clip', 'info', 4000);
           return;
         }
 
         const speed = clip.speed && clip.speed > 0 ? clip.speed : 1;
         const toTimeline = (sourceSec: number) => clip.timelineStart + (sourceSec - clipStart) / speed;
 
-        const tracks = spec.tracks ?? createDefaultTracks();
-        const textTracks = getTextTracks({ ...spec, tracks });
-        const maxOrder = Math.max(-1, ...textTracks.map((t) => t.order));
-        const newTrack = {
-          id: `track_text_${Date.now()}`,
-          type: 'text' as const,
-          name: 'Transcription',
-          order: maxOrder + 1,
-        };
-
-        const newClips: TextClip[] = segments.map((s) => ({
-          id: generateId(),
-          trackId: newTrack.id,
+        const entries = segments.map((s) => ({
+          text: s.text,
           start: toTimeline(s.start),
           end: s.end > s.start ? toTimeline(s.end) : toTimeline(s.start) + 2,
-          mode: 'block' as const,
-          text: s.text,
         }));
+        const trackId = `track_text_${Date.now()}`;
+        commit((prev) => addTextTrackWithClips(prev, trackId, 'Transcription', entries));
+        setSelectedTrackId(trackId);
 
-        commit((prev) => ({
-          ...prev,
-          tracks: [...(prev.tracks ?? createDefaultTracks()), newTrack],
-          textClips: [...(prev.textClips ?? []), ...newClips],
-        }));
-        setSelectedTrackId(newTrack.id);
-
-        setActivityBanner({
-          text: `Transcription complete — ${segments.length} caption${segments.length !== 1 ? 's' : ''} added`,
-          kind: 'success',
-        });
-        setTimeout(() => setActivityBanner(null), 5000);
+        showBanner(
+          `Transcription complete — ${segments.length} caption${segments.length !== 1 ? 's' : ''} added`,
+          'success',
+          5000
+        );
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
-        setActivityBanner({ text: `Transcription failed: ${msg.slice(0, 120)}`, kind: 'info' });
-        setTimeout(() => setActivityBanner(null), 8000);
+        showBanner(`Transcription failed: ${msg.slice(0, 120)}`, 'info', 8000);
       }
     },
-    [spec, commit, setSelectedTrackId]
+    [commit, setSelectedTrackId]
   );
 
   const handleSetRoughCut = useCallback(
@@ -1693,28 +1472,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     [activeSpec, currentTime, selectedIds, selectedTrackId]
   );
 
-  const parseTimecode = useCallback((s: string): number | null => {
-    const trimmed = s.trim();
-    const match = trimmed.match(/^(\d+):(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?$/);
-    if (match) {
-      const h = parseInt(match[1], 10);
-      const m = parseInt(match[2], 10);
-      const sec = parseInt(match[3], 10);
-      const ms = match[4] ? parseInt(match[4].padEnd(3, '0').slice(0, 3), 10) : 0;
-      return h * 3600 + m * 60 + sec + ms / 1000;
-    }
-    const shortMatch = trimmed.match(/^(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?$/);
-    if (shortMatch) {
-      const m = parseInt(shortMatch[1], 10);
-      const sec = parseInt(shortMatch[2], 10);
-      const ms = shortMatch[3] ? parseInt(shortMatch[3].padEnd(3, '0').slice(0, 3), 10) : 0;
-      return m * 60 + sec + ms / 1000;
-    }
-    const secOnly = parseFloat(trimmed);
-    if (!Number.isNaN(secOnly) && secOnly >= 0) return secOnly;
-    return null;
-  }, []);
-
   const handleTimecodeClick = useCallback(() => {
     setIsEditingTimecode(true);
     setTimecodeInput(formatTimeDisplay(currentTime));
@@ -1738,7 +1495,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         setTimecodeInput('');
       }
     },
-    [timecodeInput, parseTimecode, handleSeek, activeTimelineDuration]
+    [timecodeInput, handleSeek, activeTimelineDuration]
   );
 
   const handleTimecodeBlur = useCallback(() => {
@@ -1747,7 +1504,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       handleSeek(Math.min(time, activeTimelineDuration));
     }
     setIsEditingTimecode(false);
-  }, [timecodeInput, parseTimecode, handleSeek, activeTimelineDuration]);
+  }, [timecodeInput, handleSeek, activeTimelineDuration]);
 
   const handleOutputAudioGainChange = useCallback((gain: number) => {
     setOutputAudioGain(Math.max(0.25, Math.min(8, gain)));
@@ -1881,26 +1638,19 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     if (!api?.addAssets) return;
     const paths = await window.electronAPI.workspace.pickMediaFiles();
     if (!paths?.length) return;
-    if (activityBannerTimeoutRef.current) {
-      clearTimeout(activityBannerTimeoutRef.current);
-      activityBannerTimeoutRef.current = null;
-    }
     try {
       const res = await api.addAssets(workspaceId, workspaceFolder, paths);
       if (!res.success) {
-        setActivityBanner({ text: res.error ?? 'Could not add files', kind: 'info' });
-        activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 5000);
+        showBanner(res.error ?? 'Could not add files', 'info', 5000);
         return;
       }
       if (res.errors?.length) {
         console.warn('[VideoEditor] addAssets warnings:', res.errors);
       }
       await handleLoadFromWorkspace();
-      setActivityBanner({ text: `Added ${res.imported.length} file(s)`, kind: 'success' });
-      activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 4000);
+      showBanner(`Added ${res.imported.length} file(s)`, 'success', 4000);
     } catch (e) {
-      setActivityBanner({ text: String(e).slice(0, 160), kind: 'info' });
-      activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
+      showBanner(String(e).slice(0, 160), 'info', 6000);
     }
   }, [workspaceFolder, workspaceId, handleLoadFromWorkspace]);
 
@@ -1908,26 +1658,19 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     if (!workspaceFolder || workspaceId == null) return;
     const api = window.electronAPI.project;
     if (!api?.indexAll) return;
-    if (activityBannerTimeoutRef.current) {
-      clearTimeout(activityBannerTimeoutRef.current);
-      activityBannerTimeoutRef.current = null;
-    }
     try {
       const res = await api.indexAll(workspaceId, workspaceFolder);
       if (!res.success) {
-        setActivityBanner({ text: res.error ?? 'Index failed', kind: 'info' });
-        activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 5000);
+        showBanner(res.error ?? 'Index failed', 'info', 5000);
         return;
       }
       const msg =
         res.enqueued === 0
           ? 'Nothing new to index (already processed or queued)'
           : `Queued ${res.enqueued} item(s) for indexing`;
-      setActivityBanner({ text: msg, kind: 'success' });
-      activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 5000);
+      showBanner(msg, 'success', 5000);
     } catch (e) {
-      setActivityBanner({ text: String(e).slice(0, 160), kind: 'info' });
-      activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
+      showBanner(String(e).slice(0, 160), 'info', 6000);
     }
   }, [workspaceFolder, workspaceId]);
 
@@ -1944,31 +1687,23 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         : 'Remove this file from the project library? It will be deleted from disk.';
       if (!window.confirm(confirmMsg)) return;
 
-      if (onTimeline) {
-        commit((prev) => ({
-          ...prev,
-          clips: prev.clips.filter((c) => !mediaPathsEqual(c.videoPath, assetPath)),
-          audioClips: (prev.audioClips ?? []).filter((a) => !mediaPathsEqual(a.audioPath, assetPath)),
-        }));
-      }
-
-      if (activityBannerTimeoutRef.current) {
-        clearTimeout(activityBannerTimeoutRef.current);
-        activityBannerTimeoutRef.current = null;
-      }
       try {
         const res = await api.removeAsset(workspaceId, workspaceFolder, assetPath);
         if (res.success === false) {
-          setActivityBanner({ text: res.error ?? 'Could not remove file', kind: 'info' });
-          activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
+          showBanner(res.error ?? 'Could not remove file', 'info', 6000);
         } else {
+          if (onTimeline) {
+            commit((prev) => ({
+              ...prev,
+              clips: prev.clips.filter((c) => !mediaPathsEqual(c.videoPath, assetPath)),
+              audioClips: (prev.audioClips ?? []).filter((a) => !mediaPathsEqual(a.audioPath, assetPath)),
+            }));
+          }
           await handleLoadFromWorkspace();
-          setActivityBanner({ text: 'Removed from project library', kind: 'success' });
-          activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 4000);
+          showBanner('Removed from project library', 'success', 4000);
         }
       } catch (e) {
-        setActivityBanner({ text: String(e).slice(0, 160), kind: 'info' });
-        activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 6000);
+        showBanner(String(e).slice(0, 160), 'info', 6000);
       }
     },
     [
@@ -2012,14 +1747,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
         isVideoMediaPath(path);
       const canTimeline = isImage || isAudio || isVideo || isTimelineMediaPath(path);
       const shortLabel = fileBase.length > 52 ? `${fileBase.slice(0, 49)}…` : fileBase;
-      const announce = (text: string, kind: 'info' | 'success') => {
-        if (activityBannerTimeoutRef.current) clearTimeout(activityBannerTimeoutRef.current);
-        setActivityBanner({ text, kind });
-        activityBannerTimeoutRef.current = setTimeout(() => {
-          setActivityBanner(null);
-          activityBannerTimeoutRef.current = null;
-        }, 5000);
-      };
+      const announce = (text: string, kind: 'info' | 'success') => showBanner(text, kind, 5000);
       // Check before importing, so a missing or damaged file does not end up in the library either.
       if (canTimeline && !isImage && (await probeDuration(path)) == null) {
         const text = `Could not read this file — ${shortLabel}`;
@@ -2090,7 +1818,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
       const now = target.getSpec();
       const droppedOn = now.tracks.find((t) => t.id === trackId);
-      const id = generateId();
+      const id = newItemId();
 
       // A video dropped on an audio row is wanted for its sound only.
       if (isAudio || (isVideo && droppedOn?.type === 'audio')) {
@@ -2191,9 +1919,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   const showNotice = (text: string) => {
     if (!text) return;
-    if (activityBannerTimeoutRef.current) clearTimeout(activityBannerTimeoutRef.current);
-    setActivityBanner({ text, kind: 'info' });
-    activityBannerTimeoutRef.current = setTimeout(() => setActivityBanner(null), 5000);
+    showBanner(text, 'info', 5000);
   };
 
   // A project from the start page: lay out its footage, then hand the request to the agent.
@@ -2277,6 +2003,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
         try {
           let agentEditExtras: { trackId?: string } | undefined;
+          const now = store.getSpec();
+          if (typeof p.textClipId === 'string' && !now.textClips?.some((c) => c.id === p.textClipId)) {
+            throw new Error(`Text clip not found: ${p.textClipId}`);
+          }
+          if (typeof p.audioClipId === 'string' && !now.audioClips?.some((c) => c.id === p.audioClipId)) {
+            throw new Error(`Audio clip not found: ${p.audioClipId}`);
+          }
           if (type !== 'undo') {
             pushAgentSnapshot();
           }
@@ -2376,7 +2109,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                     tracks: free.tracks,
                     audioClips: [
                       ...(prev.audioClips ?? []),
-                      { id: generateId(), trackId: free.trackId, audioPath, start, end, volume: 1 },
+                      { id: newItemId(), trackId: free.trackId, audioPath, start, end, volume: 1 },
                     ],
                   };
                 });
@@ -2594,8 +2327,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
               const trackId = p.trackId as string;
               const r = deleteTrackFromSpec(store.getSpec(), trackId);
               if (!r.ok) throw new Error(r.reason);
-              const next = r.spec;
-              commit(next);
+              commit(r.spec);
               setSelectedTrackId((id) => (id === trackId ? null : id));
               break;
             }
@@ -2627,8 +2359,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
               commit((prev) => applySilenceCuts(prev, targetClip, silRegions, silPadding));
               break;
             }
-            default:
-              break;
           }
           void report(true, undefined, agentEditExtras).catch((e) => {
             console.warn('[VideoEditor] agent edit ack failed:', e);
@@ -2915,6 +2645,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     setView(next);
   };
 
+  const handleSettingsSaved = () => {
+    refreshAfterSettings();
+    const enabled = readGlobalSettings().handEditingEnabled;
+    setHandEditing(enabled);
+    if (!enabled && view === 'hand') showView('simple');
+  };
+
   renderCountRef.current += 1;
 
   const exporting = !['idle', 'completed', 'failed', 'cancelled'].includes(progress.status);
@@ -2928,95 +2665,42 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   );
   const projectTitle = workspaceName ?? (workspaceFolder ? (workspaceFolder.split(/[/\\]/).filter(Boolean).pop() ?? 'Untitled') : 'Untitled');
 
-  const editorTopBar = (
-    <div className="editor-nav-shell">
-      <div className="editor-nav-meta">
-        <span className="editor-project-title">{projectTitle}</span>
-      </div>
-      <div className="editor-nav-controls">
-        <div className="editor-nav-tools">
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Undo (⌘Z)"
-            aria-label="Undo"
-            disabled={!canUndo}
-            onClick={handleUndo}
-          >
-            <IconUndo className="editor-nav-icon" />
-          </button>
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Redo (⇧⌘Z)"
-            aria-label="Redo"
-            disabled={!canRedo}
-            onClick={handleRedo}
-          >
-            <IconRedo className="editor-nav-icon" />
-          </button>
-          {workspaceFolder ? (
-            <button
-              type="button"
-              className={`editor-nav-icon-btn editor-nav-save-btn${
-                isSaving ? ' editor-nav-save-btn--saving' : hasUnsavedChanges ? ' editor-nav-save-btn--dirty' : ' editor-nav-save-btn--synced'
-              }`}
-              title={isSaving ? 'Saving…' : hasUnsavedChanges ? 'Saves by itself in a moment. Save now (⌘S)' : 'All changes saved'}
-              aria-label={isSaving ? 'Saving project' : hasUnsavedChanges ? 'Save project' : 'All changes saved'}
-              disabled={isSaving || !hasUnsavedChanges}
-              onClick={() => void handleSave()}
-            >
-              {isSaving ? (
-                <IconLoader className="editor-nav-icon editor-nav-save-icon editor-nav-save-loader" />
-              ) : (
-                <IconSave className="editor-nav-icon editor-nav-save-icon" />
-              )}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Playground timeline — scratch pad (toggle panel)"
-            aria-label="Toggle Playground timeline panel"
-            onClick={togglePlaygroundPanel}
-          >
-            <IconLayers className="editor-nav-icon" />
-          </button>
-          <LayoutModifiersMenu
-            visibility={panelVisibility}
-            onVisibilityChange={setPanelVisibility}
-            onResetDockLayout={() => setEditorLayoutResetSeq((n) => n + 1)}
-          />
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Settings (⌘,)"
-            aria-label="Settings"
-            onClick={() => setShowSettingsModal(true)}
-          >
-            <IconSettings className="editor-nav-icon" />
-          </button>
-          <button
-            type="button"
-            className="editor-export-btn editor-export-btn-nav"
-            onClick={handleExportClick}
-            title="Export (⌘E)"
-            disabled={
-              !hasRenderableMainTimeline || exporting
-            }
-          >
-            <IconExport className="editor-export-btn-icon" />
-            Export
-          </button>
-          <button type="button" className="sam-button is-primary" title="Back to the chat and the video" onClick={() => showView('simple')}>
-            Done
-          </button>
-        </div>
-      </div>
-    </div>
+  const manual = view === 'hand';
+  const footageActions = {
+    footage: mediaPaths,
+    onAddFiles: async (paths: string[]) => showNotice(await addFootage(paths)),
+    onUseFile: (path: string): void => { void appendToCut([path]); },
+  };
+  const manualTools = manual && (
+    <>
+      {workspaceFolder && (
+        <button
+          type="button"
+          className="sam-icon-btn"
+          title={isSaving ? 'Saving…' : hasUnsavedChanges ? 'Save now (⌘S)' : 'All changes saved'}
+          aria-label={isSaving ? 'Saving project' : 'Save project'}
+          disabled={isSaving || !hasUnsavedChanges}
+          onClick={() => void handleSave()}
+        >
+          {isSaving ? <IconLoader className="editor-nav-save-loader" /> : <IconSave />}
+        </button>
+      )}
+      <button
+        type="button"
+        className="sam-icon-btn"
+        title="Toggle Playground timeline"
+        aria-label="Toggle Playground timeline"
+        onClick={togglePlaygroundPanel}
+      >
+        <IconLayers />
+      </button>
+      <LayoutModifiersMenu
+        visibility={panelVisibility}
+        onVisibilityChange={setPanelVisibility}
+        onResetDockLayout={() => setEditorLayoutResetSeq((n) => n + 1)}
+      />
+    </>
   );
-
-  const editorNavSlot = typeof document !== 'undefined' ? document.getElementById('editor-nav-slot') : null;
 
   return (
     <div className="editor-layout">
@@ -3029,7 +2713,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           {activityBanner.text}
         </div>
       )}
-      {editorNavSlot ? createPortal(editorTopBar, editorNavSlot) : <div className="editor-top-bar">{editorTopBar}</div>}
       <AgentChatProvider workspaceFolder={workspaceFolder} agentMode={agentMode} review={chatReview} firstMessage={firstMessage}>
         <PlaygroundProjectProvider value={playgroundProjectValue}>
         <EditorProjectProvider
@@ -3067,20 +2750,19 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                 selectedTrackId,
               }}
             >
-              {view === 'simple' ? (
-                <SimpleView
+                <EditorShell
                   title={projectTitle}
                   projects={projects}
-                  footage={mediaPaths}
-                  onAddFiles={async (paths) => showNotice(await addFootage(paths))}
-                  onUseFile={(path) => void appendToCut([path])}
+                  {...footageActions}
+                  showChat={!manual || panelVisibility.ai}
                   loaded={loaded}
                   hasCut={hasRenderableMainTimeline}
                   canUndo={canUndo}
                   canRedo={canRedo}
                   onUndo={handleUndo}
                   onRedo={handleRedo}
-                  onEditByHand={() => showView('hand')}
+                  onToggleMode={handEditing ? () => showView(manual ? 'simple' : 'hand') : undefined}
+                  manualTools={manualTools}
                   onExport={handleExportClick}
                   exporting={exporting}
                   isPlaying={isPlaying}
@@ -3115,215 +2797,195 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                       onCancelComment={() => finishComment(comments.cancel)}
                     />
                   }
-                />
-              ) : (
-              <EditorLayout
-                layoutResetSeq={editorLayoutResetSeq}
-                onDockApiReady={handleDockApiReady}
-                playgroundPanel={
-                  <PlaygroundPanel
-                    playbackTime={
-                      previewTimeline === 'playground' ? playbackTime : playgroundCurrentTime
-                    }
-                    onSeek={handleSeekPlaygroundTimeline}
-                    onActivatePreview={handleActivatePlaygroundPreview}
-                    isPlaying={previewTimeline === 'playground' && isPlaying}
-                    onDropTimelineClipTransfer={handleTimelineClipTransfer}
-                    selectedIds={previewTimeline === 'playground' ? selectedIds : NO_IDS}
-                    onSelectionChange={setSelection}
-                    snapping={snapping}
-                    ripple={ripple}
-                    sourceDurationOf={getKnownDuration}
-                    onDropClip={(path, timelineStart, trackId) => {
-                      void handleAddClip(path, undefined, undefined, trackId, timelineStart, {
-                        addImportedToTimeline: true,
-                        timelineTarget: 'playground',
-                      });
-                    }}
-                  />
-                }
-                panelVisibility={panelVisibility}
-                chatColumnStyle={{
-                  width: chatWidth,
-                  minWidth: CHAT_WIDTH_MIN,
-                  maxWidth: CHAT_WIDTH_MAX,
-                  flexShrink: 0,
-                }}
-                topRowStyle={{ gridTemplateColumns: `${leftPanelWidth}px 1fr` }}
-                onLeftPanelResizeStart={handleLeftPanelResizeStart}
-                onChatResizeStart={handleChatResizeStart}
-                onTimelineResizeStart={handleTimelineResizeStart}
-                bottomAreaStyle={{
-                  height: timelineHeight,
-                  minHeight: TIMELINE_HEIGHT_MIN,
-                  maxHeight: TIMELINE_HEIGHT_MAX,
-                }}
-                leftPanel={
-                  <ClipBin
-                    videos={projectPanelMedia}
-                    clipsInTimeline={clipsInTimeline}
-                    onAddCaption={addCaptionAtPlayhead}
-                    onAddTextClip={addTextClipAtPlayhead}
-                    onAddTextTemplate={handleAddTextTemplate}
-                    assetTags={assetTags}
-                    workspaceFolder={workspaceFolder}
-                    onLoadFromWorkspace={handleLoadFromWorkspace}
-                    isLoadingAssets={isLoadingAssets}
-                    projectLibraryActions={projectLibraryActionsAvailable}
-                    onAddProjectAssets={handleAddProjectAssets}
-                    onIndexProject={handleIndexProject}
-                    onRemoveProjectAsset={
-                      projectRemoveAssetAvailable ? handleRemoveProjectAsset : undefined
-                    }
-                    projectLibraryAssetPaths={projectLibraryAssetPathsSet}
-                  />
-                }
-                centerPanel={
-                  <>
-                    <div className="editor-player-aspect-bar">
-                      <span className="editor-player-aspect-label">Aspect</span>
-                      <div className="editor-player-aspect-btns" role="group" aria-label="Aspect ratio">
-                        {(Object.keys(ASPECT_RATIO_PRESETS) as AspectRatioId[]).map((id) => (
-                          <button
-                            key={id}
-                            type="button"
-                            className={`editor-player-aspect-btn ${aspectRatio === id ? 'active' : ''}`}
-                            onClick={() => setAspectRatio(id)}
-                            title={`${ASPECT_RATIO_PRESETS[id].label} (${ASPECT_RATIO_PRESETS[id].width}×${ASPECT_RATIO_PRESETS[id].height})`}
-                          >
-                            {ASPECT_RATIO_PRESETS[id].label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <PlayerPanel
-                      key={previewTimeline === 'playground' ? 'preview-pg' : 'preview-main'}
-                      spec={previewSpec}
-                      workspaceFolder={workspaceFolder}
-                      outputAudioGain={outputAudioGain}
-                      playbackRate={playbackRate}
-                      selectedClipId={selectedClipId}
-                      onSelectClip={selectOne}
-                      onClipChange={handleClipChangeById}
-                      playerRef={playerRef}
-                      aspectRatio={aspectRatio}
-                      currentTime={playbackTime}
-                      onTextClipChange={handleTextClipChangeById}
-                      onSelectTextClip={selectOne}
-                      selectedTextClipId={selectedTextClipId}
+                  manualEditor={manual ? (
+                    <EditorLayout
+                      layoutResetSeq={editorLayoutResetSeq}
+                      onDockApiReady={handleDockApiReady}
+                      playgroundPanel={
+                        <PlaygroundPanel
+                          playbackTime={
+                            previewTimeline === 'playground' ? playbackTime : playgroundCurrentTime
+                          }
+                          onSeek={handleSeekPlaygroundTimeline}
+                          onActivatePreview={handleActivatePlaygroundPreview}
+                          isPlaying={previewTimeline === 'playground' && isPlaying}
+                          onDropTimelineClipTransfer={handleTimelineClipTransfer}
+                          selectedIds={previewTimeline === 'playground' ? selectedIds : NO_IDS}
+                          onSelectionChange={setSelection}
+                          snapping={snapping}
+                          ripple={ripple}
+                          sourceDurationOf={getKnownDuration}
+                          onDropClip={(path, timelineStart, trackId) => {
+                            void handleAddClip(path, undefined, undefined, trackId, timelineStart, {
+                              addImportedToTimeline: true,
+                              timelineTarget: 'playground',
+                            });
+                          }}
+                        />
+                      }
+                      panelVisibility={panelVisibility}
+                      mediaWidth={leftPanelWidth}
+                      timelineHeight={timelineHeight}
+                      leftPanel={
+                        <ClipBin
+                          videos={projectPanelMedia}
+                          clipsInTimeline={clipsInTimeline}
+                          onAddCaption={addCaptionAtPlayhead}
+                          onAddTextClip={addTextClipAtPlayhead}
+                          onAddTextTemplate={handleAddTextTemplate}
+                          assetTags={assetTags}
+                          workspaceFolder={workspaceFolder}
+                          onLoadFromWorkspace={handleLoadFromWorkspace}
+                          isLoadingAssets={isLoadingAssets}
+                          projectLibraryActions={projectLibraryActionsAvailable}
+                          onAddProjectAssets={handleAddProjectAssets}
+                          onIndexProject={handleIndexProject}
+                          onRemoveProjectAsset={
+                            projectRemoveAssetAvailable ? handleRemoveProjectAsset : undefined
+                          }
+                          projectLibraryAssetPaths={projectLibraryAssetPathsSet}
+                        />
+                      }
+                      centerPanel={
+                        <>
+                          {(previewTimeline === 'main' ? hasRenderableMainTimeline : hasRenderablePlayground) ? (
+                            <>
+                              <div className="sam-stage sam-hand-stage">
+                                <PlayerPanel
+                                  key={previewTimeline === 'playground' ? 'preview-pg' : 'preview-main'}
+                                  spec={previewSpec}
+                                  workspaceFolder={workspaceFolder}
+                                  outputAudioGain={outputAudioGain}
+                                  playbackRate={playbackRate}
+                                  selectedClipId={selectedClipId}
+                                  onSelectClip={selectOne}
+                                  onClipChange={handleClipChangeById}
+                                  playerRef={playerRef}
+                                  aspectRatio={aspectRatio}
+                                  currentTime={playbackTime}
+                                  onTextClipChange={handleTextClipChangeById}
+                                  onSelectTextClip={selectOne}
+                                  selectedTextClipId={selectedTextClipId}
+                                />
+                              </div>
+                              <div className="sam-hand-preview-controls">
+                                <ShapePicker aspectRatio={aspectRatio} onAspectRatioChange={setAspectRatio} />
+                              </div>
+                            </>
+                          ) : (
+                            <EmptyStage {...footageActions} />
+                          )}
+                          {comments.draft && (
+                            <CommentEditor
+                              key={comments.draft.id ?? 'new'}
+                              draft={comments.draft}
+                              hint="Mark in and out first to cover a stretch"
+                              onSave={(text) => finishComment(() => comments.save(text))}
+                              onCancel={() => finishComment(comments.cancel)}
+                              onDelete={comments.draft.id ? () => comments.remove(comments.draft!.id!) : undefined}
+                            />
+                          )}
+                        </>
+                      }
+                      propertiesPanel={
+                        <PropertiesPanel
+                          spec={activeSpec}
+                          selectedIds={selectedIds}
+                          aspectRatio={aspectRatio}
+                          selectedClipId={selectedClipId}
+                          selectedAudioClipId={selectedAudioClipId}
+                          selectedTextClipId={selectedTextClipId}
+                          onTextClipChange={handleTextClipChange}
+                          onTextClipChangeById={handleTextClipChangeById}
+                          onClipChange={handleClipChangeById}
+                          onAudioClipChangeById={handleAudioClipChangeById}
+                          onImportSubtitles={handleImportSubtitlesFromVideo}
+                          onTranscribeClip={handleTranscribeClip}
+                          onRemoveSilence={setSilenceRemovalClip}
+                          workspaceFolder={workspaceFolder}
+                          onProjectFontImported={handleProjectFontImported}
+                        />
+                      }
+                      transport={
+                        <TransportBar
+                          currentTime={currentTime}
+                          formatTimeDisplay={formatTimeDisplay}
+                          isEditingTimecode={isEditingTimecode}
+                          timecodeInput={timecodeInput}
+                          onTimecodeChange={handleTimecodeChange}
+                          onTimecodeKeyDown={handleTimecodeKeyDown}
+                          onTimecodeBlur={handleTimecodeBlur}
+                          onTimecodeClick={handleTimecodeClick}
+                          isPlaying={isPlaying}
+                          onPlayPause={handlePlayPause}
+                          onPrevFrame={handlePrevFrame}
+                          onNextFrame={handleNextFrame}
+                          playbackRate={playbackRate}
+                          onSplitAtPlayhead={() => handleSplit(false)}
+                          onDuplicateClip={handleDuplicate}
+                          canSplitAtPlayhead={canSplitAtPlayhead}
+                          onComment={() => handleComment()}
+                          selectedClipId={primaryId}
+                          onTrimToPlayhead={handleTrimToPlayhead}
+                          onDelete={handleDelete}
+                          canDelete={selectedIds.size > 0}
+                          snapping={snapping}
+                          onToggleSnapping={toggleSnapping}
+                          ripple={ripple}
+                          onToggleRipple={toggleRipple}
+                          onShowShortcuts={() => setShowShortcutsHelp(true)}
+                          totalDuration={activeTimelineDuration}
+                          timelineZoom={timelineZoom}
+                          onTimelineZoom={setTimelineZoom}
+                          onFitTimeline={handleFitTimeline}
+                          timelineZoomMin={TIMELINE_ZOOM_MIN}
+                          timelineZoomMax={TIMELINE_ZOOM_MAX}
+                          outputAudioGain={outputAudioGain}
+                          onOutputAudioGainChange={handleOutputAudioGainChange}
+                        />
+                      }
+                      timeline={
+                        <div
+                          className="editor-main-timeline-focus-root"
+                          onPointerDownCapture={() => setPreviewTimeline('main')}
+                        >
+                          <EditorTimelineThrottled
+                            spec={spec}
+                            onChange={commit}
+                            totalDuration={totalDuration}
+                            selectedIds={previewTimeline === 'main' ? selectedIds : NO_IDS}
+                            onSelectionChange={setSelection}
+                            selectedTrackId={selectedTrackId}
+                            onSelectTrack={setSelectedTrackId}
+                            onAddTrack={handleAddTrack}
+                            onDeleteTrack={handleDeleteTrack}
+                            playbackTime={previewTimeline === 'main' ? playbackTime : currentTimeState}
+                            onSeek={handleSeekMainTimeline}
+                            onPlayheadDragStart={handlePlayheadDragStart}
+                            onPlayheadDragEnd={handlePlayheadDragEnd}
+                            zoom={timelineZoom}
+                            onZoomChange={setTimelineZoom}
+                            fitSeq={fitSeq}
+                            snapping={snapping}
+                            ripple={ripple}
+                            sourceDurationOf={getKnownDuration}
+                            scrollContainerRef={timelineScrollRef}
+                            onDropClip={(path, timelineStart, trackId) => {
+                              handleAddClip(path, undefined, undefined, trackId, timelineStart, {
+                                addImportedToTimeline: true,
+                              });
+                            }}
+                            timelineTransferSource="main"
+                            onDropTimelineClipTransfer={handleTimelineClipTransfer}
+                            inPoint={inPoint}
+                            outPoint={outPoint}
+                            isPlaying={previewTimeline === 'main' && isPlaying}
+                          />
+                        </div>
+                      }
                     />
-                    {comments.draft && (
-                      <CommentEditor
-                        key={comments.draft.id ?? 'new'}
-                        draft={comments.draft}
-                        hint="Mark in and out first to cover a stretch"
-                        onSave={(text) => finishComment(() => comments.save(text))}
-                        onCancel={() => finishComment(comments.cancel)}
-                        onDelete={comments.draft.id ? () => comments.remove(comments.draft!.id!) : undefined}
-                      />
-                    )}
-                  </>
-                }
-                agentPanel={agentChat}
-                propertiesPanel={
-                  <PropertiesPanel
-                    spec={activeSpec}
-                    selectedIds={selectedIds}
-                    aspectRatio={aspectRatio}
-                    selectedClipId={selectedClipId}
-                    selectedAudioClipId={selectedAudioClipId}
-                    selectedTextClipId={selectedTextClipId}
-                    onTextClipChange={handleTextClipChange}
-                    onTextClipChangeById={handleTextClipChangeById}
-                    onClipChange={handleClipChangeById}
-                    onAudioClipChangeById={handleAudioClipChangeById}
-                    onImportSubtitles={handleImportSubtitlesFromVideo}
-                    onTranscribeClip={handleTranscribeClip}
-                    onRemoveSilence={setSilenceRemovalClip}
-                    workspaceFolder={workspaceFolder}
-                    onProjectFontImported={handleProjectFontImported}
-                  />
-                }
-                toolbar={null}
-                transport={
-                  <TransportBar
-                    currentTime={currentTime}
-                    formatTimeDisplay={formatTimeDisplay}
-                    isEditingTimecode={isEditingTimecode}
-                    timecodeInput={timecodeInput}
-                    onTimecodeChange={handleTimecodeChange}
-                    onTimecodeKeyDown={handleTimecodeKeyDown}
-                    onTimecodeBlur={handleTimecodeBlur}
-                    onTimecodeClick={handleTimecodeClick}
-                    isPlaying={isPlaying}
-                    onPlayPause={handlePlayPause}
-                    onPrevFrame={handlePrevFrame}
-                    onNextFrame={handleNextFrame}
-                    playbackRate={playbackRate}
-                    onSplitAtPlayhead={() => handleSplit(false)}
-                    onDuplicateClip={handleDuplicate}
-                    canSplitAtPlayhead={canSplitAtPlayhead}
-                    onComment={() => handleComment()}
-                    selectedClipId={primaryId}
-                    onTrimToPlayhead={handleTrimToPlayhead}
-                    onDelete={handleDelete}
-                    canDelete={selectedIds.size > 0}
-                    snapping={snapping}
-                    onToggleSnapping={toggleSnapping}
-                    ripple={ripple}
-                    onToggleRipple={toggleRipple}
-                    onShowShortcuts={() => setShowShortcutsHelp(true)}
-                    totalDuration={activeTimelineDuration}
-                    timelineZoom={timelineZoom}
-                    onTimelineZoom={setTimelineZoom}
-                    onFitTimeline={handleFitTimeline}
-                    timelineZoomMin={TIMELINE_ZOOM_MIN}
-                    timelineZoomMax={TIMELINE_ZOOM_MAX}
-                    outputAudioGain={outputAudioGain}
-                    onOutputAudioGainChange={handleOutputAudioGainChange}
-                  />
-                }
-                timeline={
-                  <div
-                    className="editor-main-timeline-focus-root"
-                    onPointerDownCapture={() => setPreviewTimeline('main')}
-                  >
-                  <EditorTimelineThrottled
-                    spec={spec}
-                    onChange={commit}
-                    totalDuration={totalDuration}
-                    selectedIds={previewTimeline === 'main' ? selectedIds : NO_IDS}
-                    onSelectionChange={setSelection}
-                    selectedTrackId={selectedTrackId}
-                    onSelectTrack={setSelectedTrackId}
-                    onAddTrack={handleAddTrack}
-                    onDeleteTrack={handleDeleteTrack}
-                    playbackTime={previewTimeline === 'main' ? playbackTime : currentTimeState}
-                    onSeek={handleSeekMainTimeline}
-                    onPlayheadDragStart={handlePlayheadDragStart}
-                    onPlayheadDragEnd={handlePlayheadDragEnd}
-                    zoom={timelineZoom}
-                    onZoomChange={setTimelineZoom}
-                    fitSeq={fitSeq}
-                    snapping={snapping}
-                    ripple={ripple}
-                    sourceDurationOf={getKnownDuration}
-                    scrollContainerRef={timelineScrollRef}
-                    onDropClip={(path, timelineStart, trackId) => {
-                      handleAddClip(path, undefined, undefined, trackId, timelineStart, {
-                        addImportedToTimeline: true,
-                      });
-                    }}
-                    timelineTransferSource="main"
-                    onDropTimelineClipTransfer={handleTimelineClipTransfer}
-                    inPoint={inPoint}
-                    outPoint={outPoint}
-                    isPlaying={previewTimeline === 'main' && isPlaying}
-                  />
-                  </div>
-                }
-              />
-              )}
+                  ) : null}
+                />
             </EditorSelectionProvider>
           </EditorPlaybackProvider>
             )}
@@ -3341,7 +3003,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           setShowSettingsModal(false);
           setShowSpecPanel(true);
         }}
-        onAfterSave={refreshAfterSettings}
+        onAfterSave={handleSettingsSaved}
       />
       {showExportPreview && hasRenderableMainTimeline && (
         <ExportPreview

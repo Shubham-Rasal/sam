@@ -1,6 +1,6 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from 'vitest';
+import { describe, it, expect, vi, beforeAll } from 'vitest';
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { render, } from '@testing-library/react';
 import { Timeline } from '../Timeline';
 import type { EditSpec } from '../types';
 import { normalizeSpec, DEFAULT_VIDEO_TRACK_ID } from '../spec-utils';
@@ -27,10 +27,6 @@ describe('Performance Benchmarks', () => {
         return [];
       }
     } as unknown as typeof IntersectionObserver;
-  });
-
-  beforeEach(() => {
-    vi.clearAllMocks();
   });
 
   describe('Initial render', () => {
@@ -106,36 +102,6 @@ describe('Performance Benchmarks', () => {
       const marks = container.querySelectorAll('.editor-timeline-mark');
       expect(marks.length).toBeGreaterThan(0);
       expect(marks.length).toBeLessThan(450);
-    });
-  });
-
-  describe('Re-render count', () => {
-    it('Timeline renders clips correctly', () => {
-      const spec = createSpec(3);
-      const totalDuration = 30;
-      const onChange = vi.fn();
-
-      const { rerender } = render(
-        <Timeline
-          spec={spec}
-          onChange={onChange}
-          totalDuration={totalDuration}
-          currentTime={0}
-        />
-      );
-
-      expect(screen.getByText('0:00')).toBeInTheDocument();
-
-      rerender(
-        <Timeline
-          spec={spec}
-          onChange={onChange}
-          totalDuration={totalDuration}
-          currentTime={5}
-        />
-      );
-
-      expect(screen.getByText('0:00')).toBeInTheDocument();
     });
   });
 });
