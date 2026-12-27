@@ -1,8 +1,9 @@
 import React from 'react';
 import { Composition, registerRoot } from 'remotion';
-import { MainComposition } from '../editor/compositions/MainComposition';
+import { MainComposition, StillsComposition } from '../editor/compositions/MainComposition';
 import { createDefaultTracks } from '../editor/spec-utils';
 import type { EditSpec } from '../editor/types';
+import type { Still } from '../editor/export-stills';
 
 const EMPTY_SPEC: EditSpec = {
   tracks: createDefaultTracks(),
@@ -36,6 +37,17 @@ const ExportMain: React.FC<ExportMainInputProps> = (props) => {
   );
 };
 
+type ExportStillsInputProps = ExportMainInputProps & { stills: Still[] };
+
+const ExportStills: React.FC<ExportStillsInputProps> = (props) => (
+  <StillsComposition
+    spec={props.spec}
+    workspaceFolder={props.workspaceFolder ?? null}
+    mediaBaseUrl={props.mediaBaseUrl ?? null}
+    stills={props.stills}
+  />
+);
+
 export const RemotionRoot: React.FC = () => (
   <>
     <Composition
@@ -63,6 +75,18 @@ export const RemotionRoot: React.FC = () => (
           fps: 30,
         };
       }}
+    />
+    <Composition
+      id="stills"
+      component={ExportStills}
+      defaultProps={{ spec: EMPTY_SPEC, workspaceFolder: null, stills: [], renderWidth: 1920, renderHeight: 1080 } as ExportStillsInputProps}
+      calculateMetadata={async ({ props }) => ({
+        // One page per still, but as long as the timeline: Remotion never shows a moment past the composition's end.
+        durationInFrames: Math.max(1, props.stills.length, props.durationInFrames ?? 1),
+        width: Math.max(2, props.renderWidth ?? 1920),
+        height: Math.max(2, props.renderHeight ?? 1080),
+        fps: 30,
+      })}
     />
   </>
 );

@@ -23,7 +23,8 @@ import { startTheme, windowBackground } from './services/theme-service';
 import { parseByteRange } from './services/byte-range';
 import { getWaveformChunk } from './services/waveform-peaks';
 import { detectSilenceRegions } from './services/silence-detection';
-import { makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
+import { exportVideo } from './services/export-video';
+import { ExportCancelled } from './services/fast-export';
 import type { EditSpec, ProjectFontEntry } from './editor/types';
 import { getEditSpecDurationFrames, normalizeSpec } from './editor/spec-utils';
 import { editSpecToFcpxml } from './editor/fcpxml-export';
@@ -1208,14 +1209,6 @@ function registerIpcHandlers() {
 
   let cachedRemotionBundlePath: string | null = null;
 
-  function isRemotionUserCancelled(err: unknown): boolean {
-    if (!(err instanceof Error)) return false;
-    return (
-      err.message.includes('renderMedia() got cancelled') ||
-      err.message.includes('renderFrames() got cancelled')
-    );
-  }
-
   function resolveRemotionEntryPoint(): string {
     const rel = path.join('src', 'remotion', 'index.tsx');
     const candidates = [
@@ -1229,16 +1222,13 @@ function registerIpcHandlers() {
     throw new Error(`Cannot find Remotion entry (${rel}).`);
   }
 
-  async function getOrCreateRemotionBundle(onBundleProgress?: (progress: number) => void): Promise<string> {
+  async function getOrCreateRemotionBundle(): Promise<string> {
     if (cachedRemotionBundlePath) return cachedRemotionBundlePath;
     // Installed copies ship the bundle ready-made (see scripts/stage-app.ts).
     if (app.isPackaged) return path.join(process.resourcesPath, 'remotion');
     const { bundle } = await import('@remotion/bundler');
     const entryPoint = resolveRemotionEntryPoint();
-    const out = await bundle({
-      entryPoint,
-      onProgress: (p) => onBundleProgress?.(p),
-    });
+    const out = await bundle({ entryPoint });
     cachedRemotionBundlePath = out;
     return out;
   }
@@ -1432,72 +1422,39 @@ function registerIpcHandlers() {
             ? Math.min(8, exportAudioGainRaw)
             : 1;
 
-        sendProgress({
-          status: 'processing',
-          progress: 2,
-          message: 'Bundling composition (first run may take a minute)…',
-        });
-        const serveUrl = await getOrCreateRemotionBundle((p) => {
-          sendProgress({
-            status: 'processing',
-            progress: Math.min(10, Math.round(p * 10)),
-            message: 'Bundling composition…',
-          });
-        });
-
         const explicitPaths = collectExportMediaPaths(normalized, workspaceFolder);
         const mediaServer = await startLocalMediaHttpServer(explicitPaths, workspaceFolder);
         try {
-          const inputProps = {
+          const cancel = new AbortController();
+          currentRenderCancel = () => cancel.abort();
+          const everyFrame = await exportVideo({
             spec: normalized,
-            workspaceFolder: workspaceFolder ?? null,
+            width,
+            height,
             durationInFrames,
-            renderWidth: width,
-            renderHeight: height,
+            gain: exportAudioGain,
+            workspaceFolder: workspaceFolder ?? null,
+            outputPath,
+            ffmpegPath,
+            ffprobePath,
             mediaBaseUrl: mediaServer.baseUrl,
-            exportAudioGain,
-          };
-
-          const { cancelSignal, cancel } = makeCancelSignal();
-          currentRenderCancel = cancel;
-
-          sendProgress({
-            status: 'remotion_rendering',
-            progress: 12,
-            message: 'Starting video render (the first export also downloads a 90 MB renderer)…',
-          });
-
-          const chromiumOptions = {
-            disableWebSecurity: true,
-            // Draw on the GPU. Without this the renderer paints every frame on the CPU.
-            ...(process.platform === 'darwin' && { gl: 'angle' as const }),
-          };
-          const composition = await selectComposition({
-            serveUrl,
-            id: 'main',
-            inputProps,
-            chromiumOptions,
-          });
-
-          await renderMedia({
-            serveUrl,
-            composition,
-            codec: 'h264',
-            // Same quality target (CRF) as the default preset, with far less work per frame.
-            x264Preset: 'veryfast',
-            outputLocation: outputPath,
-            inputProps,
-            chromiumOptions,
-            cancelSignal,
-            onProgress: ({ progress }) => {
-              const pct = Math.min(99, 12 + Math.round(progress * 87));
+            signal: cancel.signal,
+            getServeUrl: () => {
               sendProgress({
-                status: 'remotion_rendering',
-                progress: pct,
-                message: `Rendering ${Math.round(progress * 100)}%`,
+                status: 'processing',
+                progress: 1,
+                message: 'Preparing (the first export also downloads a 90 MB renderer)…',
               });
+              return getOrCreateRemotionBundle();
             },
+            onProgress: (fraction, route) =>
+              sendProgress({
+                status: route === 'fast' ? 'ffmpeg_processing' : 'remotion_rendering',
+                progress: Math.min(99, 1 + Math.round(fraction * 98)),
+                message: `Rendering ${Math.round(fraction * 100)}%`,
+              }),
           });
+          if (everyFrame) console.log(`[editor:render] drew every frame in the browser: ${everyFrame}`);
 
           currentRenderCancel = null;
           sendProgress({
@@ -1511,7 +1468,7 @@ function registerIpcHandlers() {
         }
       } catch (error) {
         currentRenderCancel = null;
-        if (isRemotionUserCancelled(error)) {
+        if (error instanceof ExportCancelled) {
           sendProgress({
             status: 'cancelled',
             progress: 0,

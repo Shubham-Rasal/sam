@@ -7,6 +7,7 @@ import {
   Video,
   Audio,
   Img,
+  Freeze,
   OffthreadVideo,
   getRemotionEnvironment,
   interpolate,
@@ -34,6 +35,7 @@ import { parseBracketKaraokeText } from '../bracket-karaoke';
 import { BracketKaraokeWordRow, KaraokeWordRow } from '../KaraokeWordRow';
 import { getTextClipInnerLayoutStyle, getTextClipTypographyStyle } from '../text-clip-layout';
 import { PreviewFrame } from '../preview-frame';
+import type { Still } from '../export-stills';
 
 const FPS = 30;
 const ADJ_EPS = 1 / (FPS * 2); // half a frame — tolerates float drift without joining clips with real gaps
@@ -669,6 +671,29 @@ const WindowedNodes = React.memo(function WindowedNodes({ items }: { items: Time
   return <>{visible}</>;
 });
 
+function useTextItems(spec: EditSpec): TimedNode[] {
+  return useMemo(
+    () =>
+      getTextTracks(spec)
+        .filter((t) => !t.hidden)
+        .flatMap((track) =>
+          getTextClipsForTrack(spec, track.id).map((tc): TimedNode => {
+            const { from, duration } = toFrameRange(tc.start, tc.end);
+            return {
+              from,
+              duration,
+              node: (
+                <Sequence key={`text-${tc.id}`} from={from} durationInFrames={duration} name={`TextClip ${tc.id}`}>
+                  <TextClipLayer tc={tc} durationInFrames={duration} spec={spec} />
+                </Sequence>
+              ),
+            };
+          })
+        ),
+    [spec]
+  );
+}
+
 export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspaceFolder, exportAudioGain = 1, mediaBaseUrl }) => {
   const { width, height } = useVideoConfig();
 
@@ -691,26 +716,7 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspac
     [spec, exportAudioGain]
   );
 
-  const textItems = useMemo(
-    () =>
-      getTextTracks(spec)
-        .filter((t) => !t.hidden)
-        .flatMap((track) =>
-          getTextClipsForTrack(spec, track.id).map((tc): TimedNode => {
-            const { from, duration } = toFrameRange(tc.start, tc.end);
-            return {
-              from,
-              duration,
-              node: (
-                <Sequence key={`text-${tc.id}`} from={from} durationInFrames={duration} name={`TextClip ${tc.id}`}>
-                  <TextClipLayer tc={tc} durationInFrames={duration} spec={spec} />
-                </Sequence>
-              ),
-            };
-          })
-        ),
-    [spec]
-  );
+  const textItems = useTextItems(spec);
 
   return (
     <MediaBaseUrlContext.Provider value={mediaBaseUrl ?? null}>
@@ -720,6 +726,30 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspac
       <WindowedNodes items={audioItems} />
       <WindowedNodes items={textItems} />
     </AbsoluteFill>
+    </MediaBaseUrlContext.Provider>
+  );
+};
+
+/**
+ * One still per frame, on a transparent page: the text as it looks at a frame of the timeline, or a picture clip with
+ * its position, crop and grade. The fast export lays these over the video (services/fast-export.ts).
+ */
+export const StillsComposition: React.FC<MainCompositionProps & { stills: Still[] }> = ({ spec, workspaceFolder, mediaBaseUrl, stills }) => {
+  const { width, height } = useVideoConfig();
+  const still = stills[useCurrentFrame()];
+  const textItems = useTextItems(spec);
+  const image = still?.kind === 'image' ? spec.clips.find((c) => c.id === still.clipId) : undefined;
+  return (
+    <MediaBaseUrlContext.Provider value={mediaBaseUrl ?? null}>
+      <AbsoluteFill>
+        <ProjectFontFaces workspaceFolder={workspaceFolder} spec={spec} />
+        {still?.kind === 'text' && (
+          <Freeze frame={still.frame}>
+            <WindowedNodes items={textItems} />
+          </Freeze>
+        )}
+        {image && <ClipVideoInner key={image.id} clip={image} width={width} height={height} />}
+      </AbsoluteFill>
     </MediaBaseUrlContext.Provider>
   );
 };
