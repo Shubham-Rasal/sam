@@ -73,6 +73,19 @@ task says how many are ahead. Do not start a second copy of a job that is waitin
 whisper-cli, HyperFrames or Remotion yourself on more than a few seconds of video, put the `heavy` command from
 `sam_status` in front of it, so it takes a turn too.
 
+## When Sam let you down
+
+If a Sam tool failed, a skill's advice turned out wrong, the person had to correct the same thing twice, or no tool could do
+what they asked, that is worth telling the people who make Sam. Finish the job first, then offer it once, in one line.
+
+1. Call `send_feedback` without `approved`. Say what you called, what happened and what you expected: the settings, the error,
+   the measured numbers. Write about Sam, not the video: nothing said in it, no names, no files, no brand.
+2. It sends nothing yet and returns the exact note. Show them that, and ask.
+3. If they say yes, call it again with the same words and `approved: true`. If they say no, or do not answer, drop it.
+
+When the person has a complaint or an idea about Sam, offer the same, in their meaning. No `send_feedback` tool means it is
+turned off here: say nothing about it.
+
 ## Facts and credit
 
 - If the speaker states something the sources you found contradict, tell the person and offer to cut or caption
