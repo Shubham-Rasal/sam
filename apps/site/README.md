@@ -11,7 +11,7 @@ pnpm dev
 pnpm build
 ```
 
-Link previews use https://sam.shubhamrasal.com. Set `NEXT_PUBLIC_SITE_URL` to build for another domain.
+Link previews use https://samedits.dev. Set `NEXT_PUBLIC_SITE_URL` to build for another domain.
 
 ## Pages
 

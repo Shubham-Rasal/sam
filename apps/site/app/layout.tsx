@@ -17,7 +17,7 @@ const description =
   "Sam is a video editor you talk to. Add it to Claude Code, Codex or Cursor with no login, or download the Mac app.";
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://sam.shubhamrasal.com"),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "https://samedits.dev"),
   title,
   description,
   icons: {

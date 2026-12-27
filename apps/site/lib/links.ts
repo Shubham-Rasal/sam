@@ -1,4 +1,4 @@
-export const SITE_URL = "https://sam.shubhamrasal.com";
+export const SITE_URL = "https://samedits.dev";
 
 /** Built by `pnpm --filter @sam/skills-mcp pack:site`. */
 export const MCP_URL = `${SITE_URL}/sam-mcp.tgz`;

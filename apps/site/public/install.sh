@@ -2,13 +2,13 @@
 # Sets up Sam on a Mac: the free video tools, the speech model, and the connection to Claude Code and Codex.
 # Safe to run again: it only adds what is missing. No sudo, no login, no tracking.
 #
-#   curl -fsSL https://sam.shubhamrasal.com/install.sh | bash
-#   curl -fsSL https://sam.shubhamrasal.com/install.sh | bash -s -- --check    (only report, change nothing)
+#   curl -fsSL https://samedits.dev/install.sh | bash
+#   curl -fsSL https://samedits.dev/install.sh | bash -s -- --check    (only report, change nothing)
 #
 # Settings: SAM_HOME (default ~/.sam), SAM_WHISPER_MODEL (use a model you already have).
 set -euo pipefail
 
-MCP_URL="${SAM_MCP_URL:-https://sam.shubhamrasal.com/sam-mcp.tgz}"
+MCP_URL="${SAM_MCP_URL:-https://samedits.dev/sam-mcp.tgz}"
 SAM_DIR="${SAM_HOME:-$HOME/.sam}"
 MODEL="ggml-large-v3-turbo-q5_0.bin"
 MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$MODEL"
@@ -108,7 +108,7 @@ main() {
     --check) CHECK=1 ;;
     *) stop "Unknown option $1. The only option is --check." ;;
   esac
-  [ "$(uname -s)" = "Darwin" ] || stop "This installer is for Macs. On other systems, see https://sam.shubhamrasal.com/#agent"
+  [ "$(uname -s)" = "Darwin" ] || stop "This installer is for Macs. On other systems, see https://samedits.dev/#agent"
 
   # Homebrew's folder is not on the PATH of every shell.
   for dir in /usr/local/bin /opt/homebrew/bin; do
@@ -145,7 +145,7 @@ main() {
   AGENTS=0
   connect claude "Claude Code" -s user
   connect codex "Codex"
-  [ "$AGENTS" -gt 0 ] || echo "  note     no Claude Code or Codex here. For other agents, see https://sam.shubhamrasal.com/#agent"
+  [ "$AGENTS" -gt 0 ] || echo "  note     no Claude Code or Codex here. For other agents, see https://samedits.dev/#agent"
 
   if [ -n "$CHECK" ]; then
     if [ "$MISSING" -eq 0 ]; then say "Everything is in place."; else say "$MISSING missing. Run this without --check to add them."; fi
