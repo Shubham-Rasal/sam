@@ -1,6 +1,6 @@
 /** Shared settings types (global localStorage + per-workspace file). */
 
-import type { AgentProviderKind } from '../shared/agent-chat';
+import type { AgentOptions, AgentProviderKind } from '../shared/agent-chat';
 
 export type { AgentProviderKind };
 
@@ -9,10 +9,12 @@ export const GLOBAL_SETTINGS_STORAGE_KEY = 'sam.settings.v1';
 /** Legacy keys migrated into {@link GLOBAL_SETTINGS_STORAGE_KEY} once. */
 export const LEGACY_EDITOR_LAYOUT_KEY = 'sam.editorLayout.v1';
 export const LEGACY_PERF_KEY = 'perf';
+/** Where the chat kept its width before it followed the setting. Holds `moved` once that is done. */
+export const LEGACY_CHAT_WIDTH_KEY = 'sam-chat-width';
 
 export const TIMELINE_HEIGHT_MIN = 120;
 export const TIMELINE_HEIGHT_MAX = 480;
-export const CHAT_WIDTH_MIN = 240;
+export const CHAT_WIDTH_MIN = 300;
 export const CHAT_WIDTH_MAX = 600;
 export const LEFT_PANEL_WIDTH_MIN = 180;
 export const LEFT_PANEL_WIDTH_MAX = 420;
@@ -25,7 +27,7 @@ export interface EditorLayoutPrefs {
 
 export const DEFAULT_EDITOR_LAYOUT: EditorLayoutPrefs = {
   timelineHeight: 340,
-  chatWidth: 540,
+  chatWidth: 380,
   leftPanelWidth: 260,
 };
 
@@ -40,10 +42,18 @@ export interface GlobalSettings {
   agentChosen: boolean;
   /** The model new chats start with, for each agent. Missing or empty means the agent's own default. */
   agentDefaultModels: Partial<Record<AgentProviderKind, string>>;
+  /** Thinking, speed and so on, for each agent. */
+  agentOptions: Partial<Record<AgentProviderKind, AgentOptions>>;
+  /** Models typed in by name, for each agent: new ones the agent does not list yet. */
+  agentCustomModels: Partial<Record<AgentProviderKind, string[]>>;
+  /** Agents left out of the chat's menu. */
+  agentsHidden: AgentProviderKind[];
   /** Path to `claude` executable (default name resolves via PATH). */
   claudeBinaryPath: string;
   /** Path to `codex` executable (default name resolves via PATH). */
   codexBinaryPath: string;
+  /** `CODEX_HOME`, for a second Codex account. Empty means the usual one. */
+  codexHomePath: string;
 }
 
 export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
@@ -54,8 +64,12 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   agentProvider: 'claude',
   agentChosen: false,
   agentDefaultModels: {},
+  agentOptions: {},
+  agentCustomModels: {},
+  agentsHidden: [],
   claudeBinaryPath: 'claude',
   codexBinaryPath: 'codex',
+  codexHomePath: '',
 };
 
 export interface WorkspaceSettingsFile {

@@ -1,0 +1,31 @@
+{
+ "phrases": [
+  {
+   "t": "I moved to Lisbon with one suitcase.",
+   "s": 0.4,
+   "e": 2.617
+  },
+  {
+   "t": "The first week was honestly terrible.",
+   "s": 4.817,
+   "e": 6.747
+  },
+  {
+   "t": "Then I found a tiny bakery on my street.",
+   "s": 8.447,
+   "e": 10.945
+  },
+  {
+   "t": "The owner taught me one new word every morning.",
+   "s": 13.545,
+   "e": 15.783
+  },
+  {
+   "t": "A year later, this place feels like home.",
+   "s": 17.683,
+   "e": 20.071
+  }
+ ],
+ "dur": 20.670729166666668,
+ "speech": 11.271000000000003
+}

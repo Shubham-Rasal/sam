@@ -1,6 +1,6 @@
 /**
- * HTTP bridge for OpenCode tools. Runs in Electron main process.
- * OpenCode tools call http://localhost:7824/api/* to access timeline state and execute edits.
+ * HTTP bridge for the agents' tools. Runs in Electron main process.
+ * The tools call http://localhost:7824/api/* to access timeline state and execute edits.
  */
 import http from 'node:http';
 import fs from 'node:fs';
@@ -23,9 +23,15 @@ import { getClipTimelineEndSec } from '../editor/media-utils';
 import { getBridgeEditType, validateBridgeEditBody } from '../shared/edit-commands';
 import { computeSpecMetrics } from '../shared/spec-metrics';
 import { handleMcpRequest } from '../mcp/bridge-mcp';
+import { BRIDGE_PORT } from './bridge-port';
 import { isLocalRequest } from './local-request';
+import { listInstalledFonts } from './installed-fonts';
+import { addProjectFont } from './project-font-files';
+import { MAX_PREVIEW_FRAMES, type FrameRequest, type PreviewPicture } from './frame-preview';
+import { BUILTIN_FONT_IDS, BUILTIN_FONT_LABELS, FONT_NOTES, findFontId } from '../editor/project-fonts';
+import { ASPECT_RATIO_PRESETS, type AspectRatioId } from '../editor/types';
 
-const PORT = 7824;
+const PORT = BRIDGE_PORT;
 
 let server: http.Server | null = null;
 let mainWindow: BrowserWindow | null = null;
@@ -138,6 +144,77 @@ async function readBody(req: http.IncomingMessage): Promise<string> {
   for await (const chunk of req) chunks.push(chunk as Buffer);
   // Joined before decoding, so a letter split across two chunks survives.
   return Buffer.concat(chunks).toString('utf8');
+}
+
+/** Fonts that text in this project can use, by the name an agent gives as `fontFamilyId`. */
+async function handleListFonts(): Promise<string> {
+  const installed = await listInstalledFonts();
+  return JSON.stringify({
+    recommended: Object.fromEntries(installed.filter((f) => FONT_NOTES[f]).map((f) => [f, FONT_NOTES[f]!.note])),
+    addedToProject: (state.spec.projectFonts ?? []).map((f) => f.label),
+    generic: Object.fromEntries(Object.values(BUILTIN_FONT_IDS).map((id) => [id, BUILTIN_FONT_LABELS[id]])),
+    installed: installed.filter((f) => !FONT_NOTES[f]),
+  });
+}
+
+/** Swaps the font name an agent gave for the id SAM stores. A font that is not there is an error, not a silent stand-in. */
+async function withKnownFont(type: string, params: Record<string, unknown>): Promise<Record<string, unknown>> {
+  const inUpdates = type === 'update_text_clip';
+  if (!inUpdates && !['add_text_clip', 'add_caption', 'add_overlay'].includes(type)) return params;
+  const fields = (inUpdates ? params.updates : params) as Record<string, unknown>;
+  const name = fields.fontFamilyId;
+  if (typeof name !== 'string' || !name.trim()) return params;
+  const installed = await listInstalledFonts();
+  const id = findFontId(name, state.spec.projectFonts, installed);
+  if (!id) {
+    const first = name.replace(/^system:/i, '').trim().split(/\s+/)[0]!.toLowerCase();
+    const near = installed.filter((f) => f.toLowerCase().includes(first)).slice(0, 6);
+    throw new Error(
+      `There is no font called "${name}" on this computer or in the project.${near.length ? ` Similar: ${near.join(', ')}.` : ''} list_fonts shows what there is, and add_font adds a font file.`
+    );
+  }
+  const known = { ...fields, fontFamilyId: id };
+  return inUpdates ? { ...params, updates: known } : known;
+}
+
+const applyEdit = async (type: string, params: Record<string, unknown>) =>
+  sendEditToRenderer(type, await withKnownFont(type, params));
+
+async function handleAddFont(fontPath: unknown): Promise<string> {
+  if (typeof fontPath !== 'string' || !path.isAbsolute(fontPath)) throw new Error('add_font requires path: the full path of a font file');
+  if (!state.workspaceFolder) throw new Error('Open a project first');
+  const entry = await addProjectFont(state.workspaceFolder, fontPath);
+  await sendEditToRenderer('add_font', { entry });
+  return JSON.stringify({ ok: true, fontFamilyId: entry.id, label: entry.label, ...(entry.weights ? { weights: entry.weights } : {}) });
+}
+
+let renderFrames: ((request: FrameRequest) => Promise<PreviewPicture[]>) | null = null;
+
+/** The export code in main.ts has what is needed to draw a frame. */
+export function setFrameRenderer(render: typeof renderFrames): void {
+  renderFrames = render;
+}
+
+export async function handlePreviewFrame(times: unknown): Promise<string> {
+  const list = Array.isArray(times) ? times : [];
+  if (!list.length || !list.every((t) => typeof t === 'number' && Number.isFinite(t) && t >= 0)) {
+    throw new Error('preview_frame requires times: a list of seconds on the timeline');
+  }
+  if (list.length > MAX_PREVIEW_FRAMES) throw new Error(`preview_frame shows up to ${MAX_PREVIEW_FRAMES} moments at once`);
+  if (!renderFrames) throw new Error('SAM is still starting');
+  const end = summarizeTimeline(state.spec).approxDurationSec;
+  if (end <= 0) throw new Error('The timeline is empty');
+  const late = list.find((t) => t >= end);
+  if (late !== undefined) throw new Error(`The video is ${Math.round(end * 100) / 100}s long, so there is nothing at ${late}s`);
+  const { width, height } = ASPECT_RATIO_PRESETS[state.aspectRatio as AspectRatioId] ?? ASPECT_RATIO_PRESETS['16:9'];
+  const frames = await renderFrames({
+    spec: state.spec,
+    times: list as number[],
+    width,
+    height,
+    workspaceFolder: state.workspaceFolder ?? undefined,
+  });
+  return JSON.stringify({ frames });
 }
 
 async function handleSearchAssets(query: string): Promise<string> {
@@ -464,7 +541,7 @@ async function handleSearchTranscript(query: string): Promise<string> {
 
 export function startBridge(win: BrowserWindow): void {
   if (server) {
-    console.log('[OpenCode Bridge] Already running');
+    console.log('[SAM Bridge] Already running');
     return;
   }
   mainWindow = win;
@@ -678,6 +755,19 @@ export function startBridge(win: BrowserWindow): void {
         return;
       }
 
+      // GET /api/fonts — fonts that text can use
+      if (pathname === '/api/fonts' && req.method === 'GET') {
+        setJson(await handleListFonts());
+        return;
+      }
+
+      // POST /api/add-font  { path }  and  /api/preview-frame  { times }
+      if ((pathname === '/api/add-font' || pathname === '/api/preview-frame') && req.method === 'POST') {
+        const given = JSON.parse((await readBody(req)) || '{}') as { path?: unknown; times?: unknown };
+        setJson(pathname === '/api/add-font' ? await handleAddFont(given.path) : await handlePreviewFrame(given.times));
+        return;
+      }
+
       // POST /api/extract-frame  { path, timeSeconds }
       if (pathname === '/api/extract-frame' && req.method === 'POST') {
         const body = await readBody(req);
@@ -855,7 +945,7 @@ export function startBridge(win: BrowserWindow): void {
             setJson(JSON.stringify({ error: validated.error, atPath: op.path }), 400);
             return;
           }
-          last = await sendEditToRenderer(validated.type, validated.params);
+          last = await applyEdit(validated.type, validated.params);
         }
         setJson(JSON.stringify({ ok: true, ...last }));
         return;
@@ -887,7 +977,7 @@ export function startBridge(win: BrowserWindow): void {
           return;
         }
         try {
-          const metrics = await sendEditToRenderer(validated.type, validated.params);
+          const metrics = await applyEdit(validated.type, validated.params);
           setJson(JSON.stringify({ ok: true, ...metrics }));
         } catch (err) {
           setJson(
@@ -904,7 +994,7 @@ export function startBridge(win: BrowserWindow): void {
       res.writeHead(404);
       res.end('Not found');
     } catch (err) {
-      console.error('[OpenCode Bridge] Error:', err);
+      console.error('[SAM Bridge] Error:', err);
       setJson(
         JSON.stringify({ error: err instanceof Error ? err.message : String(err) }),
         500
@@ -928,6 +1018,6 @@ export function stopBridge(): void {
     server.close();
     server = null;
     mainWindow = null;
-    console.log('[OpenCode Bridge] Stopped');
+    console.log('[SAM Bridge] Stopped');
   }
 }

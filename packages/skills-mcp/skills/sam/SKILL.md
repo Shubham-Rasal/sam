@@ -45,15 +45,34 @@ A typical talking-head explainer uses them in that order: `talking-cut` -> `expl
 ## The work loop
 
 1. `transcribe` the source. Read the transcript; it is the edit.
-2. `cut_video` the kept ranges into `work/base.mp4` (writes `work/base.edit.json`, the export clock).
-3. Build graphics and captions on that clock (`explainer-graphics`), `check_composition`, then
+2. When there are real choices (a long take cut down hard, a film from scratch) or they ask for a storyboard, show the
+   plan first with `show_storyboard`. Skip it for a small change or when they told you exactly what to keep.
+3. `cut_video` the kept ranges into `work/base.mp4` (writes `work/base.edit.json`, the export clock).
+4. Build graphics and captions on that clock (`explainer-graphics`), `check_composition`, then
    `render_composition` with quality `draft` for yourself and `looks` for the person.
-4. Look before you show: `view_frames` at the cuts and in the middle of every graphic; `measure_loudness`
+5. Look before you show: `view_frames` at the cuts and in the middle of every graphic; `measure_loudness`
    (aim for -14 LUFS, true peak under -1 dBFS).
-5. Show it: the **full absolute path** (`/Users/.../exports/v1.mp4`) alone on its own line, never a relative path;
+6. Show it: the **full absolute path** (`/Users/.../exports/v1.mp4`) alone on its own line, never a relative path;
    then the length and a short list of what is in it. Do the same for every new version. If they ask to open it,
    run `open <path>`. Then change what they ask for. Re-running
    the build script after a re-cut keeps every graphic on its words.
+
+## The storyboard
+
+`show_storyboard` takes the shots in play order. Give each a short `label` (what it is for), and a `note` with what you
+will do to it: punch-in, graphic, b-roll, sound. Footage has `from`/`to`; pass `words_json` and what is said is filled in.
+A scene that does not exist yet has a `duration`, its `text`, and an `image` if you have a still.
+
+- In apps that draw it, the person can play, reorder, trim, drop and annotate shots there. Say one line about the idea
+  and stop. Do not repeat the list, and do not start cutting.
+- When they approve or answer, call `read_storyboard`: it has the order they want, what they changed, and the `ranges`
+  for `cut_video`. Their notes are instructions.
+- They can also pin comments to a spot or area of the picture, a moment, or some of the words. `read_storyboard` lists
+  them and sends the frame each points at, with the spot in a red and white box: look at it before you act. The box is
+  on the source frame, so allow for the crop and zoom of the cut. Act on every comment, or say why you did not.
+- To change the plan yourself, call `show_storyboard` again with every shot and the same `path`, starting from what
+  `read_storyboard` returned, so their edits are not lost. That clears their comments: say what you did about each.
+- If the answer says the app shows no storyboard, show them the list as text and ask.
 
 ## Tools before scripts
 

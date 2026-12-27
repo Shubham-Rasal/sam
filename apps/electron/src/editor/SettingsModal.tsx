@@ -10,14 +10,18 @@ import {
   type EditorLayoutPrefs,
   type GlobalSettings,
   type WorkspaceSettingsFile,
+  type AgentProviderKind,
 } from '../settings/types';
 import { getAgentMainContext, readGlobalSettings, writeGlobalSettings } from '../settings/global-settings';
 import { normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
 import { THEMES, type Theme } from '../shared/theme';
 import { useTheme } from '../shell/useTheme';
 import { AgentSetup } from './AgentSetup';
+import { forgetAppliedSizes } from './dock-layout-persistence';
 import { IconClose, IconSparkles, IconLock, IconFolder, IconLayoutGrid, IconEye, IconEyeOff } from './EditorIcons';
 import { AGENT_NAMES, AGENT_SETTINGS_EVENT, useAgentModels, useAgentStatuses } from './useAgentChat';
+
+const AGENT_KINDS: AgentProviderKind[] = ['claude', 'codex'];
 
 type SettingsTab = 'agent' | 'keys' | 'editor' | 'project';
 
@@ -30,14 +34,14 @@ export interface SettingsModalProps {
   workspaceName?: string | null;
   /** Video editor: open spec/render overlay. */
   onOpenSpec?: () => void;
-  onAfterSave?: () => void;
+  /** `sizesReset`: Reset panel sizes was used, so dividers moved by hand go back too. */
+  onAfterSave?: (sizesReset: boolean) => void;
 }
 
 const API_KEY_FIELDS: { key: string; label: string; use: string }[] = [
   { key: 'GEMINI_API_KEY', label: 'Gemini', use: 'Footage analysis' },
   { key: 'TAVILY_API_KEY', label: 'Tavily', use: 'Web search' },
   { key: 'ANTHROPIC_API_KEY', label: 'Anthropic', use: 'Claude Code when signed out' },
-  { key: 'OPENAI_API_KEY', label: 'OpenAI', use: 'OpenCode with OpenAI models' },
 ];
 
 export const SETTINGS_OPEN_EVENT = 'sam:open-settings';
@@ -126,6 +130,7 @@ const SettingsDialog: React.FC<SettingsModalProps> = ({
   const { theme, choose } = useTheme();
   const dialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
+  const [sizesReset, setSizesReset] = useState(false);
   const [themeDraft, setThemeDraft] = useState<Theme>();
   const [visibleKey, setVisibleKey] = useState<string>();
   const [initial] = useState(readGlobalSettings);
@@ -142,8 +147,8 @@ const SettingsDialog: React.FC<SettingsModalProps> = ({
   const { statuses, checking, check } = useAgentStatuses(true, () => getAgentMainContext(globalDraft));
   const provider = globalDraft.agentProvider;
   const defaultModel = globalDraft.agentDefaultModels[provider] ?? '';
-  const agentReady = statuses?.find((s) => s.kind === provider)?.state === 'ready';
-  const models = useAgentModels(workspaceFolder, globalDraft, tab === 'agent' && agentReady);
+  const { models } = useAgentModels(workspaceFolder, globalDraft,
+    tab === 'agent' && !!statuses?.some((s) => s.kind === provider && s.state === 'ready'));
 
   const patch = (change: Partial<GlobalSettings>) => setGlobalDraft((d) => ({ ...d, ...change }));
 
@@ -222,7 +227,8 @@ const SettingsDialog: React.FC<SettingsModalProps> = ({
       return;
     }
     window.dispatchEvent(new Event(AGENT_SETTINGS_EVENT));
-    onAfterSave?.();
+    if (sizesReset) forgetAppliedSizes();
+    onAfterSave?.(sizesReset);
     onClose();
   };
 
@@ -289,27 +295,43 @@ const SettingsDialog: React.FC<SettingsModalProps> = ({
                 onChoose={(kind) => patch({ agentProvider: kind, agentChosen: true })}
                 onCheckAgain={checkAgents}
               />
-              <Field label="Default model" hint="For new chats. A model picked in a chat is only for that chat.">
+              <Field label="Default model" hint="New chats use this model. Changes in the chat menu apply only to that chat.">
                 <select
                   value={defaultModel}
-                  onChange={(e) =>
-                    patch({
-                      agentDefaultModels: { ...globalDraft.agentDefaultModels, [provider]: e.target.value },
-                      agentChosen: true,
-                    })
-                  }
+                  onChange={(e) => patch({ agentDefaultModels: { ...globalDraft.agentDefaultModels, [provider]: e.target.value }, agentChosen: true })}
                 >
                   <option value="">{AGENT_NAMES[provider]} default</option>
                   {defaultModel && !models?.some((m) => m.id === defaultModel) && (
                     <option value={defaultModel}>{defaultModel}</option>
                   )}
-                  {models?.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.label}
-                    </option>
+                  {models?.filter((m) => m.id).map((m) => (
+                    <option key={m.id} value={m.id}>{m.label}</option>
                   ))}
                 </select>
               </Field>
+              <fieldset className="sam-settings-checks">
+                <legend>Show in the chat menu</legend>
+                {AGENT_KINDS.map((kind) => {
+                  const inUse = kind === globalDraft.agentProvider;
+                  return (
+                    <label key={kind} title={inUse ? 'The agent in use always shows' : undefined}>
+                      <input
+                        type="checkbox"
+                        disabled={inUse}
+                        checked={inUse || !globalDraft.agentsHidden.includes(kind)}
+                        onChange={(e) =>
+                          patch({
+                            agentsHidden: e.target.checked
+                              ? globalDraft.agentsHidden.filter((k) => k !== kind)
+                              : [...globalDraft.agentsHidden, kind],
+                          })
+                        }
+                      />
+                      {AGENT_NAMES[kind]}
+                    </label>
+                  );
+                })}
+              </fieldset>
               <details className="sam-settings-more">
                 <summary>Custom commands and paths</summary>
                 <Field label="Claude Code command">
@@ -329,6 +351,16 @@ const SettingsDialog: React.FC<SettingsModalProps> = ({
                     value={globalDraft.codexBinaryPath}
                     placeholder="codex"
                     onChange={(e) => patch({ codexBinaryPath: e.target.value })}
+                    onBlur={checkAgents}
+                  />
+                </Field>
+                <Field label="Codex folder" hint="Only for a second Codex account (CODEX_HOME)">
+                  <input
+                    type="text"
+                    spellCheck={false}
+                    value={globalDraft.codexHomePath}
+                    placeholder="~/.codex"
+                    onChange={(e) => patch({ codexHomePath: e.target.value })}
                     onBlur={checkAgents}
                   />
                 </Field>
@@ -389,7 +421,10 @@ const SettingsDialog: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 className="sam-link"
-                onClick={() => patch({ editorLayout: { ...DEFAULT_GLOBAL_SETTINGS.editorLayout } })}
+                onClick={() => {
+                  patch({ editorLayout: { ...DEFAULT_GLOBAL_SETTINGS.editorLayout } });
+                  setSizesReset(true);
+                }}
               >
                 Reset panel sizes
               </button>

@@ -6,7 +6,7 @@ import type { Browser } from 'puppeteer-core';
 import { bins, run } from './media.js';
 import { chromePaths } from './platform.js';
 
-async function chromePath(): Promise<string> {
+export async function chromePath(): Promise<string> {
   if (process.env.SAM_CHROME) return process.env.SAM_CHROME;
   const hf = bins.hyperframes();
   if (hf) {

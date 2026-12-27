@@ -441,7 +441,7 @@ class Short(Film):
         def tries(floor, sizes):
             for lines, k in sizes:
                 self._make_groups(k, lines)
-                if max(g['h'] for g in self._groups) <= floor - chin - gap * 0.5:
+                if max((g['h'] for g in self._groups), default=0) <= floor - chin - gap * 0.5:
                     self.floor = floor
                     return True
             return False

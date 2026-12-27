@@ -1,0 +1,20 @@
+{
+ "phrases": [
+  {
+   "t": "We measured the same river for twelve years.",
+   "s": 0.4,
+   "e": 2.827
+  },
+  {
+   "t": "What surprised us was how quickly it recovered.",
+   "s": 3.327,
+   "e": 5.847
+  },
+  {
+   "t": "Nature does not need much. It needs a chance.",
+   "s": 6.347,
+   "e": 9.424
+  }
+ ],
+ "dur": 10.02425
+}

@@ -130,13 +130,15 @@ ok(wordsJson && existsSync(wordsJson), 'words JSON written');
   const late = ends.map((t) => ({ t, w: list.find((w: any) => w.e > t) })).filter((x) => x.w && x.w.s - x.t > 0.12 && x.w.s - x.t < 0.4);
   ok(!late.length, `words after a pause start on their sound (${ends.length} pauses${late.length ? ', late: ' + late.map((x) => x.w.w).join(' ') : ''})`);
 }
-// A clip that starts talking at once keeps its first word.
+// Re-listening to one stretch keeps the source's clock, and a clip that starts talking at 0 keeps its first word.
 {
-  const first = JSON.parse(readFileSync(wordsJson, 'utf8')).words[0];
-  const tight = join(OUT, 'tight.mp4'), tightJson = join(OUT, 'tight.words.json');
+  const all = JSON.parse(readFileSync(wordsJson, 'utf8')).words, first = all[0];
+  const part = join(OUT, 'part.words.json'), tight = join(OUT, 'tight.mp4'), tightJson = join(OUT, 'tight.words.json');
   execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(Math.max(0, first.s)), '-i', clip, '-t', '4', '-vn', '-c:a', 'aac', tight]);
+  await asTask('transcribe', { path: clip, from: 2, to: 6, out: part });
   await asTask('transcribe', { path: tight, out: tightJson });
-  const tw = JSON.parse(readFileSync(tightJson, 'utf8')).words;
+  const pw = JSON.parse(readFileSync(part, 'utf8')).words, tw = JSON.parse(readFileSync(tightJson, 'utf8')).words;
+  ok(pw.length > 3 && pw.every((w: any) => w.s >= 2 && w.e <= 6.2), 'transcribe from/to stays on the source clock');
   const bare = (w?: string) => (w ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
   ok(bare(tw[0]?.w) === bare(first.w) && tw[0].s < 0.4, `a clip that starts talking at once keeps its first word (${tw[0]?.w})`);
 }

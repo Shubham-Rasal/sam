@@ -109,7 +109,7 @@ export async function transcribe(
     // Starts must not go backwards. End = the last voiced frame before the next word starts.
     const words: Word[] = [];
     const total = lv.length * FRAME;
-    let before = -0.02; // the previous word's start, on this extract's clock (words[] is on the source clock)
+    let before = LEAD - 0.02; // the previous word's start, on this extract's clock (words[] is on the source clock); no word is in the lead
     for (let i = 0; i < ws.length; i++) {
       const s = Math.max(ws[i].s, before + 0.02);
       before = s;

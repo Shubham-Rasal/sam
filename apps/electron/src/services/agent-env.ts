@@ -48,6 +48,13 @@ export function agentEnvironment(options: { withoutSamKeys?: boolean } = {}): Re
   return env;
 }
 
+/** The environment for Codex, which may live in another folder for a second account. */
+export function codexEnvironment(codexHomePath: string): Record<string, string | undefined> {
+  const env = agentEnvironment();
+  if (codexHomePath) env.CODEX_HOME = codexHomePath.startsWith('~/') ? path.join(os.homedir(), codexHomePath.slice(2)) : codexHomePath;
+  return env;
+}
+
 export function runCommand(
   file: string,
   args: string[],

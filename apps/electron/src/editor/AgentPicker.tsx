@@ -1,5 +1,6 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { AgentSetup } from './AgentSetup';
+import { AddModel, ModelOptions } from './ChatParts';
 import { IconCheck, IconChevronDown, IconSearch } from './EditorIcons';
 import { Popover } from './Popover';
 import { AGENT_NAMES, useAgentChat } from './useAgentChat';
@@ -12,6 +13,7 @@ export function AgentPicker({ onClose, anchor }: { onClose: () => void; anchor: 
         compact
         statuses={chat.statuses}
         current={chat.provider}
+        hidden={chat.hidden}
         checking={chat.checking}
         disabled={chat.running}
         onChoose={chat.chooseProvider}
@@ -110,7 +112,7 @@ function ModelList({ onClose }: { onClose: () => void }) {
                 onClick={() => choose(m.id)}
               >
                 <span>{m.label}</span>
-                {m.note && (!m.id || chat.provider === 'opencode') && <small>{m.note}</small>}
+                {m.note && !m.id && <small>{m.note}</small>}
                 {m.id === chat.model && <IconCheck />}
               </button>
             ))}
@@ -123,6 +125,17 @@ function ModelList({ onClose }: { onClose: () => void }) {
           </button>
         )}
       </div>
+      <ModelOptions />
+      {chat.models && (
+        <div className="sam-model-actions">
+          <AddModel onAdded={onClose} />
+          {chat.custom?.includes(chat.model) && (
+            <button type="button" title={chat.model} onClick={() => chat.forgetModel(chat.model)}>
+              Remove current model
+            </button>
+          )}
+        </div>
+      )}
     </>
   );
 }

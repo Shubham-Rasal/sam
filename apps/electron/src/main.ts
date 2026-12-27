@@ -25,6 +25,10 @@ import { getWaveformChunk } from './services/waveform-peaks';
 import { detectSilenceRegions } from './services/silence-detection';
 import { exportVideo } from './services/export-video';
 import { ExportCancelled } from './services/fast-export';
+import { renderPreviewFrames } from './services/frame-preview';
+import { listInstalledFonts } from './services/installed-fonts';
+import { MediaWatcher } from './services/media-watch';
+import { addProjectFont, FONT_FILE } from './services/project-font-files';
 import type { EditSpec, ProjectFontEntry } from './editor/types';
 import { getEditSpecDurationFrames, normalizeSpec } from './editor/spec-utils';
 import { editSpecToFcpxml } from './editor/fcpxml-export';
@@ -103,15 +107,16 @@ import {
   removeAssetFromProject,
 } from './services/project-service';
 import {
+  setFrameRenderer,
   startBridge,
   updateBridgeState,
   stopBridge,
   registerAgentEditResultHandler,
-} from './services/opencode-bridge';
-import { stopOpenCodeServer } from './services/opencode-service';
+} from './services/editor-bridge';
 import { allProviders } from './services/agent-registry';
 import { noteKeyAddedBySam } from './services/agent-env';
 import { registerAgentIpc } from './services/agent-ipc';
+import { frameTimeoutMs, freeTempSpace, noSpaceMessage, totalFileSize } from './services/export-limits';
 import {
   getMediaDurationSec,
   retryVideoSegment,
@@ -151,7 +156,6 @@ process.on('unhandledRejection', (reason, promise) => {
 const API_KEY_NAMES = [
   'GEMINI_API_KEY',
   'ANTHROPIC_API_KEY',
-  'OPENAI_API_KEY',
   'TAVILY_API_KEY',
 ] as const;
 type ApiKeyName = (typeof API_KEY_NAMES)[number];
@@ -280,6 +284,8 @@ function registerAssetProtocol() {
         'Cache-Control': 'public, max-age=86400',
         ETag: `"${stat.mtimeMs}-${stat.size}"`,
         'Content-Type': mimeTypeFor(filePath),
+        // The page loads fonts only from its own address unless told that another one is fine.
+        ...(FONT_FILE.test(filePath) && { 'Access-Control-Allow-Origin': '*' }),
       };
 
       const range = parseByteRange(rangeHeader, fileSize);
@@ -454,6 +460,7 @@ function registerIpcHandlers() {
         'venv',
         '.cache',
         'target',
+        '.sam', // Sam's own files, such as pictures from the chat
       ]);
       const walk = async (dir: string) => {
         const entries = await fs.readdir(dir, { withFileTypes: true });
@@ -902,7 +909,7 @@ function registerIpcHandlers() {
 
   registerAgentIpc();
 
-  // Editor spec sync for OpenCode bridge
+  // Editor spec sync for the editor bridge
   ipcMain.handle(
     'editor:spec:sync',
     (
@@ -1130,6 +1137,11 @@ function registerIpcHandlers() {
     }
   });
 
+  // Opens it and nothing more: what to run there stays up to the person.
+  ipcMain.handle('system:openTerminal', async () => {
+    if (process.platform === 'darwin') await shell.openPath('/System/Applications/Utilities/Terminal.app');
+  });
+
   ipcMain.handle(
     'editor:importProjectFont',
     async (_event, workspaceFolder: string | null): Promise<{ entry: ProjectFontEntry } | null> => {
@@ -1142,28 +1154,10 @@ function registerIpcHandlers() {
           properties: ['openFile'],
           filters: [
             { name: 'Fonts', extensions: ['ttf', 'otf', 'woff', 'woff2'] },
-            { name: 'All Files', extensions: ['*'] },
           ],
         });
         if (result.canceled || !result.filePaths[0]) return null;
-        const sourcePath = result.filePaths[0];
-        const ws = normalizeWorkspaceFolderPath(workspaceFolder);
-        const fontsDir = path.join(ws, '.sam', 'fonts');
-        await fs.mkdir(fontsDir, { recursive: true });
-        const ext = path.extname(sourcePath) || '.ttf';
-        const id = `font_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
-        const baseLabel = path.basename(sourcePath, ext).replace(/[^\w.-]+/g, '_') || 'font';
-        const destName = `${baseLabel}-${id.slice(-6)}${ext}`;
-        const destAbs = path.join(fontsDir, destName);
-        await fs.copyFile(sourcePath, destAbs);
-        const relativePath = path.relative(ws, destAbs).replace(/\\/g, '/');
-        const fontFamilyName = `SamFont_${id.replace(/[^a-zA-Z0-9_]/g, '_')}`;
-        const entry: ProjectFontEntry = {
-          id,
-          label: path.basename(sourcePath, ext),
-          fontFamilyName,
-          relativePath,
-        };
+        const entry = await addProjectFont(normalizeWorkspaceFolderPath(workspaceFolder), result.filePaths[0]);
         return { entry };
       } catch (error) {
         console.error('Error in editor:importProjectFont:', error);
@@ -1171,6 +1165,13 @@ function registerIpcHandlers() {
       }
     }
   );
+
+  ipcMain.handle('editor:listFonts', () => listInstalledFonts());
+
+  const mediaWatcher = new MediaWatcher((stamps) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('editor:mediaChanged', stamps);
+  });
+  ipcMain.handle('editor:watchMedia', (_event, files: string[]) => mediaWatcher.watch(files));
 
   ipcMain.handle('editor:saveProject', async (_event, workspaceFolder: string | null, state: unknown) => {
     if (!workspaceFolder || typeof workspaceFolder !== 'string') {
@@ -1357,6 +1358,20 @@ function registerIpcHandlers() {
     });
   }
 
+  const chromiumOptions = {
+    disableWebSecurity: true,
+    // Draw on the GPU. Without this the renderer paints every frame on the CPU.
+    ...(process.platform === 'darwin' && { gl: 'angle' as const }),
+  };
+
+  setFrameRenderer((request) =>
+    renderPreviewFrames(request, {
+      getBundle: getOrCreateRemotionBundle,
+      startMediaServer: (spec, folder) => startLocalMediaHttpServer(collectExportMediaPaths(spec, folder), folder),
+      chromiumOptions,
+    })
+  );
+
   ipcMain.handle(
     'editor:render',
     async (
@@ -1391,6 +1406,7 @@ function registerIpcHandlers() {
         event.sender.send('editor:renderProgress', data);
       };
 
+      let noSpace: string | null = null;
       try {
         sendProgress({
           status: 'processing',
@@ -1423,6 +1439,9 @@ function registerIpcHandlers() {
             : 1;
 
         const explicitPaths = collectExportMediaPaths(normalized, workspaceFolder);
+        const copyBytes = await totalFileSize(explicitPaths);
+        noSpace = noSpaceMessage(copyBytes, await freeTempSpace());
+        const timeoutInMilliseconds = frameTimeoutMs(copyBytes);
         const mediaServer = await startLocalMediaHttpServer(explicitPaths, workspaceFolder);
         try {
           const cancel = new AbortController();
@@ -1438,6 +1457,7 @@ function registerIpcHandlers() {
             ffmpegPath,
             ffprobePath,
             mediaBaseUrl: mediaServer.baseUrl,
+            timeoutInMilliseconds,
             signal: cancel.signal,
             getServeUrl: () => {
               sendProgress({
@@ -1476,13 +1496,14 @@ function registerIpcHandlers() {
           });
           throw error;
         }
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = noSpace ?? (error instanceof Error ? error.message : String(error));
+        console.error('[Export] Failed:', error);
         sendProgress({
           status: 'failed',
           progress: 0,
           error: msg,
         });
-        throw error;
+        throw noSpace ? new Error(noSpace, { cause: error }) : error;
       }
     }
   );
@@ -1702,6 +1723,14 @@ function createMenu() {
           }
         },
         {
+          label: 'Show the Welcome Again',
+          click: async () => {
+            if (mainWindow) {
+              mainWindow.webContents.send('menu:showWelcome');
+            }
+          }
+        },
+        {
           label: 'Keyboard Shortcuts',
           accelerator: 'CmdOrCtrl+?',
           click: async () => {
@@ -1788,6 +1817,13 @@ const createWindow = async () => {
       },
     });
 
+    // The page keeps its top bar clear of the window buttons, which full screen hides.
+    const window = mainWindow;
+    const sendFullScreen = () => window.webContents.send('window:full-screen', window.isFullScreen());
+    window.on('enter-full-screen', sendFullScreen);
+    window.on('leave-full-screen', sendFullScreen);
+    window.webContents.on('did-finish-load', sendFullScreen);
+
     // Handle window errors
     mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
       console.error('Window failed to load:', errorCode, errorDescription);
@@ -1847,7 +1883,7 @@ const createWindow = async () => {
 
     // Agent edit ack (renderer → main) before bridge serves HTTP
     registerAgentEditResultHandler();
-    // Start OpenCode HTTP bridge for tools
+    // Start the HTTP bridge that gives agents the editor's tools
     startBridge(mainWindow);
   } catch (error) {
     console.error('Error creating window:', error);
@@ -1895,10 +1931,9 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Close database, stop agent backends, and OpenCode HTTP server when app quits
+// Stop the agents, the bridge and the database when the app quits
 app.on('before-quit', () => {
   for (const provider of allProviders()) void provider.cancelAgent().catch(() => undefined);
-  stopOpenCodeServer();
   stopBridge();
   closeDatabase();
 });

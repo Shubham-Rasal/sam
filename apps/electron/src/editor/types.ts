@@ -93,6 +93,8 @@ export interface ProjectFontEntry {
   fontFamilyName: string;
   /** Path relative to workspace root (forward slashes). */
   relativePath: string;
+  /** Weights a variable font covers, such as "100 900". */
+  weights?: string;
 }
 
 export interface Caption {
@@ -194,8 +196,15 @@ export interface TextClip {
   crop?: ClipCrop;
   /** Optional Remotion-style entrance/exit in preview. */
   animation?: TextClipAnimation;
-  /** Built-in stack id, or id of a {@link ProjectFontEntry}. Omit for style preset default. */
+  /** Built-in stack id, `system:<family>` for an installed font, or id of a {@link ProjectFontEntry}. Omit for style preset default. */
   fontFamilyId?: string;
+  /** 100 (thin) to 900 (black). Overrides the preset. */
+  fontWeight?: number;
+  italic?: boolean;
+  /** Space between letters, in em. Overrides the preset. */
+  letterSpacing?: number;
+  /** Line height as a multiple of the font size. */
+  lineHeight?: number;
   // --- Legacy layout (migrated to previewX/Y in normalizeSpec) ---
   /** @deprecated Use previewX / previewY */
   position?: TextPosition;

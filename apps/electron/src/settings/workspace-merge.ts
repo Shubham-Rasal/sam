@@ -1,4 +1,4 @@
-import { clampEditorLayoutPrefs, clampPartialEditorLayout } from './global-settings';
+import { clampEditorLayoutPrefs, clampPartialEditorLayout, loadEditorLayoutFromGlobal, patchGlobalSettings } from './global-settings';
 import type { EditorLayoutPrefs, WorkspaceSettingsFile } from './types';
 
 export function mergeLayoutWithGlobal(
@@ -34,4 +34,19 @@ export function normalizeWorkspaceSettingsFile(raw: unknown): WorkspaceSettingsF
     defaultActiveTab,
     layoutOverride,
   };
+}
+
+/** Keeps the width the chat was dragged to: in the project when it has a width of its own, else for every project. */
+export async function saveChatWidth(workspaceFolder: string | null, chatWidth: number): Promise<void> {
+  if (workspaceFolder) {
+    const api = window.electronAPI.workspace;
+    const file = normalizeWorkspaceSettingsFile(await api.readSettings(workspaceFolder));
+    if (file.layoutOverride?.chatWidth !== undefined) {
+      const layoutOverride = { ...file.layoutOverride, chatWidth };
+      const result = await api.writeSettings(workspaceFolder, { ...file, layoutOverride });
+      if (!result.success) throw new Error(result.error ?? 'Could not save project settings.');
+      return;
+    }
+  }
+  patchGlobalSettings({ editorLayout: { ...loadEditorLayoutFromGlobal(), chatWidth } });
 }

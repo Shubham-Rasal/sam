@@ -14,6 +14,10 @@ It uses two MCP extensions:
   right away and run in the background; Claude Code polls them and shows progress in `/tasks`. Clients
   without the extension just wait for the result.
 
+Its storyboard is a third, **MCP Apps** (`io.modelcontextprotocol/ui`): `show_storyboard` draws the planned shots in the
+chat, where the person can play, reorder, trim, drop and comment on them before anything is rendered. See
+[The storyboard](#the-storyboard).
+
 ## Install
 
 Sam runs on Mac, Windows and Linux, and does not need the Sam Mac app. On a Mac with [Homebrew](https://brew.sh), or on
@@ -95,6 +99,7 @@ it is not saved with the note. `SAM_NO_FEEDBACK=1` removes the tool.
 | `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kits; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit, `"manim-film"` the Manim kit, `"sketch-slides"` the hand-drawn slide kit |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
+| `show_storyboard`, `read_storyboard` | Shows the planned shots, as an editable storyboard in the chat where the app can draw one; reads back what the person kept, changed and approved, with the ranges for `cut_video` |
 | `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, lines up a separate phone or lav recording, steadies a pumping exposure, crops that find the face; writes an edit map on the export clock |
 | `analyze_clip` *(task)* | Head box each second, shot changes, numbers said, pace, target effect count; feeds the overlay kit |
 | `make_sfx` | Synthesizes a whoosh, pop, click, impact and riser, free to publish |
@@ -132,6 +137,20 @@ The `cinetic` skill draws launch films and feature reveals at 1080p60 in Python 
 [Cinetic Studio v3](https://github.com/Leonxlnx/cinetic) by Leonxlnx, bundled in
 `skills/cinetic/templates/cinetic` with a small starter film. It needs Python 3.13 and about 220 MB of packages, set up
 per project.
+
+## The storyboard
+
+`show_storyboard` saves the plan (`work/storyboard.json`) and points at a view, `views/storyboard.html`. The view saves every
+edit to that file through three tools only it can call (`storyboard_save`, `storyboard_frames`, `storyboard_clip`), and
+"Use this storyboard" sends a message to the chat. Claude then calls `read_storyboard`. Pictures and previews are made on
+the computer and go straight to the view, so they never fill up the conversation.
+
+Comments can be pinned to a spot or area of the picture, a moment, or some of the words. They are kept on the clip's clock, so
+trimming a shot does not move them. `read_storyboard` gives Claude each comment with the frame it points at, the spot marked.
+
+The view is drawn by apps that support MCP Apps, such as the Code tab of the Claude desktop app (19.9903 or later for the
+buttons inside it). In a terminal the same tool answers with the plan as text. In an app that draws views but does not pass their
+calls on, the storyboard has no pictures, and the approved plan travels in the message.
 
 ## Shorts in a look
 
@@ -172,7 +191,7 @@ claude mcp add sam -s user -- node "$PWD/packages/skills-mcp/dist/index.js"
 
 `pnpm --filter @sam/skills-mcp pack:site` builds the public download: `sam-mcp.tgz` and `sam-mcp.json` in
 `apps/site/public`. Commit both. Each build gets the next version number, and everyone who has Sam gets it. Everything in
-`dist/` and `skills/` becomes public with it, so never put generated sound layers, photos or voices in a template.
+`dist/`, `skills/` and `views/` becomes public with it, so never put generated sound layers, photos or voices in a template.
 
 ```bash
 pnpm --filter @sam/skills-mcp test
@@ -180,6 +199,8 @@ pnpm --filter @sam/skills-mcp test
 
 runs the platform checks (how programs are found, started and installed on each system) and an end-to-end test over stdio: skills list and digests, tools, and tasks (`transcribe`, `cut_video`,
 cancel, unknown id) on a generated clip. `.github/workflows/skills-mcp.yml` runs both on a Mac, Windows and Linux. `npx tsx scripts/call.ts <tool> '<json>'` calls one tool from a shell.
+
+`test:storyboard` runs only the storyboard: its tools, and the view in headless Chrome. It leaves pictures in `test/out-storyboard`.
 
 ## Licence
 

@@ -1,0 +1,20 @@
+{
+ "phrases": [
+  {
+   "t": "Welcome back to the garden show.",
+   "s": 1.0,
+   "e": 2.686
+  },
+  {
+   "t": "Today we plant tomatoes, the easy way.",
+   "s": 3.786,
+   "e": 6.311
+  },
+  {
+   "t": "You need one pot, good soil, and patience.",
+   "s": 7.411,
+   "e": 10.349
+  }
+ ],
+ "dur": 10.948729166666666
+}

@@ -12,12 +12,14 @@ const chat = vi.hoisted(() => ({
     { id: 'current', label: 'Current' },
     { id: 'legacy-v1', label: 'Older', note: 'Local', more: true },
   ],
+  options: {},
   chooseModel: vi.fn(),
   chooseProvider: vi.fn(),
+  addModel: vi.fn(),
 }));
 
 vi.mock('../useAgentChat', () => ({
-  AGENT_NAMES: { codex: 'Codex', claude: 'Claude Code', opencode: 'OpenCode' },
+  AGENT_NAMES: { codex: 'Codex', claude: 'Claude Code' },
   useAgentChat: () => chat,
 }));
 
@@ -38,11 +40,16 @@ it('finds older models by ID and note and selects the result with Enter', () => 
   expect(close).toHaveBeenCalled();
 });
 
-it('moves focus from search to the results and says when nothing matches', () => {
+it('moves focus from search to the results and keeps custom model entry available', () => {
   openPicker();
   const input = screen.getByRole('searchbox');
   fireEvent.keyDown(input, { key: 'ArrowUp' });
   expect(screen.getByRole('radio', { name: 'Current' })).toHaveFocus();
   fireEvent.change(input, { target: { value: 'unknown' } });
   expect(screen.getByText('No matching models')).toBeVisible();
+  fireEvent.click(screen.getByText('Add a model by name'));
+  const name = screen.getByLabelText('Model name');
+  fireEvent.change(name, { target: { value: 'new-model' } });
+  fireEvent.click(screen.getByText('Add'));
+  expect(chat.addModel).toHaveBeenCalledWith('new-model');
 });

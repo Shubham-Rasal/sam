@@ -1,4 +1,5 @@
 /** Lengths of source files, looked up once and then available synchronously while trimming. */
+import { mediaUrl } from './media-url';
 
 const known = new Map<string, number>();
 const pending = new Map<string, Promise<number | null>>();
@@ -7,18 +8,26 @@ export function getKnownDuration(path: string): number | undefined {
   return known.get(path);
 }
 
+/** For a file that was written again. */
+export function forgetDuration(path: string): void {
+  known.delete(path);
+  pending.delete(path);
+}
+
 /** Length in seconds of a video or audio file, or null when it cannot be read. */
 export function probeDuration(path: string): Promise<number | null> {
   const hit = known.get(path);
   if (hit != null) return Promise.resolve(hit);
   const running = pending.get(path);
   if (running) return running;
-  const job = read(path)
+  const job: Promise<number | null> = read(path)
     .then((d) => {
-      if (d != null) known.set(path, d);
+      if (d != null && pending.get(path) === job) known.set(path, d);
       return d;
     })
-    .finally(() => pending.delete(path));
+    .finally(() => {
+      if (pending.get(path) === job) pending.delete(path);
+    });
   pending.set(path, job);
   return job;
 }
@@ -41,7 +50,7 @@ async function read(path: string): Promise<number | null> {
     video.preload = 'metadata';
     video.onloadedmetadata = () => done(video.duration);
     video.onerror = () => done(null);
-    video.src = window.electronAPI?.getFileUrl ? window.electronAPI.getFileUrl(path) : path;
+    video.src = mediaUrl(path);
   });
 }
 
@@ -59,6 +68,6 @@ export function probeShape(path: string): Promise<'16:9' | '9:16' | '1:1' | null
     video.preload = 'metadata';
     video.onloadedmetadata = done;
     video.onerror = done;
-    video.src = window.electronAPI?.getFileUrl ? window.electronAPI.getFileUrl(path) : path;
+    video.src = mediaUrl(path);
   });
 }

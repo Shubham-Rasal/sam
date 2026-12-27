@@ -4,12 +4,11 @@ import type { AgentProviderKind, ProviderStatus } from '../shared/agent-chat';
 import { IconCheck, IconCopy } from './EditorIcons';
 import { AGENT_NAMES } from './useAgentChat';
 
-const KINDS: AgentProviderKind[] = ['claude', 'codex', 'opencode'];
+const KINDS: AgentProviderKind[] = ['claude', 'codex'];
 
 const ABOUT: Record<AgentProviderKind, string> = {
   claude: 'Uses your Claude plan',
   codex: 'Uses your ChatGPT plan',
-  opencode: 'Any model, some free',
 };
 
 const STATE: Record<ProviderStatus['state'], string> = {
@@ -48,6 +47,8 @@ interface AgentSetupProps {
   statuses: ProviderStatus[] | null;
   current: AgentProviderKind;
   checking: boolean;
+  /** Agents the person does not want to see here. The one in use always shows. */
+  hidden?: AgentProviderKind[];
   disabled?: boolean;
   compact?: boolean;
   onChoose: (kind: AgentProviderKind) => void;
@@ -55,13 +56,13 @@ interface AgentSetupProps {
 }
 
 /** Choose which of your own agents works in SAM, and see what is missing. */
-export function AgentSetup({ statuses, current, checking, disabled, compact, onChoose, onCheckAgain }: AgentSetupProps) {
+export function AgentSetup({ statuses, current, checking, hidden = [], disabled, compact, onChoose, onCheckAgain }: AgentSetupProps) {
   const status = statuses?.find((s) => s.kind === current);
   const state = status?.state;
   return (
     <div className={compact ? 'sam-provider-strip' : 'sam-agents'}>
       <div role="radiogroup" aria-label="Agent">
-        {KINDS.map((kind) => {
+        {KINDS.filter((kind) => kind === current || !hidden.includes(kind)).map((kind) => {
           const status = statuses?.find((s) => s.kind === kind);
           const state = status?.state;
           const selected = kind === current;
@@ -101,6 +102,15 @@ export function AgentSetup({ statuses, current, checking, disabled, compact, onC
         <div className="sam-agent-help">
           <p>{status.message ?? (state && HELP[state])}</p>
           {status.command && <CopyCommand command={status.command} />}
+          {status.command && window.electronAPI?.openTerminal && (
+            <button
+              type="button"
+              className="sam-link sam-open-terminal"
+              onClick={() => void navigator.clipboard.writeText(status.command ?? '').then(() => window.electronAPI.openTerminal?.())}
+            >
+              Copy it and open Terminal
+            </button>
+          )}
           <button type="button" className="sam-link" onClick={onCheckAgain} disabled={checking}>
             {checking ? 'Checking…' : 'Check again'}
           </button>
@@ -126,12 +136,6 @@ export function AgentMark({ kind }: { kind: AgentProviderKind }) {
         <>
           <rect x="2" y="3" width="16" height="14" rx="4" />
           <path d="m6 7 3 3-3 3m5 0h3" />
-        </>
-      )}
-      {kind === 'opencode' && (
-        <>
-          <path d="M3 2.5h14v15H3z" />
-          <path d="M7 7h6v7H7z" fill="currentColor" stroke="none" />
         </>
       )}
     </svg>

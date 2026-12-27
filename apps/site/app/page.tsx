@@ -27,15 +27,15 @@ const INK_FILMS = [
 const FAQ = [
   [
     "Do I need the Mac app?",
-    "No. Sam for your agent is an MCP server with its editing skills built in, and it works on its own. The Mac app is a separate download for people who want a timeline to edit by hand. You can use one or both.",
+    "No. Sam for your agent is an MCP server with its editing skills built in, and it works on its own. The Mac app is a separate download for people who want to watch the cut, leave notes on it and chat with Sam in one window. You can use one or both.",
   ],
   [
     "Does it work on Windows and Linux?",
-    "Sam for your agent supports Mac, Windows and Linux. Windows and Linux are new, and we have tested most on a Mac. The app with the timeline is only for Macs with Apple silicon.",
+    "Sam for your agent supports Mac, Windows and Linux. Windows and Linux are new, and we have tested most on a Mac. The Mac app is only for Macs with Apple silicon.",
   ],
   [
     "Do I need an account?",
-    "Sam has no login. In your agent, Sam uses the agent you already have. The Mac app needs Claude Code, Codex or OpenCode on your Mac for its chat.",
+    "Sam has no login. In your agent, Sam uses the agent you already have. The Mac app needs Claude Code or Codex on your Mac for its chat.",
   ],
   [
     "Does my footage leave my computer?",
@@ -125,10 +125,10 @@ export default function Home() {
         </section>
 
         <section className="mac" id="mac">
-          <h2>Or edit by hand on your Mac.</h2>
-          <p className="lead">The same idea with a full timeline. Ask Sam for a change, or drag, trim and undo anything yourself.</p>
+          <h2>Or leave notes in the Mac app.</h2>
+          <p className="lead">The chat sits next to your cut. Stop where something looks off, say what should change, and Sam makes the edit. You can undo any of it.</p>
           <div className="tilt">
-            <Image src="/images/editor.webp" alt="Sam for Mac, with the chat on the left and the timeline under the preview" width={2000} height={1256} />
+            <Image src="/images/editor.webp" alt="Sam for Mac. On the left, a chat with three timed notes and the edits Sam made for them. On the right, the finished trailer with a gold title and a caption." width={2000} height={1185} />
           </div>
           <DownloadButton />
           <p className="note">For Apple silicon, macOS 14 or later. The app is optional: <a href="#agent">Sam in your agent</a> works without it.</p>

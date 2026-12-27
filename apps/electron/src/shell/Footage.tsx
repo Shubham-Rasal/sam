@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { IconFileText, IconMusic } from '../editor/EditorIcons';
+import { useMediaUrl } from '../editor/media-url';
 
 export const fileName = (path: string) => path.split(/[/\\]/).pop() ?? path;
 
@@ -8,7 +9,7 @@ export function Thumb({ path }: { path: string }) {
   const [failed, setFailed] = useState(false);
   const api = window.electronAPI;
   const name = fileName(path);
-  const url = api.getFileUrl(path);
+  const url = useMediaUrl(path);
   if (!failed && api.isImage(name)) {
     return <img className="sam-thumb" src={url} alt="" draggable={false} onError={() => setFailed(true)} />;
   }

@@ -30,6 +30,9 @@ exact words, picture) and read only that list as a stranger would.
   and each beat holds for a third of a second per word plus half a second. Count every word on screen, labels and
   units in the picture too. Too long: cut words, not time.
 
+Show the beats with `show_storyboard` (one shot per beat: `duration`, `text` for the words on screen, `note` for the move;
+`path` in the project's `work/`) and build once the person answers. Changing a beat there costs nothing; after a render it does.
+
 ## Build
 
 `new_project` with no `sources` makes the folder for a film drawn from scratch.

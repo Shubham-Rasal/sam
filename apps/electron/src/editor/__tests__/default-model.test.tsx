@@ -5,13 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { patchGlobalSettings, readGlobalSettings } from '../../settings/global-settings';
 import { GLOBAL_SETTINGS_STORAGE_KEY } from '../../settings/types';
 import { SettingsModal } from '../SettingsModal';
-import { AgentChatProvider, useAgentChat, type ChatReview } from '../useAgentChat';
+import { AgentChatProvider, useAgentChat, type ChatReview, type ChatTimeline } from '../useAgentChat';
 
 // A busy machine can need longer than the usual second.
 const PATIENT = { timeout: 10_000 };
 vi.setConfig({ testTimeout: 20_000 });
 
-const review: ChatReview = { comments: [], remove: vi.fn(), clear: vi.fn(), open: vi.fn(), show: vi.fn() };
+const review: ChatReview = { comments: [], remove: vi.fn(), clear: vi.fn(), putBack: vi.fn(), open: vi.fn(), show: vi.fn() };
+const timeline: ChatTimeline = { get: () => ({}) as ReturnType<ChatTimeline['get']>, subscribe: () => () => undefined, loaded: () => true, restore: vi.fn() };
 const MODELS = ['saved', 'temporary'].map((id) => ({ id, label: `Model ${id}` }));
 
 function fakeAgent() {
@@ -35,7 +36,7 @@ async function openChat() {
     return null;
   };
   render(
-    <AgentChatProvider workspaceFolder="/p" agentMode="edit" review={review}>
+    <AgentChatProvider workspaceFolder="/p" agentMode="edit" review={review} timeline={timeline}>
       <Probe />
     </AgentChatProvider>
   );

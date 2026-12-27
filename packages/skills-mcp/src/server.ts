@@ -6,6 +6,7 @@
  * - Tools: transcribe, cut, look at frames, render and export, all on this computer.
  * - Tasks: long tools answer with an MCP task (io.modelcontextprotocol/tasks)
  *   when the client supports it, so a render never blocks the conversation.
+ * - Views: show_storyboard draws an editable storyboard in the chat (MCP Apps, io.modelcontextprotocol/ui).
  */
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
@@ -14,6 +15,7 @@ import { SKILLS_DIR } from './media.js';
 import { registerFeedback } from './feedback.js';
 import { abortJobs, attachTasks } from './tasks.js';
 import { registerSkillTool } from './skill-tool.js';
+import { registerStoryboard } from './storyboard.js';
 import { registerTools } from './tools.js';
 import { checkForUpdate, VERSION } from './update.js';
 
@@ -25,6 +27,7 @@ Use Sam's tools before writing your own ffmpeg or Python for the same job; they 
 - export_for: a smaller copy, a size limit (max_mb), WhatsApp, or a platform.
 - check_composition, view_frames and review_effects: look before you show. Read all of what a check reports; do not filter it.
 When you hand over a file, always write its full absolute path (/Users/...), alone on its own line, not a relative one: people open it from there.
+When the person asks for a storyboard, or a cut or film has real choices in it, show the plan with show_storyboard and wait for them.
 Show a first version quickly and change what the person says; do not polish in a loop before showing anything.
 Keep each video's project folder (new_project) and its source clips with every finished render.
 transcribe, cut_video, check_composition, render_composition and export_for can run for minutes: they answer with a task.
@@ -52,6 +55,7 @@ serveStdio(async () => {
   attachTasks(mcp);
   registerTools(mcp);
   registerFeedback(mcp);
+  registerStoryboard(mcp);
   await registerSkillTool(mcp, SKILLS_DIR);
   return mcp;
 });

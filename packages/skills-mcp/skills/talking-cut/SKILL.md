@@ -39,6 +39,9 @@ Read the whole transcript once before choosing anything. Then:
   re-transcribe that span with `from`/`to` before keeping or cutting it.
 - **Length:** a talking explainer usually loses 25-45 % of the raw take. A reel is 30-60 s: one idea, hook first.
 
+For a cut with real choices, show the plan with `show_storyboard` before rendering (source, `words_json`, one shot per
+range with a label and a note), and take the `ranges` from `read_storyboard` once the person answers.
+
 Write the ranges in a small script in the project (`work/make_cut.py` or `.json`) with a comment per range
 saying what it is, so changes are easy.
 

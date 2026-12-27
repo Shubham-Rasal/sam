@@ -1,6 +1,6 @@
 # SAM
 
-SAM is an **AI-assisted video editor and asset workspace** built with Electron, React, and Remotion. It combines a timeline-based editor with an agent sidebar (Claude Code, Codex or OpenCode), local SQLite storage, and FFmpeg-backed analysis.
+SAM is an **AI-assisted video editor and asset workspace** built with Electron, React, and Remotion. It combines a timeline-based editor with the Claude Code or Codex you already have, local SQLite storage, and FFmpeg-backed analysis.
 
 <img width="1510" height="948" alt="image" src="https://github.com/user-attachments/assets/43644e8f-aaa4-46aa-93b5-f7e5a031d688" />
 
@@ -57,9 +57,9 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 - Aspect ratios: 16:9, 9:16, 1:1
 - Progress tracking
 
-### AI Agent
+### AI Agent (Claude Code or Codex)
 
-The chat sidebar runs the agent you pick in **Settings**: Claude Code, Codex or OpenCode. In Plan mode it can only look and suggest; in Edit mode it can:
+The chat runs the Claude Code or Codex installed on your computer, with your own account. In Plan mode it can only look and suggest; in Edit mode it can:
 
 **Timeline Editing**
 - Add, delete, split, trim, move clips
@@ -101,7 +101,7 @@ flowchart TB
   subgraph main [Main - Electron]
     IPC[IPC handlers]
     Bridge[HTTP bridge :7824]
-    Agent[Claude Code / Codex / OpenCode]
+    Agent[Claude Code or Codex]
     DB[(SQLite)]
     FFmpeg[FFmpeg / analysis queue]
   end
@@ -119,7 +119,27 @@ flowchart TB
 
 ## How the agent edits the video
 
-The main process runs an HTTP server on `127.0.0.1:7824`. It serves the editor's tools over MCP at `/mcp` and the same operations as REST endpoints under `/api/`. It answers only requests from this computer, and refuses ones sent by web pages.
+Claude Code and Codex are made for code. SAM gives them editing tools instead.
+
+- **Bridge:** SAM runs a local HTTP server (`127.0.0.1:7824`) with the editor's actions: read the timeline, trim, split, add captions, set volume and so on. The same server offers them as MCP tools at `/mcp`, which is what the agent uses.
+- **Instructions:** every message also tells the agent what is on screen: the project, the playhead, the selection, the shape of the video and the files it can use.
+- **Plan and Edit:** in Plan the agent only gets the tools that look, plus one to propose a plan you can start. In Edit it gets the rest.
+- **Only this computer:** the server answers only requests from this computer, and refuses ones sent by web pages.
+- **Undo:** each change goes through the open editor, so you see it at once and can undo it.
+
+```
+You type in the chat
+       ↓
+SAM starts Claude Code or Codex with your message
+       ↓
+The agent calls a tool, e.g. "add a caption"
+       ↓
+The bridge passes it to the open editor and returns the result
+       ↓
+The agent carries on; the chat and the timeline update as it works
+```
+
+### Tool Categories
 
 1. You send a message. The main process starts the chosen agent and gives it the `/mcp` address, plus short instructions built for that message (`apps/electron/src/services/agent-instructions.ts`): the open project, playhead, selection and media.
 2. The agent calls a tool such as `trim_clip`. In Plan mode the server leaves out every tool that changes something.
@@ -217,11 +237,11 @@ Add to `.vscode/mcp.json`:
 | **Transcript** | `get_transcript`, `get_clip_transcript`, `transcribe_clip` |
 | **Media info** | `get_media_info`, `find_silent_sections` |
 | **Clips** | `add_clip`, `add_audio_clip`, `delete_clip`, `trim_clip`, `move_clip`, `split_at_time`, `replace_clip`, `update_clip`, `update_audio_clip` |
-| **Text** | `add_text_clip`, `update_text_clip`, `delete_text_clip`, `add_caption`, `add_overlay` |
+| **Text** | `add_text_clip`, `update_text_clip`, `delete_text_clip`, `add_caption`, `add_overlay`, `list_fonts`, `add_font` |
 | **Audio** | `set_volume`, `set_track_muted`, `set_clip_speed`, `set_audio_fade`, `trim_audio_clip`, `remove_silence` |
 | **Effects** | `apply_color_grade`, `set_transition`, `set_aspect_ratio` |
 | **Tracks** | `add_track`, `delete_track`, `update_track`, `reorder_track` |
-| **Perception** | `extract_frame`, `extract_video_clip` |
+| **Perception** | `preview_frame`, `extract_frame`, `extract_video_clip` |
 | **Playback** | `seek_to`, `set_in_point`, `set_out_point` |
 | **Utility** | `undo`, `batch_edit` |
 

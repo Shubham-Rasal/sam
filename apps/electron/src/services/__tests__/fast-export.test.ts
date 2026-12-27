@@ -1,3 +1,6 @@
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Clip, EditSpec, TextClip } from '../../editor/types';
 import { textLook, textStates } from '../../editor/export-stills';
@@ -7,6 +10,7 @@ import {
   checkFootage,
   placeClip,
   planFastExport,
+  probeFile,
   splitPieces,
   visibleSegments,
   type FastPlan,
@@ -89,6 +93,22 @@ describe('which timelines ffmpeg can export', () => {
     expect(checkFootage({ ...hd, video: { ...video, matrix: 'bt2020nc' } })).not.toBeNull();
     expect(checkFootage({ ...hd, video: { ...video, pixFmt: 'yuva444p10le' } })).not.toBeNull();
     expect(checkFootage({ ...hd, video: { ...video, codec: 'av1' } })).not.toBeNull();
+  });
+
+  it('sees the transparency of a WebM, which only a tag tells', async () => {
+    const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'sam-probe-'));
+    const ffprobe = path.join(dir, 'ffprobe');
+    const answer = (tags: object) => JSON.stringify({ streams: [{ codec_type: 'video', codec_name: 'vp9', pix_fmt: 'yuv420p', width: 640, height: 360, tags }], format: {} });
+    const check = async (tags: object) => {
+      await fs.writeFile(ffprobe, `#!/bin/sh\necho '${answer(tags)}'\n`, { mode: 0o755 });
+      return checkFootage(await probeFile(ffprobe, 'a.webm'));
+    };
+    try {
+      expect(await check({ alpha_mode: '1' })).toBe('footage with transparency');
+      expect(await check({})).toBeNull();
+    } finally {
+      await fs.rm(dir, { recursive: true, force: true });
+    }
   });
 });
 

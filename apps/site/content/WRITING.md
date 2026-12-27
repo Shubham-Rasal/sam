@@ -59,7 +59,7 @@ licence or copyright: clipping someone else's video needs permission.
 - It can't: judge taste for you, record video, publish to social accounts, or work inside the ChatGPT website or phone app, claude.ai chat, CapCut,
   Premiere Pro or DaVinci Resolve. It works best with one person talking to a camera. We tested most on a Mac.
 - The AI model sees the transcript and still frames, through the agent you chose. Transcribing and rendering are local.
-- **Mac app:** timeline plus chat, Apple silicon, macOS 14+, free download. Its chat needs Claude Code, Codex or OpenCode installed.
+- **Mac app:** timeline plus chat, Apple silicon, macOS 14+, free download. Its chat needs Claude Code or Codex installed.
   macOS asks you to allow it the first time, because it is not notarized. Don't call it polished or complete.
 - **The recorded test you may cite:** Claude Code (Sonnet 5.6) with Sam turned a 15.7 s take into a 7.8 s vertical reel in 2 min 25 s.
   It transcribed 35 words, cut 9, removed long pauses, added b-roll on "in small circles", captions and sound effects, and took the

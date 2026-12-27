@@ -1,0 +1,29 @@
+{
+ "phrases": [
+  {
+   "t": "Here is the biggest mistake new founders make.",
+   "s": 0.4,
+   "e": 2.896
+  },
+  {
+   "t": "They build for six months before, uh, wait, let me start that again.",
+   "s": 3.296,
+   "e": 7.889
+  },
+  {
+   "t": "They build for six months before talking to a single customer.",
+   "s": 8.689,
+   "e": 12.066
+  },
+  {
+   "t": "Talk to ten customers first. Then write the code.",
+   "s": 12.466,
+   "e": 15.686
+  }
+ ],
+ "cut": [
+  3.296,
+  8.689
+ ],
+ "dur": 16.286270833333333
+}

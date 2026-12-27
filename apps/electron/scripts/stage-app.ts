@@ -96,7 +96,6 @@ export async function stageApp(buildPath: string, platform: string, arch: string
   const { bundle } = await import('@remotion/bundler');
   const resources = path.dirname(buildPath);
   await bundle({ entryPoint: path.join(APP, 'src/remotion/index.tsx'), outDir: path.join(resources, 'remotion') });
-  fs.copyFileSync(path.join(APP, '.opencode/opencode.json'), path.join(resources, 'opencode.json'));
   if (platform === 'darwin') {
     const bin = path.join(APP, '.release/bin');
     if (!fs.existsSync(path.join(bin, 'ffmpeg'))) throw new Error('Run scripts/build-ffmpeg.sh first.');
