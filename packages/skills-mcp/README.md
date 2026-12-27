@@ -6,7 +6,7 @@ renders on your machine. Nothing is uploaded.
 
 It uses two MCP extensions:
 
-- **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `talking-cut`,
+- **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `short-form`, `talking-cut`,
   `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `motion-film`,
   `cinetic`, `manim-film`, `sketch-slides`, `comic-ink`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
   installing the server installs the skills. In Claude Code they appear as `sam:<skill>`.
@@ -84,7 +84,7 @@ start a new session. On Windows, delete npm's copies instead, in PowerShell:
 | `read_skill` | Reads a skill as text, for agents that don't support skills over MCP |
 | `sam_status` | Checks ffmpeg, whisper, model, Python, HyperFrames; prints install commands for this computer |
 | `set_clips_folder`, `list_footage`, `probe_media` | Find and inspect footage |
-| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit, `"manim-film"` the Manim kit, `"sketch-slides"` the hand-drawn slide kit |
+| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kits; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit, `"manim-film"` the Manim kit, `"sketch-slides"` the hand-drawn slide kit |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
 | `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, lines up a separate phone or lav recording, steadies a pumping exposure, crops that find the face; writes an edit map on the export clock |
@@ -123,6 +123,13 @@ The `cinetic` skill draws launch films and feature reveals at 1080p60 in Python 
 [Cinetic Studio v3](https://github.com/Leonxlnx/cinetic) by Leonxlnx, bundled in
 `skills/cinetic/templates/cinetic` with a small starter film. It needs Python 3.13 and about 220 MB of packages, set up
 per project.
+
+## Shorts in a look
+
+The `short-form` skill turns a clip into a vertical short: seven caption looks (`bold`, `pop`, `stack`, `native`, `karaoke`,
+`serif`, `neon`) and parts such as a hook card, stacked speakers, steps, a chalkboard and a waveform. They live in
+`skills/short-form/templates/short_kit.py`, on top of the overlay kit, and are placed clear of the face and of what the
+apps draw over the picture.
 
 ## Manim explainers
 

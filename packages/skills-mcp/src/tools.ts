@@ -18,7 +18,10 @@ import { findPhrase, pauses, timedText, transcribe, type Word } from './transcri
 import { loudestStretch } from './sync.js';
 import { errorResult, runJob, type CallToolResult } from './tasks.js';
 
-const OVERLAY_KIT = join(SKILLS_DIR, 'explainer-graphics', 'templates', 'overlay_kit.py');
+const KITS = [
+  join(SKILLS_DIR, 'explainer-graphics', 'templates', 'overlay_kit.py'),
+  join(SKILLS_DIR, 'short-form', 'templates', 'short_kit.py'),
+];
 /** Whole starter projects that new_project can put in work/: template name -> folder it becomes. */
 const TEMPLATES = { 'known-face-reel': 'reel', cinetic: 'cinetic', 'manim-film': 'manim', 'sketch-slides': 'sketch', 'comic-ink': 'comic-ink' } as const;
 const TEMPLATE_START = {
@@ -239,9 +242,9 @@ export function registerTools(mcp: McpServer) {
       const pj = join(dir, 'project.json');
       const prev = existsSync(pj) ? JSON.parse(readFileSync(pj, 'utf8')) : {};
       writeFileSync(pj, JSON.stringify({ name, created: prev.created ?? new Date().toISOString(), sources: srcs, versions: prev.versions ?? [] }, null, 1));
-      // The graphics kit goes in with the project, so a build script can import it without anyone retyping it.
-      const kit = join(dir, 'work', 'overlay_kit.py');
-      if (!existsSync(kit)) copyFileSync(OVERLAY_KIT, kit);
+      // The graphics kits go in with the project, so a build script can import them without anyone retyping them.
+      const kits = KITS.map((k) => join(dir, 'work', basename(k)));
+      kits.forEach((kit, i) => existsSync(kit) || copyFileSync(KITS[i], kit));
       let started = '';
       if (template) {
         const to = join(dir, 'work', TEMPLATES[template as keyof typeof TEMPLATES]);
@@ -252,7 +255,7 @@ export function registerTools(mcp: McpServer) {
         }
         started = `\n${template}: ${to}${fresh ? '' : ' (already there, not changed)'}. ${TEMPLATE_START[template as keyof typeof TEMPLATES]}`;
       }
-      return text(`Project at ${dir}\nsources: ${linked.join(', ') || 'none (made from scratch)'}\ngraphics kit: ${kit}${started}\nPut transcripts and cuts in work/, finished videos in exports/ (v1.mp4, v2.mp4, ...).`, { dir, sources: linked });
+      return text(`Project at ${dir}\nsources: ${linked.join(', ') || 'none (made from scratch)'}\ngraphics kits: ${kits.join(', ')}${started}\nPut transcripts and cuts in work/, finished videos in exports/ (v1.mp4, v2.mp4, ...).`, { dir, sources: linked });
     },
   );
 
