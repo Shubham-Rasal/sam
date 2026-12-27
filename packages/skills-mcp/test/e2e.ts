@@ -11,7 +11,7 @@
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
@@ -285,7 +285,7 @@ const inkCheck: any = await asTask('check_composition', { dir: join(ink, 'hf') }
 ok(/ok: true/.test(JSON.stringify(inkCheck.final ?? inkCheck.inline ?? '')), 'and the starter passes the layout check');
 const rs: any = await rpc('tools/call', { name: 'read_skill', arguments: { name: 'known-face-reel' } });
 const rt: string = rs.result?.content?.[0]?.text ?? '';
-ok(rt.includes('templates/reel/') && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
+ok(rt.includes(join('templates', 'reel') + sep) && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
 
 // cancel: start an export and cancel it at once
 const ex = await rpc('tools/call', { name: 'export_for', arguments: { path: cutOut, platform: 'youtube', out: join(OUT, 'yt.mp4') } });

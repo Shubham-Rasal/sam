@@ -6,19 +6,18 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 let dir = '';
 vi.mock('electron', () => ({ app: { getPath: () => dir } }));
 
-import { getWaveformPeaksCached } from '../waveform-peaks';
+import { getWaveformChunk } from '../waveform-peaks';
 
 beforeEach(async () => {
   dir = await mkdtemp(path.join(os.tmpdir(), 'sam-waveform-'));
 });
 afterEach(() => rm(dir, { recursive: true, force: true }));
 
-async function peaksWith(stderr: string): Promise<number[]> {
+async function peaksWith(stderr: string): Promise<Float32Array> {
   const ffmpeg = path.join(dir, 'ffmpeg');
   await writeFile(ffmpeg, `#!/bin/sh\necho "${stderr}" >&2\nexit 1\n`);
   await chmod(ffmpeg, 0o755);
-  const clip = { trimStartSec: 0, trimEndSecExclusive: 1, timelineDurationSec: 1, barCount: 3 };
-  return getWaveformPeaksCached(ffmpeg, { filePath: ffmpeg, ...clip });
+  return getWaveformChunk(ffmpeg, ffmpeg, 0);
 }
 
 const savedFiles = () => readdir(path.join(dir, 'waveform-cache')).catch(() => []);
@@ -29,6 +28,6 @@ it('does not save a failed run as silence', async () => {
 });
 
 it('saves a flat waveform for a file without sound', async () => {
-  expect(await peaksWith('Output file does not contain any stream')).toEqual([0, 0, 0]);
+  expect(await peaksWith('Output file does not contain any stream')).toHaveLength(0);
   expect(await savedFiles()).toHaveLength(1);
 });

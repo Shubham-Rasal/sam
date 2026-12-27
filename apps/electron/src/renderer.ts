@@ -26,13 +26,7 @@ declare global {
       }>>;
       getFileUrl: (filePath: string) => string;
       getVideoDuration: (filePath: string) => Promise<number | null>;
-      getWaveformPeaks: (payload: {
-        filePath: string;
-        trimStartSec: number;
-        trimEndSecExclusive: number;
-        timelineDurationSec: number;
-        barCount: number;
-      }) => Promise<number[]>;
+      getWaveformChunk: (payload: { filePath: string; index: number }) => Promise<Float32Array>;
       detectSilence?: (payload: {
         filePath: string;
         noiseThresholdDb?: number;
@@ -119,6 +113,12 @@ declare global {
           selectedClipIds?: string[];
           aspectRatio?: string;
           mediaPaths?: string[];
+        }) => Promise<void>;
+        syncPlayhead?: (payload: {
+          currentTime: number;
+          selectedClipId?: string | null;
+          selectedTrackId?: string | null;
+          selectedClipIds?: string[];
         }) => Promise<void>;
         render: (
           spec: import('./editor/types').EditSpec,

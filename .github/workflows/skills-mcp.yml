@@ -60,12 +60,14 @@ jobs:
         shell: powershell
         run: |
           $ErrorActionPreference = 'Stop'
-          $install = npx tsx -e "import('./src/platform.ts').then((m) => console.log(JSON.stringify(m.installCommands())))" | ConvertFrom-Json
+          # From the build, not npx: npx cannot find tsx here, and PowerShell carries on without the commands.
+          $install = node -e "import('./dist/platform.js').then((m) => console.log(JSON.stringify(m.installCommands())))" | ConvertFrom-Json
+          if (-not $install.ffmpeg) { throw 'No install commands from dist/platform.js' }
           Invoke-Expression ($install.ffmpeg + ' --accept-source-agreements --accept-package-agreements')
           Invoke-Expression $install.whisper
           if (-not (Get-ChildItem "$HOME\.sam\models\*.bin" -ErrorAction SilentlyContinue)) { Invoke-Expression $install.model }
           hyperframes browser ensure
 
       - name: The whole test
-        run: npx tsx test/picture.ts && npx tsx test/e2e.ts
+        run: node --import tsx test/picture.ts && node --import tsx test/e2e.ts
         shell: bash

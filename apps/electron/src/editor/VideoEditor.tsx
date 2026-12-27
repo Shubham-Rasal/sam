@@ -14,7 +14,7 @@ import type { TimedComment } from '../shared/timed-comments';
 import { PlayerPanel } from './PlayerPanel';
 import { EditorTimelineThrottled } from './EditorTimelineThrottled';
 import { PlaybackSync } from './PlaybackSync';
-import { clearWaveformRendererCache } from './AudioWaveform';
+import { clearWaveformRendererCache, preloadPeaks } from './waveform-store';
 import { perfMark } from './perf-hooks';
 import { SpecPanel } from './SpecPanel';
 import { RenderPanel } from './RenderPanel';
@@ -119,6 +119,7 @@ import type {
   ColorGrade,
 } from './types';
 import {
+  getAudioClipWaveformTrimSeconds,
   isImageClip,
   isImageMediaPath,
   isAudioMediaPath,
@@ -138,6 +139,8 @@ const DEFAULT_STATIC_TIMELINE_DURATION_SEC = 5;
 
 /** Wait this long after the last edit before saving. */
 const AUTOSAVE_DELAY_MS = 1500;
+/** Lets an edit appear on screen before the copy for the agent's tools is made. */
+const SYNC_DELAY_MS = 30;
 const NO_IDS: Set<string> = new Set();
 
 /** An editing preference that is remembered between sessions. */
@@ -254,16 +257,31 @@ function parseTimecode(input: string): number | null {
   return seconds >= 0 ? seconds : null;
 }
 
-/** Everything a save writes, except the playhead: playback must not flash Save. */
-interface ProjectState {
+/** What the project file holds, apart from the library list and the playhead. */
+interface EditState {
   spec: EditSpec;
   playgroundSpec: EditSpec;
-  videoAssets: VideoAsset[];
   timelineZoom: number;
   inPoint: number | null;
   outPoint: number | null;
   aspectRatio: AspectRatioId;
   outputAudioGain: number;
+}
+
+/**
+ * Has nothing changed since `b`? A spec is never edited in place and undo brings back the same
+ * object, so comparing references is enough. Writing both out as text took longer than the edit.
+ */
+function sameEditState(a: EditState, b: EditState): boolean {
+  return (
+    a.spec === b.spec &&
+    a.playgroundSpec === b.playgroundSpec &&
+    a.timelineZoom === b.timelineZoom &&
+    a.inPoint === b.inPoint &&
+    a.outPoint === b.outPoint &&
+    a.aspectRatio === b.aspectRatio &&
+    a.outputAudioGain === b.outputAudioGain
+  );
 }
 
 /** Stable digest for project library list only (autosave assets without touching timeline). */
@@ -277,12 +295,6 @@ function computeAssetsDigest(videoAssets: VideoAsset[]): string {
     }))
     .sort((a, b) => a.path.localeCompare(b.path));
   return JSON.stringify(assets);
-}
-
-/** Timeline + UI dirty detection (excludes library list so asset-only edits don't require Save). */
-function computeRestDigest(state: Omit<ProjectState, 'videoAssets'>): string {
-  const { spec, playgroundSpec, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain } = state;
-  return JSON.stringify({ spec, playgroundSpec, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain });
 }
 
 export const VideoEditor: React.FC<VideoEditorProps> = ({
@@ -374,7 +386,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   /** Increment when workspace asset list has settled (or no scanner). */
   const [assetHydrationVersion, setAssetHydrationVersion] = useState(0);
   /** Baseline for Save / dirty UI: timeline + layout, not library list. */
-  const [lastSavedRestDigest, setLastSavedRestDigest] = useState<string | null>(null);
+  const [lastSavedEdit, setLastSavedEdit] = useState<EditState | null>(null);
   /** Baseline for library-only autosave (does not include timeline/spec). */
   const [lastSavedAssetsDigest, setLastSavedAssetsDigest] = useState<string | null>(null);
 
@@ -421,7 +433,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [aspectRatio, setAspectRatio] = useState<AspectRatioId>('16:9');
   /** Master output volume for preview and export (1 = 100%, same as Remotion gain multiplier). */
   const [outputAudioGain, setOutputAudioGain] = useState(1);
-  const projectDigestInputsRef = useRef<ProjectState>({
+  const editStateRef = useRef<EditState & { videoAssets: VideoAsset[] }>({
     spec: initialSpec,
     playgroundSpec: initialSpec,
     videoAssets: initialVideoAssets,
@@ -465,7 +477,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [editorLayoutResetSeq, setEditorLayoutResetSeq] = useState(0);
 
   useEffect(() => {
-    setLastSavedRestDigest(null);
+    setLastSavedEdit(null);
     setLastSavedAssetsDigest(null);
     setProjectHydrationVersion(0);
     setAssetHydrationVersion(0);
@@ -657,39 +669,21 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const activeScrubTime = previewTimeline === 'playground' ? playgroundCurrentTime : currentTimeState;
   const currentTime = hasPlayer && isPlaying ? livePlaybackForHooks : activeScrubTime;
 
-  useLayoutEffect(() => {
-    projectDigestInputsRef.current = {
-      spec,
-      playgroundSpec,
-      videoAssets,
-      timelineZoom,
-      inPoint,
-      outPoint,
-      aspectRatio,
-      outputAudioGain,
-    };
-  }, [spec, playgroundSpec, videoAssets, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain]);
-
-  const currentRestDigest = useMemo(
-    () =>
-      computeRestDigest({
-        spec,
-        playgroundSpec,
-        timelineZoom,
-        inPoint,
-        outPoint,
-        aspectRatio,
-        outputAudioGain,
-      }),
+  const editState = useMemo<EditState>(
+    () => ({ spec, playgroundSpec, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain }),
     [spec, playgroundSpec, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain]
   );
 
+  useLayoutEffect(() => {
+    editStateRef.current = { ...editState, videoAssets };
+  }, [editState, videoAssets]);
+
   const hasUnsavedChanges =
     workspaceFolder != null &&
-    lastSavedRestDigest !== null &&
+    lastSavedEdit !== null &&
     projectHydrationVersion > 0 &&
     assetHydrationVersion > 0 &&
-    currentRestDigest !== lastSavedRestDigest;
+    !sameEditState(editState, lastSavedEdit);
 
   const currentAssetsDigest = useMemo(() => computeAssetsDigest(videoAssets), [videoAssets]);
 
@@ -702,15 +696,15 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   useLayoutEffect(() => {
     if (!workspaceFolder || projectHydrationVersion === 0 || assetHydrationVersion === 0) return;
-    const inputs = projectDigestInputsRef.current;
-    setLastSavedRestDigest(computeRestDigest(inputs));
+    const inputs = editStateRef.current;
+    setLastSavedEdit(inputs);
     setLastSavedAssetsDigest(computeAssetsDigest(inputs.videoAssets));
   }, [workspaceFolder, projectHydrationVersion, assetHydrationVersion]);
 
   const writeProject = useCallback(async () => {
     if (!workspaceFolder || !window.electronAPI?.editor?.saveProject) return;
     // Remember what is being written: edits made while it is written are still unsaved afterwards.
-    const inputs = projectDigestInputsRef.current;
+    const inputs = editStateRef.current;
     const state: SavedProjectState = {
       version: SAVED_STATE_VERSION,
       savedAt: new Date().toISOString(),
@@ -719,16 +713,14 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     };
     const result = await window.electronAPI.editor.saveProject(workspaceFolder, state);
     if (!result?.success) throw new Error(result?.error ?? 'The project could not be written');
-    setLastSavedRestDigest(computeRestDigest(inputs));
+    setLastSavedEdit(inputs);
     setLastSavedAssetsDigest(computeAssetsDigest(inputs.videoAssets));
   }, [workspaceFolder]);
 
   const handleSave = useCallback(async () => {
-    if (lastSavedRestDigest === null) return;
-    const now = projectDigestInputsRef.current;
-    if (computeRestDigest(now) === lastSavedRestDigest && computeAssetsDigest(now.videoAssets) === lastSavedAssetsDigest) {
-      return;
-    }
+    if (lastSavedEdit === null) return;
+    const now = editStateRef.current;
+    if (sameEditState(now, lastSavedEdit) && computeAssetsDigest(now.videoAssets) === lastSavedAssetsDigest) return;
     setIsSaving(true);
     try {
       await writeProject();
@@ -738,7 +730,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     } finally {
       setIsSaving(false);
     }
-  }, [lastSavedRestDigest, lastSavedAssetsDigest, writeProject]);
+  }, [lastSavedEdit, lastSavedAssetsDigest, writeProject]);
 
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
@@ -749,7 +741,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       void handleSaveRef.current();
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(t);
-  }, [hasUnsavedChanges, currentRestDigest]);
+  }, [hasUnsavedChanges, editState]);
 
   // Do not wait for the timer when the app loses focus, closes, or leaves this project.
   const hasUnsavedChangesRef = useRef(false);
@@ -887,14 +879,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const specRef = useRef(spec);
   specRef.current = spec;
   const agentSyncRef = useRef({
-    workspaceFolder: null as string | null,
     currentTime: 0,
     selectedClipId: null as string | null,
     selectedTrackId: null as string | null,
     selectedClipIds: new Set<string>(),
   });
   agentSyncRef.current = {
-    workspaceFolder,
     currentTime,
     selectedClipId,
     selectedTrackId,
@@ -952,6 +942,20 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       for (const a of s.audioClips ?? []) void probeDuration(a.audioPath);
     }
   }, [spec, playgroundSpec]);
+
+  // Have the waveforms ready before someone zooms or scrolls to them.
+  useEffect(() => {
+    if (!loaded || !handEditing) return;
+    const t = setTimeout(() => {
+      void preloadPeaks(
+        (spec.audioClips ?? []).map((a) => {
+          const { trimStartSec, trimEndSecExclusive } = getAudioClipWaveformTrimSeconds(a);
+          return { filePath: a.audioPath, from: trimStartSec, to: trimEndSecExclusive };
+        })
+      );
+    }, 500);
+    return () => clearTimeout(t);
+  }, [loaded, handEditing, spec.audioClips]);
 
   const handleSeek = useCallback(
     (time: number) => {
@@ -1937,31 +1941,64 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     })();
   }, [firstRun, readyForFirstRun, appendToCut]);
 
-  // Sync spec to OpenCode bridge for tool access (retry on "No handler" race at startup)
+  // Keep the editor bridge (what the agent's tools read) up to date. The whole edit is only sent when
+  // it changed, and just after the change is on screen; the playhead alone is a few bytes.
+  const bridgeContext = useMemo(
+    () => ({ workspaceFolder, aspectRatio, mediaPaths }),
+    [workspaceFolder, aspectRatio, mediaPaths]
+  );
+  const bridgeContextRef = useRef(bridgeContext);
+  bridgeContextRef.current = bridgeContext;
+  const syncedRef = useRef<{ spec: EditSpec; context: typeof bridgeContext } | null>(null);
+  const syncToBridge = useCallback(async () => {
+    const api = window.electronAPI?.editor?.syncSpec;
+    if (!api) return;
+    const now = agentSyncRef.current;
+    const current = store.getSpec();
+    const context = bridgeContextRef.current;
+    if (syncedRef.current?.spec === current && syncedRef.current.context === context) return;
+    const sent = { spec: current, context };
+    syncedRef.current = sent;
+    const payload = {
+      spec: current,
+      currentTime: now.currentTime,
+      selectedClipId: now.selectedClipId,
+      selectedTrackId: now.selectedTrackId,
+      selectedClipIds: Array.from(now.selectedClipIds),
+      ...context,
+    };
+    for (let tries = 3; ; tries--) {
+      try {
+        await api(payload);
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        // The handler may not be registered yet right after the app starts.
+        if (tries > 0 && msg.includes('No handler registered')) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          continue;
+        }
+        if (syncedRef.current === sent) syncedRef.current = null;
+        throw err;
+      }
+    }
+  }, [store]);
   useEffect(() => {
-    const sync = (retries = 3) => {
-      const api = window.electronAPI?.editor?.syncSpec;
-      if (!api) return;
-      api({
-        spec,
+    const t = setTimeout(() => {
+      syncToBridge().catch((err) => console.warn('[VideoEditor] syncSpec failed:', err));
+    }, SYNC_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [spec, bridgeContext, syncToBridge]);
+  useEffect(() => {
+    void window.electronAPI?.editor
+      ?.syncPlayhead?.({
         currentTime,
-        workspaceFolder,
         selectedClipId,
         selectedTrackId,
         selectedClipIds: Array.from(selectedClipIds),
-        aspectRatio,
-        mediaPaths,
-      }).catch((err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (retries > 0 && msg.includes('No handler registered')) {
-          setTimeout(() => sync(retries - 1), 200);
-        } else {
-          console.warn('[VideoEditor] syncSpec failed:', msg);
-        }
-      });
-    };
-    sync();
-  }, [spec, currentTime, workspaceFolder, selectedClipId, selectedTrackId, selectedClipIds, aspectRatio, mediaPaths]);
+      })
+      .catch(() => undefined);
+  }, [currentTime, selectedClipId, selectedTrackId, selectedClipIds]);
 
   // Apply edits from OpenCode tools (agent:apply_edit); optional requestId → sync + metrics ack to main
   useEffect(() => {
@@ -1988,15 +2025,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             await api.agent.reportApplyEditResult({ requestId, ok: false, error: err ?? 'Edit failed' });
             return;
           }
-          const sync = agentSyncRef.current;
-          await api.editor.syncSpec({
-            spec: store.getSpec(),
-            currentTime: sync.currentTime,
-            workspaceFolder: sync.workspaceFolder,
-            selectedClipId: sync.selectedClipId,
-            selectedTrackId: sync.selectedTrackId,
-            selectedClipIds: Array.from(sync.selectedClipIds),
-          });
+          await syncToBridge();
           const metrics = computeSpecMetrics(store.getSpec());
           await api.agent.reportApplyEditResult({ requestId, ok: true, ...metrics, ...extras });
         };
@@ -2391,6 +2420,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     pushAgentSnapshot,
     agentUndo,
     commit,
+    syncToBridge,
   ]);
 
   // Surface intermediate assets produced by agent tools (extract_frame, extract_video_clip)
