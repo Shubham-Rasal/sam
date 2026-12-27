@@ -126,10 +126,10 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
   // Migrate textClips: add trackId if missing; picture layout (previewX/Y) from legacy fields
   const migratedTextClips: TextClip[] = allTextClips.map((tc) => {
     const legacy = tc as TextClip & { trackId?: string };
-    return migrateTextClipToPreviewLayout({
-      ...tc,
-      trackId: legacy.trackId ?? firstTextTrackId,
-    });
+    // Like clips above: a caption that is already current keeps its object, and so its rendering.
+    return migrateTextClipToPreviewLayout(
+      legacy.trackId != null ? tc : { ...tc, trackId: firstTextTrackId }
+    );
   });
 
   return {

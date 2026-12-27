@@ -21,7 +21,7 @@ import {
 } from './services/project-file';
 import { startTheme, windowBackground } from './services/theme-service';
 import { parseByteRange } from './services/byte-range';
-import { getWaveformPeaksCached } from './services/waveform-peaks';
+import { getWaveformChunk } from './services/waveform-peaks';
 import { detectSilenceRegions } from './services/silence-detection';
 import { makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
 import type { EditSpec, ProjectFontEntry } from './editor/types';
@@ -854,20 +854,8 @@ function registerIpcHandlers() {
       : 'ffprobe';
   ffmpeg.setFfprobePath(ffprobePath);
 
-  ipcMain.handle(
-    'audio:getWaveformPeaks',
-    async (
-      _e,
-      payload: {
-        filePath: string;
-        trimStartSec: number;
-        trimEndSecExclusive: number;
-        timelineDurationSec: number;
-        barCount: number;
-      }
-    ) => {
-      return getWaveformPeaksCached(ffmpegPath, payload);
-    }
+  ipcMain.handle('audio:getWaveformChunk', (_e, payload: { filePath: string; index: number }) =>
+    getWaveformChunk(ffmpegPath, payload.filePath, payload.index)
   );
 
   ipcMain.handle('audio:detectSilence', async (_e, payload: {
@@ -938,6 +926,26 @@ function registerIpcHandlers() {
         selectedClipIds: payload.selectedClipIds ?? [],
         ...(payload.aspectRatio && { aspectRatio: payload.aspectRatio }),
         ...(payload.mediaPaths && { mediaPaths: payload.mediaPaths }),
+      });
+    }
+  );
+
+  ipcMain.handle(
+    'editor:playhead:sync',
+    (
+      _event,
+      payload: {
+        currentTime: number;
+        selectedClipId?: string | null;
+        selectedTrackId?: string | null;
+        selectedClipIds?: string[];
+      }
+    ) => {
+      updateBridgeState({
+        currentTime: payload.currentTime,
+        selectedClipId: payload.selectedClipId ?? null,
+        selectedTrackId: payload.selectedTrackId ?? null,
+        selectedClipIds: payload.selectedClipIds ?? [],
       });
     }
   );
@@ -1459,21 +1467,27 @@ function registerIpcHandlers() {
             message: 'Starting video render (the first export also downloads a 90 MB renderer)…',
           });
 
+          const chromiumOptions = {
+            disableWebSecurity: true,
+            // Draw on the GPU. Without this the renderer paints every frame on the CPU.
+            ...(process.platform === 'darwin' && { gl: 'angle' as const }),
+          };
           const composition = await selectComposition({
             serveUrl,
             id: 'main',
             inputProps,
+            chromiumOptions,
           });
 
           await renderMedia({
             serveUrl,
             composition,
             codec: 'h264',
+            // Same quality target (CRF) as the default preset, with far less work per frame.
+            x264Preset: 'veryfast',
             outputLocation: outputPath,
             inputProps,
-            chromiumOptions: {
-              disableWebSecurity: true,
-            },
+            chromiumOptions,
             cancelSignal,
             onProgress: ({ progress }) => {
               const pct = Math.min(99, 12 + Math.round(progress * 87));

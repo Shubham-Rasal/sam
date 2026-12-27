@@ -31,7 +31,8 @@ interface CommonProps {
   onItemMouseDown: (e: React.MouseEvent, id: string, handle: ItemHandle) => void;
   onItemContextMenu: (e: React.MouseEvent, id: string) => void;
   onItemFocusSelect: (id: string) => void;
-  transferPayload: (() => TimelineClipTransferPayload) | null;
+  /** Never changes between renders, so items are only drawn again when they themselves change. */
+  transferPayload: ((kind: ItemKind, id: string) => TimelineClipTransferPayload | null) | null;
 }
 
 function itemFrame(
@@ -85,7 +86,17 @@ function TrimHandles({ id, width, onItemMouseDown }: { id: string; width: number
   );
 }
 
-function TransferHandle({ payload, width }: { payload: CommonProps['transferPayload']; width: number }) {
+function TransferHandle({
+  payload,
+  kind,
+  id,
+  width,
+}: {
+  payload: CommonProps['transferPayload'];
+  kind: ItemKind;
+  id: string;
+  width: number;
+}) {
   if (!payload || width < 64) return null;
   return (
     <button
@@ -98,7 +109,9 @@ function TransferHandle({ payload, width }: { payload: CommonProps['transferPayl
       onMouseDown={(e) => e.stopPropagation()}
       onDragStart={(e) => {
         e.stopPropagation();
-        e.dataTransfer.setData(TIMELINE_CLIP_TRANSFER_MIME, serializeTimelineClipTransfer(payload()));
+        const data = payload(kind, id);
+        if (!data) return;
+        e.dataTransfer.setData(TIMELINE_CLIP_TRANSFER_MIME, serializeTimelineClipTransfer(data));
         e.dataTransfer.effectAllowed = 'copyMove';
       }}
     >
@@ -111,7 +124,7 @@ const speedLabel = (speed: number | undefined) =>
   speed != null && speed !== 1 ? <span className="editor-timeline-speed-badge">{Number(speed.toFixed(2))}×</span> : null;
 
 export const VideoItem = React.memo(function VideoItem(
-  props: CommonProps & { clip: Clip; visibleFromSec: number; visibleToSec: number }
+  props: CommonProps & { clip: Clip; visibleFromPx: number; visibleToPx: number }
 ) {
   const { clip, pps, clipHeightPx } = props;
   const length = getClipTimelineDurationSec(clip);
@@ -142,8 +155,8 @@ export const VideoItem = React.memo(function VideoItem(
             pixelsPerSourceSecond={pps / speed}
             widthPx={width}
             heightPx={clipHeightPx}
-            visibleFromPx={(props.visibleFromSec - clip.timelineStart) * pps}
-            visibleToPx={(props.visibleToSec - clip.timelineStart) * pps}
+            visibleFromPx={props.visibleFromPx}
+            visibleToPx={props.visibleToPx}
           />
         )
       )}
@@ -160,7 +173,7 @@ export const VideoItem = React.memo(function VideoItem(
           title={`${transition.type.replace(/_/g, ' ')} into the next clip, ${transition.durationSeconds ?? 0.5}s`}
         />
       )}
-      <TransferHandle payload={props.transferPayload} width={width} />
+      <TransferHandle payload={props.transferPayload} kind="video" id={clip.id} width={width} />
       <TrimHandles id={clip.id} width={width} onItemMouseDown={props.onItemMouseDown} />
     </div>
   );
@@ -210,7 +223,7 @@ export const AudioItem = React.memo(function AudioItem(
           {name}
         </span>
       )}
-      <TransferHandle payload={props.transferPayload} width={width} />
+      <TransferHandle payload={props.transferPayload} kind="audio" id={clip.id} width={width} />
       <TrimHandles id={clip.id} width={width} onItemMouseDown={props.onItemMouseDown} />
       {width >= 48 &&
         (['left', 'right'] as Edge[]).map((edge) => (
@@ -240,7 +253,7 @@ export const TextItem = React.memo(function TextItem(props: CommonProps & { clip
   return (
     <div {...frame}>
       {width >= 24 && <span className="editor-timeline-text-clip-label">{label}</span>}
-      <TransferHandle payload={props.transferPayload} width={width} />
+      <TransferHandle payload={props.transferPayload} kind="text" id={clip.id} width={width} />
       <TrimHandles id={clip.id} width={width} onItemMouseDown={props.onItemMouseDown} />
     </div>
   );
