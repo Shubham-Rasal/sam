@@ -12,7 +12,7 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 
 - Drop in footage, say what you want, and the agent makes the first cut
 - Press **M** while watching to comment on that moment, or **Shift**-drag the bar to comment on a stretch. The comments go to the agent with their times
-- **Edit by hand** opens the full timeline when you want it
+- **Edit by hand** (experimental) opens the full timeline. Turn it on in **Settings > General**
 - Light and dark mode: follow the Mac, or pick one in **Settings > General** or with the button under your videos
 
 ### Timeline Editor

@@ -6087,6 +6087,12 @@ svg.sam-provider-mark--codex {
   border-top: 1px solid var(--s-line);
 }
 
+.sam-settings h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--s-text);
+}
+
 .sam-field {
   display: flex;
   align-items: center;
