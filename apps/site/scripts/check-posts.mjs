@@ -62,7 +62,7 @@ for (const slug of asked.length ? asked : all) {
   const inner = [...body.matchAll(/(?:\]\(|href[=:]\s*")\/blog\/([a-z0-9-]+)/g)].map((x) => x[1]);
   for (const l of new Set(inner)) if (!topics.has(l)) errs.push(`links to unknown guide ${l}`); else if (l === slug) errs.push("links to itself");
   if (new Set(inner).size < 3) errs.push(`only ${new Set(inner).size} links to other guides (3+)`);
-  const outer = new Set([...body.replace(/```[\s\S]*?```/g, "").matchAll(/https?:\/\/[^\s)"'<>]+/g)].map((x) => x[0]).filter((u) => !u.includes("sam.shubhamrasal.com")));
+  const outer = new Set([...body.replace(/```[\s\S]*?```/g, "").matchAll(/https?:\/\/[^\s)"'<>]+/g)].map((x) => x[0]).filter((u) => !u.includes("samedits.dev")));
   if (outer.size < 2) errs.push(`only ${outer.size} outside sources (2+)`);
   for (const [s, o] of sh) {
     if (s === slug) continue;

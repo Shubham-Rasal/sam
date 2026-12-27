@@ -49,7 +49,7 @@ licence or copyright: clipping someone else's video needs permission.
 ## What is true about Sam (don't go beyond this)
 
 - Sam is a video editor you talk to, in two forms. **MCP:** added to Claude Code, Codex, Cursor, Antigravity or OpenCode with
-  `npx -y https://sam.shubhamrasal.com/sam-mcp.tgz`. Free, no login, runs on your computer. Needs Node 22.19+,
+  `npx -y https://samedits.dev/sam-mcp.tgz`. Free, no login, runs on your computer. Needs Node 22.19+,
   ffmpeg, whisper.cpp with a model, and HyperFrames for graphics; its `sam_status` tool checks them. You pay only for the agent you use.
 - It can: transcribe with word timings, cut ranges on whole words, tighten pauses, punch in, crop to vertical around the face, grade,
   denoise and level the voice to -14 LUFS, add captions, graphics and sound effects, find stock b-roll, screenshot web pages
@@ -96,7 +96,7 @@ Numbers and texts in these tools are rules of thumb where they say so. Don't quo
 <SrtMaker />  <FillerWords />  <TranscriptCut />
 <HookBuilder topic="home coffee" />            {/* a short noun phrase */}
 <FfmpegBuilder op="compress" />                {/* trim, vertical, compress, subtitles, extract, mute, join, speed, gif, loudness */}
-<McpConfig name="sam" command="npx" args={["-y", "https://sam.shubhamrasal.com/sam-mcp.tgz"]} env={{ KEY: "value" }} />   {/* setup for five agents, any local MCP server */}
+<McpConfig name="sam" command="npx" args={["-y", "https://samedits.dev/sam-mcp.tgz"]} env={{ KEY: "value" }} />   {/* setup for five agents, any local MCP server */}
 <Picker questions={[{ q: "Do you type commands?", options: [{ label: "Yes", points: { a: 1 } }, { label: "No", points: { b: 1 } }] }]} results={{ a: { title: "FFmpeg", body: "Free." }, b: { title: "Sam", body: "Ask in words.", href: "/" } }} />
 <Checklist title="A title used nowhere else" items={["Captions checked", "Sound level"]} />
 <DataTable columns={["Tool", "Price", "Free"]} rows={[["FFmpeg", "$0", true]]} filterBy="Free" note="Checked December 2026." />   {/* sortable, filterable */}
