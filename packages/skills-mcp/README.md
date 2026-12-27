@@ -8,7 +8,7 @@ It uses two MCP extensions:
 
 - **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `talking-cut`,
   `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `motion-film`,
-  `cinetic`, `manim-film`, `sketch-slides`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
+  `cinetic`, `manim-film`, `sketch-slides`, `comic-ink`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
   installing the server installs the skills. In Claude Code they appear as `sam:<skill>`.
 - **Tasks** (`io.modelcontextprotocol/tasks`): transcribing, cutting, checking and rendering return a task
   right away and run in the background; Claude Code polls them and shows progress in `/tasks`. Clients
@@ -121,6 +121,12 @@ a finished 10-second film about JEPA in `skills/manim-film/templates/manim`. It 
 The `sketch-slides` skill makes Excalidraw-style slides that a pencil draws stroke by stroke, rendered with HyperFrames.
 The kit is in `skills/sketch-slides/templates/sketch`; you write the pages in `slides.js`. It follows
 Excalidraw's own numbers for lines, hatching, corners and arrowheads, and bundles its font, Excalifont.
+
+## Comic-ink films
+
+The `comic-ink` skill makes vertical films in a hand-inked comic look: illustrated inserts, retro window cards on grid paper,
+torn stickers and a glitch to an end card. The kit in `skills/comic-ink/templates/comic-ink` is plain Python that writes a
+HyperFrames project. It comes with a starter and three finished films. Its fonts load from Google Fonts.
 
 ## Develop
 
