@@ -20,7 +20,7 @@ Sam runs on Mac, Windows and Linux, and does not need the Sam Mac app. On a Mac 
 Linux, one command sets it up:
 
 ```bash
-curl -fsSL https://sam.shubhamrasal.com/install.sh | bash
+curl -fsSL https://samedits.dev/install.sh | bash
 ```
 
 It adds only what is missing (Node, `ffmpeg`, `whisper-cpp`, a 574 MB speech model, HyperFrames), then connects Sam to
@@ -51,11 +51,11 @@ npm i -g hyperframes
 Add Sam to your agent. There is no login:
 
 ```bash
-claude mcp add sam -s user -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+claude mcp add sam -s user -- npx -y https://samedits.dev/sam-mcp.tgz
 ```
 
 ```bash
-codex mcp add sam -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+codex mcp add sam -- npx -y https://samedits.dev/sam-mcp.tgz
 ```
 
 Any other client that runs local MCP servers takes the same `npx -y …` command.

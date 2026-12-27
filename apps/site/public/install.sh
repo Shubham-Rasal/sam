@@ -2,13 +2,13 @@
 # Sets up Sam on a Mac or Linux: the free video tools, the speech model, and the connection to Claude Code and Codex.
 # Safe to run again: it only adds what is missing. No sudo, no login, no tracking.
 #
-#   curl -fsSL https://sam.shubhamrasal.com/install.sh | bash
-#   curl -fsSL https://sam.shubhamrasal.com/install.sh | bash -s -- --check    (only report, change nothing)
+#   curl -fsSL https://samedits.dev/install.sh | bash
+#   curl -fsSL https://samedits.dev/install.sh | bash -s -- --check    (only report, change nothing)
 #
 # Settings: SAM_HOME (default ~/.sam), SAM_WHISPER_MODEL (use a model you already have).
 set -euo pipefail
 
-MCP_URL="${SAM_MCP_URL:-https://sam.shubhamrasal.com/sam-mcp.tgz}"
+MCP_URL="${SAM_MCP_URL:-https://samedits.dev/sam-mcp.tgz}"
 SAM_DIR="${SAM_HOME:-$HOME/.sam}"
 # Ready-made whisper.cpp for Linux without Homebrew. The same list is in packages/skills-mcp/src/platform.ts.
 WHISPER_URL="https://github.com/ggml-org/whisper.cpp/releases/download/b5907"
@@ -153,7 +153,7 @@ main() {
   OS="$(uname -s)"
   case "$OS" in
     Darwin | Linux) ;;
-    *) stop "This installer is for Mac and Linux. On Windows, paste the message at https://sam.shubhamrasal.com/#agent into your agent." ;;
+    *) stop "This installer is for Mac and Linux. On Windows, paste the message at https://samedits.dev/#agent into your agent." ;;
   esac
 
   # These folders are not on the PATH of every shell.
@@ -194,7 +194,7 @@ main() {
   AGENTS=0
   connect claude "Claude Code" -s user
   connect codex "Codex"
-  [ "$AGENTS" -gt 0 ] || echo "  note     no Claude Code or Codex here. For other agents, see https://sam.shubhamrasal.com/#agent"
+  [ "$AGENTS" -gt 0 ] || echo "  note     no Claude Code or Codex here. For other agents, see https://samedits.dev/#agent"
 
   if [ -n "$CHECK" ]; then
     if [ "$MISSING" -eq 0 ]; then say "Everything is in place."; else say "$MISSING missing. Run this without --check to add them."; fi
