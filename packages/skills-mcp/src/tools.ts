@@ -15,10 +15,11 @@ import { errorResult, runJob, type CallToolResult } from './tasks.js';
 
 const OVERLAY_KIT = join(SKILLS_DIR, 'explainer-graphics', 'templates', 'overlay_kit.py');
 /** Whole starter projects that new_project can put in work/: template name -> folder it becomes. */
-const TEMPLATES = { 'known-face-reel': 'reel', cinetic: 'cinetic' } as const;
+const TEMPLATES = { 'known-face-reel': 'reel', cinetic: 'cinetic', 'sketch-slides': 'sketch' } as const;
 const TEMPLATE_START = {
   'known-face-reel': 'Read its README.md, then npm install there.',
   cinetic: 'Set up its Python environment as the cinetic skill says.',
+  'sketch-slides': 'Write your pages in slides.js as the sketch-slides skill says; there is nothing to install.',
 } as const;
 
 const text = (t: string, structured?: Record<string, unknown>): CallToolResult => ({
@@ -195,7 +196,7 @@ export function registerTools(mcp: McpServer) {
         name: z.string().regex(/^[\w .-]+$/).describe('Short folder name, e.g. "rsa-explainer"'),
         sources: z.array(z.string()).default([]).describe('The clips this video is made from. Leave out for a film made from scratch (motion-film).'),
         root: z.string().optional().describe('Where to create it. Default: a sam/ folder next to the first source, or ~/Movies/sam when there is no source.'),
-        template: z.enum(Object.keys(TEMPLATES) as [keyof typeof TEMPLATES]).optional().describe('Start from a ready-made project: "known-face-reel" puts the Remotion reel in work/reel, "cinetic" puts the Cinetic film kit in work/cinetic (read that skill first). An existing copy is left alone.'),
+        template: z.enum(Object.keys(TEMPLATES) as [keyof typeof TEMPLATES]).optional().describe('Start from a ready-made project: "known-face-reel" puts the Remotion reel in work/reel, "cinetic" puts the Cinetic film kit in work/cinetic, "sketch-slides" puts the hand-drawn slide kit in work/sketch (read that skill first). An existing copy is left alone.'),
       }),
     },
     async ({ name, sources, root, template }) => {
