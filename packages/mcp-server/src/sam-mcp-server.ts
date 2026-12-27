@@ -14,7 +14,7 @@ import {
   CallToolRequestSchema,
   ListToolsRequestSchema,
 } from '@modelcontextprotocol/sdk/types.js';
-import { TOOLS, executeTool } from '../../../apps/electron/src/mcp/tools';
+import { TOOLS, callTool } from '../../../apps/electron/src/mcp/tools';
 
 const BRIDGE = process.env.SAM_BRIDGE_URL ?? 'http://127.0.0.1:7824';
 
@@ -53,8 +53,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args = {} } = request.params;
   try {
-    const result = await executeTool(name, args as Record<string, unknown>, bridgeFetch);
-    return { content: [{ type: 'text' as const, text: result }] };
+    return { content: await callTool(name, args as Record<string, unknown>, bridgeFetch) };
   } catch (err) {
     return {
       content: [{ type: 'text' as const, text: err instanceof Error ? err.message : String(err) }],

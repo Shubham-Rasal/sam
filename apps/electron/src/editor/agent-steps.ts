@@ -59,6 +59,13 @@ const LABELS: Record<string, Label | ((i: Input) => Label)> = {
   trim_audio_clip: ['Trimming the sound', 'Trimmed the sound'],
   remove_silence: ['Removing silences', 'Removed silences'],
   transcribe_clip: ['Transcribing speech', 'Transcribed speech'],
+  preview_frame: (i) => {
+    const times = Array.isArray(i.times) ? i.times : [];
+    const when = times.length > 1 ? `${times.length} moments` : at(times[0]);
+    return [add('Checking the video', 'at', when), add('Checked the video', 'at', when)];
+  },
+  list_fonts: ['Looking at the fonts', 'Looked at the fonts'],
+  add_font: (i) => [`Adding the font ${file(i.path)}`.trim(), `Added the font ${file(i.path)}`.trim()],
   extract_frame: (i) => {
     const what = [at(i.timeSeconds), file(i.path)].filter(Boolean).join(' of ') || 'a picture';
     return [`Looking at ${what}`, `Looked at ${what}`];
@@ -126,6 +133,7 @@ const MANY: Record<string, string> = {
   add_text_clip: 'Added # texts',
   update_text_clip: 'Changed # texts',
   delete_text_clip: 'Deleted # texts',
+  add_font: 'Added # fonts',
   add_caption: 'Added # captions',
   add_overlay: 'Added # overlays',
   set_clip_speed: 'Changed # speeds',

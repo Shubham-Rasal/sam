@@ -4,6 +4,24 @@
  */
 import type { Tool } from '@modelcontextprotocol/sdk/types.js';
 import { compactTimeline } from './compact-timeline';
+import { CAPTION_STYLE_IDS, TEXT_UPDATE_FIELDS } from '../shared/text-style';
+
+/** The look of text, shared by every tool that adds some. */
+const TEXT_LOOK = {
+  align: { type: 'string', enum: ['left', 'center', 'right'] },
+  fontSize: { type: 'number', description: 'Font size in pixels (default 48) of a 1280 × 720 frame, 720 × 1280 when vertical, 1080 × 1080 when square. Exports scale it up' },
+  fontFamilyId: {
+    type: 'string',
+    description: 'Name of any font installed on this computer or added to the project, e.g. "Didot", "Baskerville", "Avenir Next". list_fonts shows them',
+  },
+  fontWeight: { type: 'number', description: '100 (thin) to 900 (black). Overrides the preset' },
+  italic: { type: 'boolean' },
+  letterSpacing: { type: 'number', description: 'Space between letters in em, e.g. 0.12. Overrides the preset' },
+  lineHeight: { type: 'number', description: 'Multiple of the font size, e.g. 1.1' },
+  captionStyle: { type: 'string', enum: CAPTION_STYLE_IDS, description: 'Visual style preset' },
+  textColor: { type: 'string', description: 'Hex or CSS color for the text (e.g. "#ff0000"). Overrides the preset' },
+  highlightColor: { type: 'string', description: 'Hex or CSS color behind the text. Overrides the preset' },
+};
 
 export const TOOLS: Tool[] = [
   // ─── Timeline queries ────────────────────────────────────────────────────
@@ -295,16 +313,7 @@ export const TOOLS: Tool[] = [
           },
         },
         position: { type: 'string', enum: ['top', 'center', 'bottom'] },
-        align: { type: 'string', enum: ['left', 'center', 'right'] },
-        fontSize: { type: 'number', description: 'Font size in pixels (default 48)' },
-        captionStyle: {
-          type: 'string',
-          enum: ['default', 'subtitles', 'bubble', 'minimal', 'outline', 'karaoke', 'neon', 'marker', 'gradient', 'glass', 'sticker', 'comic', 'cinematic', 'brand-bold', 'gold-pop', 'cta-pill', 'vintage', 'lower-third'],
-          description: 'Visual style preset for the text clip',
-        },
-        textColor: { type: 'string', description: 'Hex or CSS color override for text (e.g. "#ff0000"). Overrides preset color.' },
-        highlightColor: { type: 'string', description: 'Hex or CSS color override for background/highlight. Overrides preset background.' },
-        fontFamilyId: { type: 'string', description: 'Built-in font stack id or project font id' },
+        ...TEXT_LOOK,
         previewX: { type: 'number', description: 'Horizontal center position 0–100 (%). Default center.' },
         previewY: { type: 'number', description: 'Vertical center position 0–100 (%). Default center.' },
         previewScale: { type: 'number', description: 'Uniform scale multiplier (1 = default size)' },
@@ -324,12 +333,16 @@ export const TOOLS: Tool[] = [
   },
   {
     name: 'update_text_clip',
-    description: 'Update a text clip. Supported update fields: text, start, end, mode, position, align, fontSize, captionStyle, textColor, highlightColor, fontFamilyId, previewX, previewY, previewScale, animation, words.',
+    description: 'Change a text clip. Only the fields given change; null takes a style setting away again.',
     inputSchema: {
       type: 'object',
       properties: {
         textClipId: { type: 'string', description: 'ID of the text clip' },
-        updates: { type: 'object', additionalProperties: true, description: 'Partial TextClip fields. Style fields: captionStyle, textColor, highlightColor, fontFamilyId, fontSize, align, position, previewX, previewY, previewScale, animation.' },
+        updates: {
+          type: 'object',
+          additionalProperties: true,
+          description: `Any of ${TEXT_UPDATE_FIELDS.join(', ')}. They mean the same as in add_text_clip.`,
+        },
       },
       required: ['textClipId', 'updates'],
       additionalProperties: false,
@@ -346,6 +359,23 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'list_fonts',
+    description:
+      'Fonts that text can use: recommended ones with what they suit, fonts added to the project, and everything else installed. Pass a name as fontFamilyId.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+  },
+  {
+    name: 'add_font',
+    description:
+      'Add a font file (.ttf, .otf, .woff, .woff2) to the project, for a font that is not installed. Returns the fontFamilyId to use. The file is copied into the project.',
+    inputSchema: {
+      type: 'object',
+      properties: { path: { type: 'string', description: 'Absolute path to the font file' } },
+      required: ['path'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'add_caption',
     description: 'Add a caption (subtitle-style text) at a timeline range. Supports style presets and custom colors.',
     inputSchema: {
@@ -355,16 +385,7 @@ export const TOOLS: Tool[] = [
         start: { type: 'number', description: 'Start time in timeline seconds' },
         end: { type: 'number', description: 'End time in timeline seconds' },
         position: { type: 'string', enum: ['top', 'center', 'bottom'] },
-        align: { type: 'string', enum: ['left', 'center', 'right'] },
-        fontSize: { type: 'number', description: 'Font size in pixels' },
-        captionStyle: {
-          type: 'string',
-          enum: ['default', 'subtitles', 'bubble', 'minimal', 'outline', 'karaoke', 'neon', 'marker', 'gradient', 'glass', 'sticker', 'comic', 'cinematic', 'brand-bold', 'gold-pop', 'cta-pill', 'vintage', 'lower-third'],
-          description: 'Visual style preset',
-        },
-        textColor: { type: 'string', description: 'Hex or CSS color override for text' },
-        highlightColor: { type: 'string', description: 'Hex or CSS color override for background' },
-        fontFamilyId: { type: 'string', description: 'Font family id' },
+        ...TEXT_LOOK,
       },
       required: ['text', 'start', 'end'],
       additionalProperties: false,
@@ -380,16 +401,7 @@ export const TOOLS: Tool[] = [
         text: { type: 'string' },
         start: { type: 'number' },
         end: { type: 'number' },
-        align: { type: 'string', enum: ['left', 'center', 'right'] },
-        fontSize: { type: 'number', description: 'Font size in pixels' },
-        captionStyle: {
-          type: 'string',
-          enum: ['default', 'subtitles', 'bubble', 'minimal', 'outline', 'karaoke', 'neon', 'marker', 'gradient', 'glass', 'sticker', 'comic', 'cinematic', 'brand-bold', 'gold-pop', 'cta-pill', 'vintage', 'lower-third'],
-          description: 'Visual style preset',
-        },
-        textColor: { type: 'string', description: 'Hex or CSS color override for text' },
-        highlightColor: { type: 'string', description: 'Hex or CSS color override for background' },
-        fontFamilyId: { type: 'string', description: 'Font family id' },
+        ...TEXT_LOOK,
       },
       required: ['type', 'text', 'start', 'end'],
       additionalProperties: false,
@@ -496,8 +508,21 @@ export const TOOLS: Tool[] = [
     },
   },
   {
+    name: 'preview_frame',
+    description:
+      'See the finished video at up to 8 moments: clips, text, fonts, colors and layout together, drawn as in the export. Use it after changing how something looks, at a moment when animations have settled. It takes a few seconds, longer the first time. Put several moments in one call.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        times: { type: 'array', items: { type: 'number' }, minItems: 1, maxItems: 8, description: 'Seconds on the timeline' },
+      },
+      required: ['times'],
+      additionalProperties: false,
+    },
+  },
+  {
     name: 'extract_frame',
-    description: 'Extract a JPEG frame from a video at a given time. Saves to workspace downloads/frames.',
+    description: 'Extract a JPEG frame from a source video file, without the edit, at a given time. Saves to workspace downloads/frames.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -695,6 +720,7 @@ type BridgeFetch = (path: string, init?: RequestInit) => Promise<string>;
 
 /** Tools that read with a GET request, with the arguments that go in the query string. */
 const GET_TOOLS: Record<string, { path: string; params: string[] }> = {
+  list_fonts: { path: '/api/fonts', params: [] },
   get_timeline: { path: '/api/timeline', params: [] },
   get_editor_context: { path: '/api/editor-context', params: [] },
   get_clip_details: { path: '/api/clip-details', params: ['clipId'] },
@@ -726,4 +752,15 @@ export async function executeTool(
   const query = get.params.map((key) => `${key}=${encodeURIComponent(String(args[key]))}`).join('&');
   const text = await bridgeFetch(query ? `${get.path}?${query}` : get.path);
   return name === 'get_timeline' ? compactTimeline(text) : text;
+}
+
+/** What a tool answers to the agent: text, or for preview_frame the pictures, each after the moment it shows. */
+export async function callTool(name: string, args: Record<string, unknown>, bridgeFetch: BridgeFetch) {
+  const text = await executeTool(name, args, bridgeFetch);
+  if (name !== 'preview_frame') return [{ type: 'text' as const, text }];
+  const { frames } = JSON.parse(text) as { frames: { time: number; data: string }[] };
+  return frames.flatMap(({ time, data }) => [
+    { type: 'text' as const, text: `At ${time}s:` },
+    { type: 'image' as const, data, mimeType: 'image/jpeg' },
+  ]);
 }

@@ -6170,7 +6170,7 @@ var require_discriminator = __commonJS({
       error: error2,
       code(cxt) {
         const { gen, data, schema, parentSchema, it } = cxt;
-        const { oneOf } = parentSchema;
+        const { oneOf: oneOf2 } = parentSchema;
         if (!it.opts.discriminator) {
           throw new Error("discriminator: requires discriminator option");
         }
@@ -6179,7 +6179,7 @@ var require_discriminator = __commonJS({
           throw new Error("discriminator: requires propertyName");
         if (schema.mapping)
           throw new Error("discriminator: mapping is not supported");
-        if (!oneOf)
+        if (!oneOf2)
           throw new Error("discriminator: requires oneOf keyword");
         const valid = gen.let("valid", false);
         const tag = gen.const("tag", (0, codegen_1._)`${data}${(0, codegen_1.getProperty)(tagName)}`);
@@ -6207,8 +6207,8 @@ var require_discriminator = __commonJS({
           const oneOfMapping = {};
           const topRequired = hasRequired(parentSchema);
           let tagRequired = true;
-          for (let i = 0; i < oneOf.length; i++) {
-            let sch = oneOf[i];
+          for (let i = 0; i < oneOf2.length; i++) {
+            let sch = oneOf2[i];
             if ((sch === null || sch === void 0 ? void 0 : sch.$ref) && !(0, util_1.schemaHasRulesButRef)(sch, it.self.RULES)) {
               const ref = sch.$ref;
               sch = compile_1.resolveRef.call(it.self, it.schemaEnv.root, it.baseId, ref);
@@ -11980,7 +11980,7 @@ var require_discriminator2 = __commonJS({
       error: error2,
       code(cxt) {
         const { gen, data, schema, parentSchema, it } = cxt;
-        const { oneOf } = parentSchema;
+        const { oneOf: oneOf2 } = parentSchema;
         if (!it.opts.discriminator) {
           throw new Error("discriminator: requires discriminator option");
         }
@@ -11989,7 +11989,7 @@ var require_discriminator2 = __commonJS({
           throw new Error("discriminator: requires propertyName");
         if (schema.mapping)
           throw new Error("discriminator: mapping is not supported");
-        if (!oneOf)
+        if (!oneOf2)
           throw new Error("discriminator: requires oneOf keyword");
         const valid = gen.let("valid", false);
         const tag = gen.const("tag", (0, codegen_1._)`${data}${(0, codegen_1.getProperty)(tagName)}`);
@@ -12017,8 +12017,8 @@ var require_discriminator2 = __commonJS({
           const oneOfMapping = {};
           const topRequired = hasRequired(parentSchema);
           let tagRequired = true;
-          for (let i = 0; i < oneOf.length; i++) {
-            let sch = oneOf[i];
+          for (let i = 0; i < oneOf2.length; i++) {
+            let sch = oneOf2[i];
             if ((sch === null || sch === void 0 ? void 0 : sch.$ref) && !(0, util_1.schemaHasRulesButRef)(sch, it.self.RULES)) {
               const ref = sch.$ref;
               sch = compile_1.resolveRef.call(it.self, it.schemaEnv.root, it.baseId, ref);
@@ -22199,7 +22199,93 @@ ${[`"files": ${JSON.stringify(names)}`, ...extra, ...lines].join(",\n")}
 }`;
 }
 
+// ../../apps/electron/src/editor/types.ts
+var CAPTION_STYLE_LABELS = {
+  default: "Default",
+  subtitles: "Subtitles",
+  bubble: "Bubble",
+  minimal: "Minimal",
+  outline: "Outline",
+  karaoke: "Karaoke",
+  neon: "Neon",
+  marker: "Highlighter",
+  gradient: "Gradient",
+  glass: "Glass",
+  sticker: "Sticker",
+  comic: "Comic",
+  cinematic: "Cinematic",
+  "brand-bold": "Brand bold",
+  "gold-pop": "Gold pop",
+  "cta-pill": "CTA pill",
+  vintage: "Vintage",
+  "lower-third": "Lower third"
+};
+var TEXT_ANIMATION_ORDER = [
+  "fade",
+  "slide-up",
+  "slide-down",
+  "scale",
+  "typewriter"
+];
+
+// ../../apps/electron/src/shared/text-style.ts
+var CAPTION_STYLE_IDS = Object.keys(CAPTION_STYLE_LABELS);
+var STYLE_FIELDS = [
+  "position",
+  "align",
+  "fontSize",
+  "fontFamilyId",
+  "fontWeight",
+  "italic",
+  "letterSpacing",
+  "lineHeight",
+  "captionStyle",
+  "textColor",
+  "highlightColor",
+  "previewX",
+  "previewY",
+  "previewScale",
+  "crop",
+  "animation"
+];
+var TEXT_UPDATE_FIELDS = [...STYLE_FIELDS, "trackId", "start", "end", "mode", "text", "words"];
+var oneOf = (values) => (v) => values.includes(v) ? null : `must be one of ${values.join(", ")}`;
+var number3 = (min, max) => (v) => typeof v === "number" && v >= min && v <= max ? null : `must be a number from ${min} to ${max}`;
+var CHECKS = {
+  position: oneOf(["top", "center", "bottom"]),
+  align: oneOf(["left", "center", "right"]),
+  mode: oneOf(["block", "word_timed"]),
+  captionStyle: oneOf(CAPTION_STYLE_IDS),
+  fontFamilyId: (v) => typeof v === "string" ? null : "must be the name of a font",
+  fontSize: number3(1, 2e3),
+  fontWeight: number3(1, 1e3),
+  italic: (v) => typeof v === "boolean" ? null : "must be true or false",
+  letterSpacing: number3(-1, 5),
+  lineHeight: number3(0.1, 10),
+  animation: (v) => {
+    const { type, durationFrames } = v ?? {};
+    const problem = oneOf(TEXT_ANIMATION_ORDER)(type);
+    if (problem) return `type ${problem}`;
+    return typeof durationFrames === "number" && durationFrames > 0 ? null : "needs durationFrames, a number above 0";
+  }
+};
+
 // ../../apps/electron/src/mcp/tools.ts
+var TEXT_LOOK = {
+  align: { type: "string", enum: ["left", "center", "right"] },
+  fontSize: { type: "number", description: "Font size in pixels (default 48) of a 1280 \xD7 720 frame, 720 \xD7 1280 when vertical, 1080 \xD7 1080 when square. Exports scale it up" },
+  fontFamilyId: {
+    type: "string",
+    description: 'Name of any font installed on this computer or added to the project, e.g. "Didot", "Baskerville", "Avenir Next". list_fonts shows them'
+  },
+  fontWeight: { type: "number", description: "100 (thin) to 900 (black). Overrides the preset" },
+  italic: { type: "boolean" },
+  letterSpacing: { type: "number", description: "Space between letters in em, e.g. 0.12. Overrides the preset" },
+  lineHeight: { type: "number", description: "Multiple of the font size, e.g. 1.1" },
+  captionStyle: { type: "string", enum: CAPTION_STYLE_IDS, description: "Visual style preset" },
+  textColor: { type: "string", description: 'Hex or CSS color for the text (e.g. "#ff0000"). Overrides the preset' },
+  highlightColor: { type: "string", description: "Hex or CSS color behind the text. Overrides the preset" }
+};
 var TOOLS = [
   // ─── Timeline queries ────────────────────────────────────────────────────
   {
@@ -22484,16 +22570,7 @@ var TOOLS = [
           }
         },
         position: { type: "string", enum: ["top", "center", "bottom"] },
-        align: { type: "string", enum: ["left", "center", "right"] },
-        fontSize: { type: "number", description: "Font size in pixels (default 48)" },
-        captionStyle: {
-          type: "string",
-          enum: ["default", "subtitles", "bubble", "minimal", "outline", "karaoke", "neon", "marker", "gradient", "glass", "sticker", "comic", "cinematic", "brand-bold", "gold-pop", "cta-pill", "vintage", "lower-third"],
-          description: "Visual style preset for the text clip"
-        },
-        textColor: { type: "string", description: 'Hex or CSS color override for text (e.g. "#ff0000"). Overrides preset color.' },
-        highlightColor: { type: "string", description: "Hex or CSS color override for background/highlight. Overrides preset background." },
-        fontFamilyId: { type: "string", description: "Built-in font stack id or project font id" },
+        ...TEXT_LOOK,
         previewX: { type: "number", description: "Horizontal center position 0\u2013100 (%). Default center." },
         previewY: { type: "number", description: "Vertical center position 0\u2013100 (%). Default center." },
         previewScale: { type: "number", description: "Uniform scale multiplier (1 = default size)" },
@@ -22513,12 +22590,16 @@ var TOOLS = [
   },
   {
     name: "update_text_clip",
-    description: "Update a text clip. Supported update fields: text, start, end, mode, position, align, fontSize, captionStyle, textColor, highlightColor, fontFamilyId, previewX, previewY, previewScale, animation, words.",
+    description: "Change a text clip. Only the fields given change; null takes a style setting away again.",
     inputSchema: {
       type: "object",
       properties: {
         textClipId: { type: "string", description: "ID of the text clip" },
-        updates: { type: "object", additionalProperties: true, description: "Partial TextClip fields. Style fields: captionStyle, textColor, highlightColor, fontFamilyId, fontSize, align, position, previewX, previewY, previewScale, animation." }
+        updates: {
+          type: "object",
+          additionalProperties: true,
+          description: `Any of ${TEXT_UPDATE_FIELDS.join(", ")}. They mean the same as in add_text_clip.`
+        }
       },
       required: ["textClipId", "updates"],
       additionalProperties: false
@@ -22535,6 +22616,21 @@ var TOOLS = [
     }
   },
   {
+    name: "list_fonts",
+    description: "Fonts that text can use: recommended ones with what they suit, fonts added to the project, and everything else installed. Pass a name as fontFamilyId.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false }
+  },
+  {
+    name: "add_font",
+    description: "Add a font file (.ttf, .otf, .woff, .woff2) to the project, for a font that is not installed. Returns the fontFamilyId to use. The file is copied into the project.",
+    inputSchema: {
+      type: "object",
+      properties: { path: { type: "string", description: "Absolute path to the font file" } },
+      required: ["path"],
+      additionalProperties: false
+    }
+  },
+  {
     name: "add_caption",
     description: "Add a caption (subtitle-style text) at a timeline range. Supports style presets and custom colors.",
     inputSchema: {
@@ -22544,16 +22640,7 @@ var TOOLS = [
         start: { type: "number", description: "Start time in timeline seconds" },
         end: { type: "number", description: "End time in timeline seconds" },
         position: { type: "string", enum: ["top", "center", "bottom"] },
-        align: { type: "string", enum: ["left", "center", "right"] },
-        fontSize: { type: "number", description: "Font size in pixels" },
-        captionStyle: {
-          type: "string",
-          enum: ["default", "subtitles", "bubble", "minimal", "outline", "karaoke", "neon", "marker", "gradient", "glass", "sticker", "comic", "cinematic", "brand-bold", "gold-pop", "cta-pill", "vintage", "lower-third"],
-          description: "Visual style preset"
-        },
-        textColor: { type: "string", description: "Hex or CSS color override for text" },
-        highlightColor: { type: "string", description: "Hex or CSS color override for background" },
-        fontFamilyId: { type: "string", description: "Font family id" }
+        ...TEXT_LOOK
       },
       required: ["text", "start", "end"],
       additionalProperties: false
@@ -22569,16 +22656,7 @@ var TOOLS = [
         text: { type: "string" },
         start: { type: "number" },
         end: { type: "number" },
-        align: { type: "string", enum: ["left", "center", "right"] },
-        fontSize: { type: "number", description: "Font size in pixels" },
-        captionStyle: {
-          type: "string",
-          enum: ["default", "subtitles", "bubble", "minimal", "outline", "karaoke", "neon", "marker", "gradient", "glass", "sticker", "comic", "cinematic", "brand-bold", "gold-pop", "cta-pill", "vintage", "lower-third"],
-          description: "Visual style preset"
-        },
-        textColor: { type: "string", description: "Hex or CSS color override for text" },
-        highlightColor: { type: "string", description: "Hex or CSS color override for background" },
-        fontFamilyId: { type: "string", description: "Font family id" }
+        ...TEXT_LOOK
       },
       required: ["type", "text", "start", "end"],
       additionalProperties: false
@@ -22684,8 +22762,20 @@ var TOOLS = [
     }
   },
   {
+    name: "preview_frame",
+    description: "See the finished video at up to 8 moments: clips, text, fonts, colors and layout together, drawn as in the export. Use it after changing how something looks, at a moment when animations have settled. It takes a few seconds, longer the first time. Put several moments in one call.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        times: { type: "array", items: { type: "number" }, minItems: 1, maxItems: 8, description: "Seconds on the timeline" }
+      },
+      required: ["times"],
+      additionalProperties: false
+    }
+  },
+  {
     name: "extract_frame",
-    description: "Extract a JPEG frame from a video at a given time. Saves to workspace downloads/frames.",
+    description: "Extract a JPEG frame from a source video file, without the edit, at a given time. Saves to workspace downloads/frames.",
     inputSchema: {
       type: "object",
       properties: {
@@ -22875,6 +22965,7 @@ var TOOLS = [
   }
 ];
 var GET_TOOLS = {
+  list_fonts: { path: "/api/fonts", params: [] },
   get_timeline: { path: "/api/timeline", params: [] },
   get_editor_context: { path: "/api/editor-context", params: [] },
   get_clip_details: { path: "/api/clip-details", params: ["clipId"] },
@@ -22899,6 +22990,15 @@ async function executeTool(name, args, bridgeFetch2) {
   const query = get.params.map((key) => `${key}=${encodeURIComponent(String(args[key]))}`).join("&");
   const text = await bridgeFetch2(query ? `${get.path}?${query}` : get.path);
   return name === "get_timeline" ? compactTimeline(text) : text;
+}
+async function callTool(name, args, bridgeFetch2) {
+  const text = await executeTool(name, args, bridgeFetch2);
+  if (name !== "preview_frame") return [{ type: "text", text }];
+  const { frames } = JSON.parse(text);
+  return frames.flatMap(({ time: time3, data }) => [
+    { type: "text", text: `At ${time3}s:` },
+    { type: "image", data, mimeType: "image/jpeg" }
+  ]);
 }
 
 // src/sam-mcp-server.ts
@@ -22927,8 +23027,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args = {} } = request.params;
   try {
-    const result = await executeTool(name, args, bridgeFetch);
-    return { content: [{ type: "text", text: result }] };
+    return { content: await callTool(name, args, bridgeFetch) };
   } catch (err) {
     return {
       content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }],

@@ -345,9 +345,20 @@ const agentChatApi: AgentChatApi = {
       showItemInFolder: (filePath: string) =>
         ipcRenderer.invoke('editor:showItemInFolder', filePath),
 
+      /** Families installed on this computer. */
+      listFonts: () => ipcRenderer.invoke('editor:listFonts') as Promise<string[]>,
+
+      /** Says what these files are like now, and from then on when one of them changes. */
+      watchMedia: (files: string[]) => ipcRenderer.invoke('editor:watchMedia', files) as Promise<Record<string, string>>,
+      onMediaChanged: (callback: (stamps: Record<string, string>) => void) => {
+        const handler = (_event: Electron.IpcRendererEvent, stamps: Record<string, string>) => callback(stamps);
+        ipcRenderer.on('editor:mediaChanged', handler);
+        return () => ipcRenderer.removeListener('editor:mediaChanged', handler);
+      },
+
       importProjectFont: (workspaceFolder: string | null) =>
         ipcRenderer.invoke('editor:importProjectFont', workspaceFolder) as Promise<{
-          entry: { id: string; label: string; fontFamilyName: string; relativePath: string };
+          entry: { id: string; label: string; fontFamilyName: string; relativePath: string; weights?: string };
         } | null>,
 
       render: (

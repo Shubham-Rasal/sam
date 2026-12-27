@@ -25,6 +25,10 @@ import { getWaveformChunk } from './services/waveform-peaks';
 import { detectSilenceRegions } from './services/silence-detection';
 import { exportVideo } from './services/export-video';
 import { ExportCancelled } from './services/fast-export';
+import { renderPreviewFrames } from './services/frame-preview';
+import { listInstalledFonts } from './services/installed-fonts';
+import { MediaWatcher } from './services/media-watch';
+import { addProjectFont, FONT_FILE } from './services/project-font-files';
 import type { EditSpec, ProjectFontEntry } from './editor/types';
 import { getEditSpecDurationFrames, normalizeSpec } from './editor/spec-utils';
 import { editSpecToFcpxml } from './editor/fcpxml-export';
@@ -103,6 +107,7 @@ import {
   removeAssetFromProject,
 } from './services/project-service';
 import {
+  setFrameRenderer,
   startBridge,
   updateBridgeState,
   stopBridge,
@@ -279,6 +284,8 @@ function registerAssetProtocol() {
         'Cache-Control': 'public, max-age=86400',
         ETag: `"${stat.mtimeMs}-${stat.size}"`,
         'Content-Type': mimeTypeFor(filePath),
+        // The page loads fonts only from its own address unless told that another one is fine.
+        ...(FONT_FILE.test(filePath) && { 'Access-Control-Allow-Origin': '*' }),
       };
 
       const range = parseByteRange(rangeHeader, fileSize);
@@ -1147,28 +1154,10 @@ function registerIpcHandlers() {
           properties: ['openFile'],
           filters: [
             { name: 'Fonts', extensions: ['ttf', 'otf', 'woff', 'woff2'] },
-            { name: 'All Files', extensions: ['*'] },
           ],
         });
         if (result.canceled || !result.filePaths[0]) return null;
-        const sourcePath = result.filePaths[0];
-        const ws = normalizeWorkspaceFolderPath(workspaceFolder);
-        const fontsDir = path.join(ws, '.sam', 'fonts');
-        await fs.mkdir(fontsDir, { recursive: true });
-        const ext = path.extname(sourcePath) || '.ttf';
-        const id = `font_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 9)}`;
-        const baseLabel = path.basename(sourcePath, ext).replace(/[^\w.-]+/g, '_') || 'font';
-        const destName = `${baseLabel}-${id.slice(-6)}${ext}`;
-        const destAbs = path.join(fontsDir, destName);
-        await fs.copyFile(sourcePath, destAbs);
-        const relativePath = path.relative(ws, destAbs).replace(/\\/g, '/');
-        const fontFamilyName = `SamFont_${id.replace(/[^a-zA-Z0-9_]/g, '_')}`;
-        const entry: ProjectFontEntry = {
-          id,
-          label: path.basename(sourcePath, ext),
-          fontFamilyName,
-          relativePath,
-        };
+        const entry = await addProjectFont(normalizeWorkspaceFolderPath(workspaceFolder), result.filePaths[0]);
         return { entry };
       } catch (error) {
         console.error('Error in editor:importProjectFont:', error);
@@ -1176,6 +1165,13 @@ function registerIpcHandlers() {
       }
     }
   );
+
+  ipcMain.handle('editor:listFonts', () => listInstalledFonts());
+
+  const mediaWatcher = new MediaWatcher((stamps) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('editor:mediaChanged', stamps);
+  });
+  ipcMain.handle('editor:watchMedia', (_event, files: string[]) => mediaWatcher.watch(files));
 
   ipcMain.handle('editor:saveProject', async (_event, workspaceFolder: string | null, state: unknown) => {
     if (!workspaceFolder || typeof workspaceFolder !== 'string') {
@@ -1361,6 +1357,20 @@ function registerIpcHandlers() {
       });
     });
   }
+
+  const chromiumOptions = {
+    disableWebSecurity: true,
+    // Draw on the GPU. Without this the renderer paints every frame on the CPU.
+    ...(process.platform === 'darwin' && { gl: 'angle' as const }),
+  };
+
+  setFrameRenderer((request) =>
+    renderPreviewFrames(request, {
+      getBundle: getOrCreateRemotionBundle,
+      startMediaServer: (spec, folder) => startLocalMediaHttpServer(collectExportMediaPaths(spec, folder), folder),
+      chromiumOptions,
+    })
+  );
 
   ipcMain.handle(
     'editor:render',

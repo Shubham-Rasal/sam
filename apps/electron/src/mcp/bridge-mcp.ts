@@ -15,7 +15,7 @@ import {
   ListToolsRequestSchema,
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
-import { TOOLS as EDITOR_TOOLS, executeTool } from './tools';
+import { TOOLS as EDITOR_TOOLS, callTool } from './tools';
 import { BRIDGE_PORT } from '../services/bridge-port';
 
 const BASE = `http://127.0.0.1:${BRIDGE_PORT}`;
@@ -78,6 +78,8 @@ const LOOKING_TOOLS = new Set([
   'search_web',
   'transcribe_clip',
   'extract_frame',
+  'preview_frame',
+  'list_fonts',
   'seek_to',
 ]);
 export const CHANGING_TOOLS = new Set(TOOLS.map((t) => t.name).filter((name) => !LOOKING_TOOLS.has(name)));
@@ -117,11 +119,11 @@ function createMcpServer(mode: string | null): Server {
       if (lookOnly && CHANGING_TOOLS.has(name)) {
         throw new Error('SAM is in Plan mode, so nothing can be changed. The person can switch to Edit.');
       }
-      const result =
-        name === PLAN_TOOL
-          ? 'The person sees the plan and can start it. End with one short sentence; do not repeat the plan.'
-          : await executeTool(name, args as Record<string, unknown>, bridgeFetch);
-      return { content: [{ type: 'text' as const, text: result }] };
+      if (name === PLAN_TOOL) {
+        const text = 'The person sees the plan and can start it. End with one short sentence; do not repeat the plan.';
+        return { content: [{ type: 'text' as const, text }] };
+      }
+      return { content: await callTool(name, args as Record<string, unknown>, bridgeFetch) };
     } catch (err) {
       return {
         content: [{ type: 'text' as const, text: err instanceof Error ? err.message : String(err) }],

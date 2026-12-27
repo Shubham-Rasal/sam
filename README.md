@@ -237,11 +237,11 @@ Add to `.vscode/mcp.json`:
 | **Transcript** | `get_transcript`, `get_clip_transcript`, `transcribe_clip` |
 | **Media info** | `get_media_info`, `find_silent_sections` |
 | **Clips** | `add_clip`, `add_audio_clip`, `delete_clip`, `trim_clip`, `move_clip`, `split_at_time`, `replace_clip`, `update_clip`, `update_audio_clip` |
-| **Text** | `add_text_clip`, `update_text_clip`, `delete_text_clip`, `add_caption`, `add_overlay` |
+| **Text** | `add_text_clip`, `update_text_clip`, `delete_text_clip`, `add_caption`, `add_overlay`, `list_fonts`, `add_font` |
 | **Audio** | `set_volume`, `set_track_muted`, `set_clip_speed`, `set_audio_fade`, `trim_audio_clip`, `remove_silence` |
 | **Effects** | `apply_color_grade`, `set_transition`, `set_aspect_ratio` |
 | **Tracks** | `add_track`, `delete_track`, `update_track`, `reorder_track` |
-| **Perception** | `extract_frame`, `extract_video_clip` |
+| **Perception** | `preview_frame`, `extract_frame`, `extract_video_clip` |
 | **Playback** | `seek_to`, `set_in_point`, `set_out_point` |
 | **Utility** | `undo`, `batch_edit` |
 

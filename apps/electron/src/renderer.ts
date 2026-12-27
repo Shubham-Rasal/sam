@@ -139,6 +139,9 @@ declare global {
         onProgress: (callback: (data: import('./editor/types').RenderProgress) => void) => () => void;
         selectOutputPath: (name?: string) => Promise<string | null>;
         showItemInFolder: (filePath: string) => Promise<void>;
+        listFonts?: () => Promise<string[]>;
+        watchMedia?: (files: string[]) => Promise<Record<string, string>>;
+        onMediaChanged?: (callback: (stamps: Record<string, string>) => void) => () => void;
         importProjectFont?: (
           workspaceFolder: string | null
         ) => Promise<{ entry: import('./editor/types').ProjectFontEntry } | null>;

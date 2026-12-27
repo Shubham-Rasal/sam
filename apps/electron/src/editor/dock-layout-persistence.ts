@@ -2,6 +2,13 @@ import type { SerializedDockview } from 'dockview';
 
 /** localStorage key for Dockview panel arrangement (split sizes, tab order, etc.). */
 export const EDITOR_DOCK_LAYOUT_STORAGE_KEY = 'sam.editorDockLayout.v1';
+const APPLIED_SIZES_STORAGE_KEY = 'sam.editorDockLayout.appliedSizes';
+
+/**
+ * The sizes from Settings that the saved arrangement already has. A size is applied again only when it differs
+ * from this, so dividers moved by hand stay where they are.
+ */
+export type AppliedSizes = { mediaWidth?: number; timelineHeight?: number };
 
 const REQUIRED_PANEL_IDS = ['properties', 'clipbin', 'player', 'timeline'] as const;
 
@@ -38,13 +45,28 @@ export function loadSavedDockLayout(): SerializedDockview | null {
   }
 }
 
-export function saveDockLayout(data: SerializedDockview): void {
+export function saveDockLayout(data: SerializedDockview, sizes: AppliedSizes): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(EDITOR_DOCK_LAYOUT_STORAGE_KEY, JSON.stringify(data));
+    localStorage.setItem(APPLIED_SIZES_STORAGE_KEY, JSON.stringify(sizes));
   } catch {
     /* quota / private mode */
   }
+}
+
+export function loadAppliedSizes(): AppliedSizes {
+  try {
+    const sizes: unknown = JSON.parse(localStorage.getItem(APPLIED_SIZES_STORAGE_KEY) ?? 'null');
+    return sizes && typeof sizes === 'object' ? (sizes as AppliedSizes) : {};
+  } catch {
+    return {};
+  }
+}
+
+/** Makes the sizes from Settings count again, over dividers moved by hand. */
+export function forgetAppliedSizes(): void {
+  localStorage.removeItem(APPLIED_SIZES_STORAGE_KEY);
 }
 
 export function clearSavedDockLayout(): void {

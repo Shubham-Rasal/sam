@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useMediaUrl } from './media-url';
 import type { CSSProperties } from 'react';
 import {
   IconSearch,
@@ -427,13 +428,7 @@ const VideoLibraryThumb: React.FC<{ path: string }> = ({ path }) => {
   const [previewTime, setPreviewTime] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
 
-  const url = useMemo(
-    () =>
-      typeof window !== 'undefined' && window.electronAPI?.getFileUrl
-        ? window.electronAPI.getFileUrl(path)
-        : path,
-    [path]
-  );
+  const url = useMediaUrl(path);
 
   useEffect(() => {
     setHasError(false);
@@ -698,10 +693,7 @@ const AssetThumb: React.FC<{ path: string }> = ({ path }) => {
     return () => a.removeEventListener('loadedmetadata', onMeta);
   }, [path, isAudio]);
 
-  const url =
-    typeof window !== 'undefined' && window.electronAPI?.getFileUrl
-      ? window.electronAPI.getFileUrl(path)
-      : path;
+  const url = useMediaUrl(path);
 
   const ext = (() => {
     const i = baseName.lastIndexOf('.');

@@ -14,7 +14,9 @@ import type { TimedComment } from '../shared/timed-comments';
 import { PlayerPanel } from './PlayerPanel';
 import { EditorTimelineThrottled } from './EditorTimelineThrottled';
 import { PlaybackSync } from './PlaybackSync';
-import { clearWaveformRendererCache, preloadPeaks } from './waveform-store';
+import { clearWaveformRendererCache, forgetPeaks, preloadPeaks } from './waveform-store';
+import { announceMediaChange, noteMediaStamps } from './media-url';
+import { pickTextStyle } from '../shared/text-style';
 import { perfMark } from './perf-hooks';
 import { SpecPanel } from './SpecPanel';
 import { RenderPanel } from './RenderPanel';
@@ -99,7 +101,7 @@ import {
   matchShortcut,
   type EditorCommand,
 } from './editor-shortcuts';
-import { getKnownDuration, probeDuration, probeShape } from './media-durations';
+import { forgetDuration, getKnownDuration, probeDuration, probeShape } from './media-durations';
 import { TIMELINE_ZOOM_MAX, TIMELINE_ZOOM_MIN, clampZoom } from './timeline-view';
 import { clearThumbnailCache } from './thumbnail-cache';
 import type { SilenceRegion } from '../services/silence-detection';
@@ -128,8 +130,8 @@ import {
   mediaPathsEqual,
   TIMELINE_FPS,
 } from './media-utils';
-import { loadEditorLayoutFromGlobal, patchGlobalSettings, readGlobalSettings } from '../settings/global-settings';
-import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
+import { loadEditorLayoutFromGlobal, readGlobalSettings } from '../settings/global-settings';
+import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile, saveChatWidth } from '../settings/workspace-merge';
 
 const FPS = 30;
 
@@ -475,6 +477,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   /** Bumped when the editor panels are reset. */
   const [editorLayoutResetSeq, setEditorLayoutResetSeq] = useState(0);
+  /** Bumped when the panel sizes are reset in Settings. */
+  const [sizesResetSeq, setSizesResetSeq] = useState(0);
 
   useEffect(() => {
     setLastSavedEdit(null);
@@ -552,11 +556,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     };
   }, [workspaceFolder, loadEditProject, playgroundStore]);
 
-  useEffect(() => {
-    patchGlobalSettings({
-      editorLayout: { timelineHeight, chatWidth, leftPanelWidth },
-    });
-  }, [timelineHeight, chatWidth, leftPanelWidth]);
+  const handleChatWidthChange = useCallback((width: number) => {
+    setChatWidth(width);
+    saveChatWidth(workspaceFolder, width).catch((err: unknown) =>
+      console.error('[VideoEditor] Could not save the chat width:', err)
+    );
+  }, [workspaceFolder]);
 
   useEffect(() => {
     const onOpen = () => setShowSettingsModal(true);
@@ -945,6 +950,26 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     }
   }, [spec, playgroundSpec]);
 
+  // A file that is written again under the same name shows its new content without reopening the project.
+  const watchedMedia = useMemo(() => JSON.stringify(projectPanelMedia.map((m) => m.path).sort()), [projectPanelMedia]);
+  useEffect(() => {
+    const editor = window.electronAPI?.editor;
+    if (!editor?.watchMedia || !editor.onMediaChanged) return;
+    const take = (stamps: Record<string, string>) => {
+      const changed = noteMediaStamps(stamps);
+      if (!changed.length) return;
+      for (const path of changed) {
+        forgetDuration(path);
+        forgetPeaks(path);
+        if (!isImageMediaPath(path)) void probeDuration(path);
+      }
+      announceMediaChange();
+    };
+    const stop = editor.onMediaChanged(take);
+    void editor.watchMedia(JSON.parse(watchedMedia) as string[]).then(take);
+    return stop;
+  }, [watchedMedia]);
+
   // Have the waveforms ready before someone zooms or scrolls to them.
   useEffect(() => {
     if (!loaded || !handEditing) return;
@@ -1184,15 +1209,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     text: string,
     start: number,
     end: number,
-    style?: {
-      captionStyle?: import('./types').CaptionStyle;
-      textColor?: string;
-      highlightColor?: string;
-      fontSize?: number;
-      align?: import('./types').TextAlign;
-      fontFamilyId?: string;
-      position?: import('./types').TextPosition;
-    }
+    style?: ReturnType<typeof pickTextStyle>
   ) => {
     commit((prev) => {
       return {
@@ -1212,14 +1229,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       text: string,
       start: number,
       end: number,
-      style?: {
-        captionStyle?: import('./types').CaptionStyle;
-        textColor?: string;
-        highlightColor?: string;
-        fontSize?: number;
-        align?: import('./types').TextAlign;
-        fontFamilyId?: string;
-      }
+      style?: ReturnType<typeof pickTextStyle>
     ) => {
       handleAddCaption(text, start, end, { position: type === 'lower-third' ? 'bottom' : 'center', ...style });
     },
@@ -2070,37 +2080,15 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
               break;
             }
             case 'add_caption':
-              handleAddCaption(p.text as string, p.start as number, p.end as number, {
-                captionStyle: p.captionStyle as import('./types').CaptionStyle | undefined,
-                textColor: p.textColor as string | undefined,
-                highlightColor: p.highlightColor as string | undefined,
-                fontSize: p.fontSize as number | undefined,
-                align: p.align as import('./types').TextAlign | undefined,
-                fontFamilyId: p.fontFamilyId as string | undefined,
-                position: p.position as import('./types').TextPosition | undefined,
-              });
+              handleAddCaption(p.text as string, p.start as number, p.end as number, pickTextStyle(p));
               break;
             case 'add_overlay':
-              handleAddOverlay(
-                p.type as 'title' | 'lower-third',
-                p.text as string,
-                p.start as number,
-                p.end as number,
-                {
-                  captionStyle: p.captionStyle as import('./types').CaptionStyle | undefined,
-                  textColor: p.textColor as string | undefined,
-                  highlightColor: p.highlightColor as string | undefined,
-                  fontSize: p.fontSize as number | undefined,
-                  align: p.align as import('./types').TextAlign | undefined,
-                  fontFamilyId: p.fontFamilyId as string | undefined,
-                }
-              );
+              handleAddOverlay(p.type as 'title' | 'lower-third', p.text as string, p.start as number, p.end as number, pickTextStyle(p));
               break;
             case 'add_text_clip':
               if (typeof p.text === 'string' && typeof p.start === 'number' && typeof p.end === 'number') {
                 const mode = (p.mode as 'block' | 'word_timed') ?? 'block';
                 const words = p.words as Array<{ text: string; start: number; end: number }> | undefined;
-                const animation = p.animation as import('./types').TextClipAnimation | undefined;
                 handleAddTextClip({
                   trackId: p.trackId as string | undefined,
                   start: p.start,
@@ -2108,17 +2096,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   mode,
                   text: p.text,
                   words: mode === 'word_timed' ? words : undefined,
-                  position: p.position as import('./types').TextPosition | undefined,
-                  align: p.align as import('./types').TextAlign | undefined,
-                  fontSize: p.fontSize as number | undefined,
-                  captionStyle: p.captionStyle as import('./types').CaptionStyle | undefined,
-                  textColor: p.textColor as string | undefined,
-                  highlightColor: p.highlightColor as string | undefined,
-                  fontFamilyId: p.fontFamilyId as string | undefined,
-                  previewX: p.previewX as number | undefined,
-                  previewY: p.previewY as number | undefined,
-                  previewScale: p.previewScale as number | undefined,
-                  ...(animation ? { animation } : {}),
+                  ...pickTextStyle(p),
                 });
               }
               break;
@@ -2169,6 +2147,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             case 'update_text_clip':
               if (typeof p.textClipId === 'string' && typeof p.updates === 'object' && p.updates) {
                 const updates = p.updates as Partial<TextClip>;
+                if (!store.getSpec().textClips?.some((tc) => tc.id === p.textClipId)) {
+                  throw new Error(`Text clip not found: ${p.textClipId}`);
+                }
                 commit((prev) => ({
                   ...prev,
                   textClips: (prev.textClips ?? []).map((tc) =>
@@ -2177,6 +2158,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                 }));
               }
               break;
+            case 'add_font': {
+              const entry = p.entry as ProjectFontEntry;
+              commit((prev) => ({ ...prev, projectFonts: [...(prev.projectFonts ?? []), entry] }));
+              break;
+            }
             case 'seek_to':
               handleSeek(p.time as number);
               break;
@@ -2696,8 +2682,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     setView(next);
   };
 
-  const handleSettingsSaved = () => {
+  const handleSettingsSaved = (sizesReset: boolean) => {
     refreshAfterSettings();
+    if (sizesReset) setSizesResetSeq((n) => n + 1);
     const enabled = readGlobalSettings().handEditingEnabled;
     setHandEditing(enabled);
     if (!enabled && view === 'hand') showView('simple');
@@ -2807,7 +2794,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   {...footageActions}
                   showChat={!manual || panelVisibility.ai}
                   chatWidth={chatWidth}
-                  onChatWidthChange={setChatWidth}
+                  onChatWidthChange={handleChatWidthChange}
                   loaded={loaded}
                   hasCut={hasRenderableMainTimeline}
                   canUndo={canUndo}
@@ -2879,6 +2866,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                       panelVisibility={panelVisibility}
                       mediaWidth={leftPanelWidth}
                       timelineHeight={timelineHeight}
+                      sizesResetSeq={sizesResetSeq}
                       leftPanel={
                         <ClipBin
                           videos={projectPanelMedia}

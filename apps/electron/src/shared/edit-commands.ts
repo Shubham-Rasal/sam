@@ -3,6 +3,8 @@
  * Single source of truth for agent ↔ bridge ↔ editor edit operations.
  */
 
+import { TEXT_UPDATE_FIELDS, textStyleProblem } from './text-style';
+
 /** Bridge HTTP path → IPC `agent:apply_edit` type string */
 export const BRIDGE_EDIT_ROUTES: Record<string, string> = {
   '/api/add-clip': 'add_clip',
@@ -109,6 +111,19 @@ export function validateBridgeEditBody(
     if (typeof params.textClipId !== 'string' || !isRecord(params.updates)) {
       return { ok: false, error: 'update_text_clip requires textClipId and updates object' };
     }
+  }
+  if (editType === 'add_text_clip' || editType === 'add_caption' || editType === 'add_overlay') {
+    const problem = textStyleProblem(params);
+    if (problem) return { ok: false, error: `${editType}: ${problem}` };
+  }
+  if (editType === 'update_text_clip') {
+    const updates = params.updates as Record<string, unknown>;
+    const unknown = Object.keys(updates).filter((key) => !TEXT_UPDATE_FIELDS.includes(key));
+    if (unknown.length) {
+      return { ok: false, error: `update_text_clip: text has no ${unknown.join(', ')}. It has ${TEXT_UPDATE_FIELDS.join(', ')}` };
+    }
+    const problem = textStyleProblem(updates);
+    if (problem) return { ok: false, error: `update_text_clip: ${problem}` };
   }
   if (editType === 'delete_text_clip' && typeof params.textClipId !== 'string') {
     return { ok: false, error: 'delete_text_clip requires textClipId' };

@@ -1,3 +1,4 @@
+import { presetToPercent } from './text-clip-layout';
 import type { TextClip, TimedWord } from './types';
 
 /**
@@ -31,6 +32,8 @@ function syncTimedWordsToNewText(
  */
 export function applyTextClipUpdates(tc: TextClip, updates: Partial<TextClip>): TextClip {
   let next: TextClip = { ...tc, ...updates };
+  // `position` is a shortcut for previewY, which is what places the text.
+  if (updates.position && updates.previewY == null) next.previewY = presetToPercent(updates.position).y;
   if (next.mode === 'block' && next.words?.length) {
     next = { ...next, words: undefined };
   }

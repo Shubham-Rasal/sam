@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AbsoluteFill,
   Sequence,
@@ -11,6 +11,8 @@ import {
   OffthreadVideo,
   getRemotionEnvironment,
   interpolate,
+  continueRender,
+  delayRender,
 } from 'remotion';
 import { TransitionSeries, linearTiming, type TransitionPresentation } from '@remotion/transitions';
 import { fade } from '@remotion/transitions/fade';
@@ -33,9 +35,10 @@ import {
 import { getClipTimelineEndSec, isImageClip } from '../media-utils';
 import { parseBracketKaraokeText } from '../bracket-karaoke';
 import { BracketKaraokeWordRow, KaraokeWordRow } from '../KaraokeWordRow';
-import { getTextClipInnerLayoutStyle, getTextClipTypographyStyle } from '../text-clip-layout';
+import { getTextClipInnerLayoutStyle, getTextClipTypographyStyle, getTextScale } from '../text-clip-layout';
 import { PreviewFrame } from '../preview-frame';
 import type { Still } from '../export-stills';
+import { useMediaUrl } from '../media-url';
 
 const FPS = 30;
 const ADJ_EPS = 1 / (FPS * 2); // half a frame — tolerates float drift without joining clips with real gaps
@@ -45,21 +48,15 @@ const PREMOUNT_FRAMES = FPS;
 
 const MediaBaseUrlContext = React.createContext<string | null>(null);
 
-function getFileUrl(filePath: string, mediaBaseUrl?: string | null): string {
-  if (typeof window !== 'undefined' && window.electronAPI?.getFileUrl) {
-    return window.electronAPI.getFileUrl(filePath);
-  }
+function useFileUrl(filePath: string): string {
+  const mediaBaseUrl = React.useContext(MediaBaseUrlContext);
+  const url = useMediaUrl(filePath);
   // During Remotion headless export, window.electronAPI is unavailable.
   // Rewrite absolute paths to go through the local media HTTP server.
   if (mediaBaseUrl && (filePath.startsWith('/') || /^[A-Za-z]:[\\/]/.test(filePath))) {
     return `${mediaBaseUrl.replace(/\/$/, '')}/media?path=${encodeURIComponent(filePath)}`;
   }
-  return filePath;
-}
-
-function useFileUrl(filePath: string): string {
-  const mediaBaseUrl = React.useContext(MediaBaseUrlContext);
-  return getFileUrl(filePath, mediaBaseUrl);
+  return url;
 }
 
 function clipFrameRange(clip: Clip): { from: number; duration: number } {
@@ -522,10 +519,23 @@ function ProjectFontFaces({
   workspaceFolder?: string | null;
   spec: EditSpec;
 }) {
+  const mediaBaseUrl = React.useContext(MediaBaseUrlContext);
+  const fonts = spec.projectFonts;
   const css = useMemo(
-    () => buildProjectFontFaceRules(workspaceFolder ?? undefined, spec.projectFonts),
-    [workspaceFolder, spec.projectFonts]
+    () => buildProjectFontFaceRules(workspaceFolder ?? undefined, fonts, mediaBaseUrl),
+    [workspaceFolder, fonts, mediaBaseUrl]
   );
+  // A frame drawn before its font has loaded would be exported in another font.
+  const [handle] = useState(() =>
+    css && getRemotionEnvironment().isRendering ? delayRender('Loading the fonts of the project') : null
+  );
+  useEffect(() => {
+    if (handle === null) return;
+    void Promise.allSettled((fonts ?? []).map((f) => document.fonts.load(`16px "${f.fontFamilyName}"`))).then((results) => {
+      for (const r of results) if (r.status === 'rejected') console.error('A font could not be loaded', r.reason);
+      continueRender(handle);
+    });
+  }, [handle, fonts]);
   if (!css) return null;
   return <style dangerouslySetInnerHTML={{ __html: css }} />;
 }
@@ -702,6 +712,7 @@ function useTextItems(spec: EditSpec): TimedNode[] {
 
 export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspaceFolder, exportAudioGain = 1, mediaBaseUrl }) => {
   const { width, height } = useVideoConfig();
+  const textScale = getTextScale(width, height);
 
   const videoItems = useMemo(
     () =>
@@ -730,7 +741,15 @@ export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspac
       <ProjectFontFaces workspaceFolder={workspaceFolder} spec={spec} />
       <WindowedNodes items={videoItems} />
       <WindowedNodes items={audioItems} />
-      <WindowedNodes items={textItems} />
+      <AbsoluteFill
+        style={
+          textScale === 1
+            ? undefined
+            : { width: width / textScale, height: height / textScale, transform: `scale(${textScale})`, transformOrigin: '0 0' }
+        }
+      >
+        <WindowedNodes items={textItems} />
+      </AbsoluteFill>
     </AbsoluteFill>
     </MediaBaseUrlContext.Provider>
   );
