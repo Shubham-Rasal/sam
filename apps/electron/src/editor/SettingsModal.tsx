@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useRef, useEffect, useState } from 'react';
 import {
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
@@ -16,7 +16,7 @@ import { normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
 import { THEMES, type Theme } from '../shared/theme';
 import { useTheme } from '../shell/useTheme';
 import { AgentSetup } from './AgentSetup';
-import { IconClose } from './EditorIcons';
+import { IconClose, IconSparkles, IconLock, IconFolder, IconLayoutGrid, IconEye, IconEyeOff } from './EditorIcons';
 import { AGENT_NAMES, AGENT_SETTINGS_EVENT, useAgentModels, useAgentStatuses } from './useAgentChat';
 
 type SettingsTab = 'agent' | 'keys' | 'editor' | 'project';
@@ -34,9 +34,9 @@ export interface SettingsModalProps {
 }
 
 const API_KEY_FIELDS: { key: string; label: string; use: string }[] = [
-  { key: 'GEMINI_API_KEY', label: 'Gemini', use: 'Understands your footage' },
+  { key: 'GEMINI_API_KEY', label: 'Gemini', use: 'Footage analysis' },
   { key: 'TAVILY_API_KEY', label: 'Tavily', use: 'Web search' },
-  { key: 'ANTHROPIC_API_KEY', label: 'Anthropic', use: 'Claude Code, only when it is not signed in' },
+  { key: 'ANTHROPIC_API_KEY', label: 'Anthropic', use: 'Claude Code when signed out' },
   { key: 'OPENAI_API_KEY', label: 'OpenAI', use: 'OpenCode with OpenAI models' },
 ];
 
@@ -104,14 +104,17 @@ function NumberInput({
         const n = parseInt(text, 10);
         const next = Number.isFinite(n) ? Math.max(min, Math.min(max, n)) : placeholder ? undefined : value;
         setText(next?.toString() ?? '');
-        onChange(next);
+        if (next !== value) onChange(next);
       }}
     />
   );
 }
 
-export const SettingsModal: React.FC<SettingsModalProps> = ({
-  open,
+export function SettingsModal(props: SettingsModalProps) {
+  return props.open ? <SettingsDialog key={props.workspaceFolder} {...props} /> : null;
+}
+
+const SettingsDialog: React.FC<SettingsModalProps> = ({
   onClose,
   workspaceFolder,
   workspaceId: workspaceIdProp,
@@ -121,7 +124,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [tab, setTab] = useState<SettingsTab>('agent');
   const { theme, choose } = useTheme();
-  const [globalDraft, setGlobalDraft] = useState<GlobalSettings>(() => readGlobalSettings());
+  const dialog = useRef<HTMLDialogElement>(null);
+  const [saving, setSaving] = useState(false);
+  const [themeDraft, setThemeDraft] = useState<Theme>();
+  const [visibleKey, setVisibleKey] = useState<string>();
+  const [initial] = useState(readGlobalSettings);
+  const [globalDraft, setGlobalDraft] = useState(initial);
+  const original = useRef<{ keys?: Record<string, string>; project?: WorkspaceSettingsFile; context?: string }>({});
   const [workspaceDraft, setWorkspaceDraft] = useState<WorkspaceSettingsFile>({ version: 1 });
   const [contextDraft, setContextDraft] = useState('');
   const [workspaceId, setWorkspaceId] = useState<number | null>(workspaceIdProp);
@@ -130,87 +139,86 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Only what was read is written back, so a failed or unfinished read can't blank out what is saved.
   const [keysLoaded, setKeysLoaded] = useState(false);
   const [projectLoaded, setProjectLoaded] = useState(false);
-  const { statuses, checking, check } = useAgentStatuses(open, () => getAgentMainContext(globalDraft));
+  const { statuses, checking, check } = useAgentStatuses(true, () => getAgentMainContext(globalDraft));
   const provider = globalDraft.agentProvider;
   const defaultModel = globalDraft.agentDefaultModels[provider] ?? '';
   const agentReady = statuses?.find((s) => s.kind === provider)?.state === 'ready';
-  const models = useAgentModels(workspaceFolder, globalDraft, open && tab === 'agent' && agentReady);
+  const models = useAgentModels(workspaceFolder, globalDraft, tab === 'agent' && agentReady);
 
   const patch = (change: Partial<GlobalSettings>) => setGlobalDraft((d) => ({ ...d, ...change }));
 
   useEffect(() => {
-    if (!open) return;
-    setTab('agent');
-    setGlobalDraft(readGlobalSettings());
-    setError(null);
-    setKeysLoaded(false);
-    void window.electronAPI?.apiKeys?.get().then(
-      (keys): void => {
-        setApiKeysDraft(keys ?? {});
-        setKeysLoaded(true);
-      },
-      (): void => setError('Your saved keys could not be read.')
-    );
-  }, [open]);
+    const el = dialog.current;
+    el?.showModal();
+    return () => el?.close();
+  }, []);
 
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.stopPropagation();
-      onClose();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, [open, onClose]);
-
-  useEffect(() => {
-    setWorkspaceId(workspaceIdProp);
-  }, [workspaceIdProp]);
-
-  const loadWorkspaceData = useCallback(async () => {
-    if (!workspaceFolder || !open) return;
+    let active = true;
     const api = window.electronAPI;
-    setProjectLoaded(false);
-    try {
-      const [rawFile, ws] = await Promise.all([
+    if (!api?.apiKeys) setError('API key storage is unavailable.');
+    else void api.apiKeys.get().then((keys) => {
+      if (!active) return;
+      original.current.keys = keys ?? {};
+      setApiKeysDraft(original.current.keys);
+      setKeysLoaded(true);
+    }, () => {
+      if (active) setError('Your saved keys could not be read.');
+    });
+    if (workspaceFolder) {
+      void Promise.all([
         api.workspace.readSettings(workspaceFolder),
         api.workspace.getByPath(workspaceFolder),
-      ]);
-      setWorkspaceDraft(normalizeWorkspaceSettingsFile(rawFile));
-      setContextDraft(ws?.context_prompt ?? '');
-      if (ws?.id != null) setWorkspaceId(ws.id);
-      setProjectLoaded(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'The project settings could not be read.');
+      ]).then(([file, ws]) => {
+        if (!active) return;
+        original.current.project = normalizeWorkspaceSettingsFile(file);
+        original.current.context = ws?.context_prompt ?? '';
+        setWorkspaceDraft(original.current.project);
+        setContextDraft(original.current.context);
+        if (ws?.id != null) setWorkspaceId(ws.id);
+        setProjectLoaded(true);
+      }).catch((e) => {
+        if (active) setError(e instanceof Error ? e.message : 'The project settings could not be read.');
+      });
     }
-  }, [workspaceFolder, open]);
-
-  useEffect(() => {
-    void loadWorkspaceData();
-  }, [loadWorkspaceData]);
-
-  if (!open) return null;
+    return () => { active = false; };
+  }, [workspaceFolder]);
 
   const checkAgents = () => {
     void check(true);
   };
 
   const save = async () => {
+    if (saving) return;
+    setSaving(true);
     try {
-      writeGlobalSettings(globalDraft);
-      const keys = keysLoaded ? await window.electronAPI.apiKeys?.set(apiKeysDraft) : undefined;
-      if (keys && !keys.success) throw new Error(keys.error ?? 'Your keys could not be saved.');
+      const api = window.electronAPI;
+      if (keysLoaded && apiKeysDraft !== original.current.keys) {
+        const result = await api.apiKeys?.set(apiKeysDraft);
+        if (!result?.success) throw new Error(result?.error ?? 'Your keys could not be saved.');
+        original.current.keys = apiKeysDraft;
+      }
       if (workspaceFolder && projectLoaded) {
-        const res = await window.electronAPI.workspace.writeSettings(workspaceFolder, workspaceDraft);
-        if (!res.success) throw new Error(res.error ?? 'The project settings could not be saved.');
-        const id = workspaceId ?? (await window.electronAPI.workspace.getByPath(workspaceFolder))?.id ?? null;
-        if (id != null) {
-          await window.electronAPI.workspace.updateContext(id, contextDraft.trim() ? contextDraft : null);
+        if (contextDraft !== original.current.context) {
+          const id = workspaceId ?? (await api.workspace.getByPath(workspaceFolder))?.id;
+          if (id == null) throw new Error('Open this project before saving agent notes.');
+          const result = await api.workspace.updateContext(id, contextDraft.trim() ? contextDraft : null);
+          if (!result.success) throw new Error(result.error ?? 'Could not save agent notes.');
+          original.current.context = contextDraft;
+        }
+        if (workspaceDraft !== original.current.project) {
+          const result = await api.workspace.writeSettings(workspaceFolder, workspaceDraft);
+          if (!result.success) throw new Error(result.error ?? 'Could not save project settings.');
+          original.current.project = workspaceDraft;
         }
       }
+      if (globalDraft !== initial && !writeGlobalSettings(globalDraft)) {
+        throw new Error('Could not save app settings. Check available storage.');
+      }
+      if (themeDraft && themeDraft !== theme) await choose(themeDraft);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
+      setSaving(false);
       return;
     }
     window.dispatchEvent(new Event(AGENT_SETTINGS_EVENT));
@@ -219,49 +227,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   };
 
   const projectName = workspaceName?.trim() || workspaceFolder?.split('/').filter(Boolean).pop();
-  const tabs: Array<[SettingsTab, string]> = [
-    ['agent', 'Agent'],
-    ['keys', 'Keys'],
-    ['editor', 'General'],
-    ...(workspaceFolder ? ([['project', 'Project']] as Array<[SettingsTab, string]>) : []),
-  ];
+  const tabs = [
+    { id: 'agent', label: 'Agent', Icon: IconSparkles },
+    { id: 'keys', label: 'API keys', Icon: IconLock },
+    { id: 'editor', label: 'General', Icon: IconLayoutGrid },
+    { id: 'project', label: 'Project', Icon: IconFolder },
+  ] as const;
+  const sections = tabs.filter(({ id }) => id !== 'project' || workspaceFolder);
 
   return (
-    <div
-      className="preferences-modal active"
-      role="dialog"
-      aria-modal="true"
+    <dialog
+      ref={dialog}
+      className="preferences-modal active sam-settings-overlay"
       aria-labelledby="sam-settings-title"
+      onKeyDown={(event) => event.stopPropagation()}
+      onCancel={(e) => {
+        e.preventDefault();
+        if (!saving) onClose();
+      }}
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (!saving && e.target === e.currentTarget) onClose();
       }}
     >
       <div className="preferences-content sam-settings">
         <header>
           <h2 id="sam-settings-title">Settings</h2>
-          <button type="button" className="sam-icon-btn" onClick={onClose} aria-label="Close">
+          <button type="button" className="sam-icon-btn" disabled={saving} onClick={onClose} aria-label="Close">
             <IconClose />
           </button>
         </header>
         <div className="sam-settings-tabs" role="tablist" aria-label="Settings">
-          {tabs.map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => setTab(id)}>
-              {label}
+          {sections.map(({ id, label, Icon }, index) => (
+            <button key={id} type="button" role="tab" id={`settings-${id}`}
+              aria-controls="settings-panel" aria-selected={tab === id} tabIndex={tab === id ? 0 : -1}
+              onClick={() => { setVisibleKey(undefined); setTab(id); }}
+              onKeyDown={(event) => {
+                const count = sections.length;
+                const next = { ArrowLeft: (index + count - 1) % count, ArrowRight: (index + 1) % count,
+                  Home: 0, End: count - 1 }[event.key];
+                if (next === undefined) return;
+                event.preventDefault();
+                const button = document.getElementById(`settings-${sections[next].id}`);
+                button?.focus();
+                button?.click();
+              }}>
+              <Icon />{label}
             </button>
           ))}
         </div>
-
-        <div className="sam-settings-body" role="tabpanel">
-          {error && (
-            <div className="sam-msg-error" role="alert">
-              {error}
-            </div>
-          )}
-
+        {error && <div className="sam-msg-error" role="alert">{error}</div>}
+        <fieldset key={tab} disabled={saving} className="sam-settings-body" id="settings-panel" role="tabpanel" aria-labelledby={`settings-${tab}`}>
           {tab === 'agent' && (
             <>
               <p className="sam-settings-intro">
-                The chat in the editor uses an agent installed on this Mac, with your own account.
+                Choose the agent SAM uses for chat on this Mac.
               </p>
               <AgentSetup
                 statuses={statuses}
@@ -292,7 +311,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </select>
               </Field>
               <details className="sam-settings-more">
-                <summary>Installed somewhere unusual?</summary>
+                <summary>Custom commands and paths</summary>
                 <Field label="Claude Code command">
                   <input
                     type="text"
@@ -321,34 +340,42 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <>
               <p className="sam-settings-intro">All optional. Keys stay on this Mac, in SAM’s app folder.</p>
               {API_KEY_FIELDS.map(({ key, label, use }) => (
-                <Field key={key} label={label} hint={use}>
-                  <input
-                    type="password"
-                    autoComplete="off"
-                    placeholder="Not set"
-                    disabled={!keysLoaded}
-                    value={apiKeysDraft[key] ?? ''}
-                    onChange={(e) => setApiKeysDraft((d) => ({ ...d, [key]: e.target.value }))}
-                  />
-                </Field>
+                <div className="sam-field" key={key}>
+                  <label htmlFor={key}>{label}<small>{use}</small></label>
+                  <div className="sam-key-input">
+                    <input id={key} type={visibleKey === key ? 'text' : 'password'}
+                      autoComplete="off" spellCheck={false} placeholder="Not set" disabled={!keysLoaded}
+                      value={apiKeysDraft[key] ?? ''}
+                      onChange={(e) => setApiKeysDraft((d) => ({ ...d, [key]: e.target.value }))}
+                    />
+                    <button type="button" className="sam-icon-btn" disabled={!apiKeysDraft[key]}
+                      aria-label={`${visibleKey === key ? 'Hide' : 'Show'} ${label} key`}
+                      onClick={() => setVisibleKey(visibleKey === key ? undefined : key)}>
+                      {visibleKey === key ? <IconEyeOff /> : <IconEye />}
+                    </button>
+                  </div>
+                </div>
               ))}
             </>
           )}
 
           {tab === 'editor' && (
             <>
-              <Field label="Look">
-                <select value={theme} onChange={(e) => choose(e.target.value as Theme)}>
-                  {THEMES.map(([id, label]) => (
-                    <option key={id} value={id}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              <fieldset className="sam-theme-options">
+                <legend>Appearance</legend>
+                {THEMES.map(([id, label]) => (
+                  <label key={id}>
+                    <input type="radio" name="appearance" checked={(themeDraft ?? theme) === id}
+                      onChange={() => setThemeDraft(id)} />
+                    <span className={`sam-theme-preview is-${id}`} aria-hidden="true" />
+                    {id === 'system' ? 'System' : label}
+                  </label>
+                ))}
+              </fieldset>
               <hr />
+              <h3>Panel sizes</h3>
               {LAYOUT_KEYS.map((key) => (
-                <Field key={key} label={layoutFieldMeta[key].label} hint="Pixels">
+                <Field key={key} label={layoutFieldMeta[key].label} hint={`${layoutFieldMeta[key].min}–${layoutFieldMeta[key].max} px`}>
                   <NumberInput
                     min={layoutFieldMeta[key].min}
                     max={layoutFieldMeta[key].max}
@@ -367,7 +394,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Reset panel sizes
               </button>
               <hr />
-              <Field label="Show frame rate" hint="For finding out why playback stutters">
+              <Field label="Show frame rate" hint="Display FPS during playback">
                 <input
                   type="checkbox"
                   checked={globalDraft.performanceOverlayEnabled}
@@ -420,8 +447,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </select>
               </Field>
               <hr />
+              <h3>Project panel sizes</h3>
+              <p className="sam-settings-intro">Leave a field empty to use the size from General.</p>
               {LAYOUT_KEYS.map((key) => (
-                <Field key={key} label={layoutFieldMeta[key].label} hint="Pixels, in this project">
+                <Field key={key} label={layoutFieldMeta[key].label} hint="Pixels">
                   <NumberInput
                     min={layoutFieldMeta[key].min}
                     max={layoutFieldMeta[key].max}
@@ -445,17 +474,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               )}
             </fieldset>
           )}
-        </div>
+        </fieldset>
 
         <footer>
-          <button type="button" className="sam-button" onClick={onClose}>
+          <button type="button" className="sam-button" disabled={saving} onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="sam-button is-primary" onClick={() => void save()}>
-            Save
+          <button type="button" className="sam-button is-primary" disabled={saving} onClick={() => void save()}>
+            {saving ? 'Saving…' : 'Save'}
           </button>
         </footer>
       </div>
-    </div>
+    </dialog>
   );
 };

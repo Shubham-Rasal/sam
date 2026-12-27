@@ -159,8 +159,8 @@ export function readGlobalSettings(): GlobalSettings {
   }
 }
 
-export function writeGlobalSettings(settings: GlobalSettings): void {
-  if (typeof window === 'undefined') return;
+export function writeGlobalSettings(settings: GlobalSettings): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     const normalized: GlobalSettings = {
       ...settings,
@@ -168,8 +168,9 @@ export function writeGlobalSettings(settings: GlobalSettings): void {
     };
     localStorage.setItem(GLOBAL_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
     syncLegacyPerfKey(normalized.performanceOverlayEnabled);
+    return true;
   } catch {
-    /* quota */
+    return false;
   }
 }
 
