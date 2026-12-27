@@ -25,7 +25,8 @@
     "typescript": "^7.0.2"
   },
   "bin": {
-    "sam-mcp": "dist/index.js"
+    "sam-mcp": "dist/index.js",
+    "sam-heavy": "dist/heavy.js"
   },
   "engines": {
     "node": ">=22.12"
