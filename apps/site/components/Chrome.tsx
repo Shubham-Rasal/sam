@@ -3,7 +3,7 @@ import { SETUP_PROMPT } from "@/lib/agents";
 import { DMG_URL, RELEASES_URL } from "@/lib/links";
 import { CopyButton } from "./Connect";
 import { Landscape } from "./Landscape";
-import { SamLogo } from "./SamLogo";
+import { Duck, SamLogo } from "./SamLogo";
 
 export function DownloadButton() {
   return (
@@ -51,7 +51,7 @@ export function Closing() {
   return (
     <footer className="closing">
       <Landscape name="dusk" />
-      <SamLogo className="closing-mark" />
+      <Duck className="closing-mark" />
       <h2>
         You talk. <em>Sam edits.</em>
       </h2>
