@@ -132,9 +132,11 @@ export async function probe(path: string, signal?: AbortSignal): Promise<Probe> 
   };
 }
 
-/** Integrated loudness (LUFS), true peak and range, via ffmpeg's ebur128 filter. */
+/** Integrated loudness (LUFS), true peak and range, via ffmpeg's ebur128 filter. A mono file is measured as it plays:
+ *  from both speakers, 3 LU louder than one channel on its own reads. */
 export async function loudness(path: string, signal?: AbortSignal) {
-  const { stderr } = await run(need('ffmpeg'), ['-hide_banner', '-nostats', '-i', path, '-map', '0:a:0', '-af', 'ebur128=peak=true', '-f', 'null', '-'], { signal });
+  if (!(await probe(path, signal)).acodec) throw new Error(`${path} has no sound: there is no audio track to measure.`);
+  const { stderr } = await run(need('ffmpeg'), ['-hide_banner', '-nostats', '-i', path, '-map', '0:a:0', '-af', 'ebur128=peak=true:dualmono=true', '-f', 'null', '-'], { signal });
   const tail = stderr.slice(stderr.lastIndexOf('Summary:'));
   const num = (re: RegExp) => {
     const m = tail.match(re);

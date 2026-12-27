@@ -8,6 +8,7 @@ export const BRIDGE_EDIT_ROUTES: Record<string, string> = {
   '/api/add-clip': 'add_clip',
   '/api/add-audio-clip': 'add_audio_clip',
   '/api/delete-clip': 'delete_clip',
+  '/api/remove-range': 'remove_range',
   '/api/add-text-clip': 'add_text_clip',
   '/api/update-text-clip': 'update_text_clip',
   '/api/delete-text-clip': 'delete_text_clip',
@@ -80,6 +81,11 @@ export function validateBridgeEditBody(
   }
   if (editType === 'delete_clip' && typeof params.clipId !== 'string') {
     return { ok: false, error: 'delete_clip requires clipId: string' };
+  }
+  if (editType === 'remove_range') {
+    if (typeof params.start !== 'number' || typeof params.end !== 'number' || !(params.end > params.start)) {
+      return { ok: false, error: 'remove_range requires start and end: number, with end after start' };
+    }
   }
   if (editType === 'split_at_time' && typeof params.time !== 'number') {
     return { ok: false, error: 'split_at_time requires time: number' };

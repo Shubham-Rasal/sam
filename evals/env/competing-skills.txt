@@ -1,0 +1,9 @@
+# Skills copied from ~/.claude/skills into each run, because the agents that failed had them loaded beside Sam's.
+hyperframes
+hyperframes-core
+hyperframes-cli
+media-use
+video-editing
+general-video
+motion-graphics
+earshot

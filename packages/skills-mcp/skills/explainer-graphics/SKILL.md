@@ -31,9 +31,12 @@ panels, b-roll, captions and sound effects, each keyed to a phrase.
   document zoom when quoting a source. Do not use the same kind three times in a row.
 - **Movement:** everything moves: grounds drift, cards wipe in and out, numbers count, bars race, items land
   when said. Nothing sits still for more than a second.
-- **Words on screen are short:** 2-6 words a card, in the speaker's own words where possible. Never a
-  paragraph. Numbers as digits.
-- **Captions:** word by word, the word being said on the accent colour, hidden under full-frame cards.
+- **Words on screen are short and add something:** 2-6 words a card that name, count or compare what is being said,
+  not the sentence itself ("RENT +38%" with a bar, over "rents have gone up by thirty-eight percent"). A card that
+  repeats the voice defeats its purpose. Every fact still comes from the speech. Numbers as digits.
+- **Prefer showing to writing:** a bar that dwarfs another, a diagram that builds, an object. If the picture says it,
+  drop the words.
+- **Captions:** only when asked for, or on a vertical reel. Word by word, the word being said on the accent colour, hidden under full-frame cards.
 - **Sound:** a whoosh on every wipe, a click when a highlight lands, an impact on a big number (see `sound`).
   Pass `sfx_kit={'whoosh': ..., 'pop': ..., 'click': ..., 'impact': ...}` to `Film(...)` and every scene places its
   own sounds (whoosh on each full card, panel and b-roll; pops on bullets; clicks on highlights; impacts on numbers).

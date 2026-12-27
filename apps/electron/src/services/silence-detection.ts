@@ -109,3 +109,44 @@ export async function detectSilenceRegions(
     });
   });
 }
+
+/**
+ * The level that separates pauses from speech, from the peak level (dB) of each short window of a recording:
+ * just above the room noise, but always well below the voice.
+ */
+export function pickSilenceLevel(peaks: number[]): number {
+  if (!peaks.length) return -30;
+  const sorted = [...peaks].sort((a, b) => a - b);
+  const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
+  const voice = at(0.8);
+  return Math.round(Math.max(-60, Math.min(voice - 12, Math.max(voice - 22, at(0.1) + 8))));
+}
+
+/** The level under which this file is silent, dB: a fixed one misses every pause in a noisy room. */
+export async function measureSilenceLevel(ffmpegBinary: string, filePath: string): Promise<number> {
+  const RATE = 8000;
+  const WINDOW = RATE / 20;
+  const peaks: number[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const proc = spawn(ffmpegBinary, ['-v', 'error', '-i', filePath, '-map', '0:a:0', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-']);
+    let rest = Buffer.alloc(0);
+    let err = '';
+    proc.stdout.on('data', (chunk: Buffer) => {
+      rest = Buffer.concat([rest, chunk]);
+      let at = 0;
+      for (; at + WINDOW * 2 <= rest.length; at += WINDOW * 2) {
+        let peak = 0;
+        for (let i = 0; i < WINDOW; i++) peak = Math.max(peak, Math.abs(rest.readInt16LE(at + i * 2)));
+        peaks.push(20 * Math.log10(peak / 32768 + 1e-5));
+      }
+      rest = rest.subarray(at);
+    });
+    proc.stderr.on('data', (chunk) => (err += String(chunk)));
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code) reject(new Error(/matches no streams/.test(err) ? 'This file has no sound, so there are no pauses to find.' : err.trim()));
+      else resolve();
+    });
+  });
+  return pickSilenceLevel(peaks);
+}

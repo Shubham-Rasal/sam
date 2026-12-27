@@ -63,7 +63,7 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 | `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
-| `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, crops that find the face; writes an edit map on the export clock |
+| `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, lines up a separate phone or lav recording, steadies a pumping exposure, crops that find the face; writes an edit map on the export clock |
 | `analyze_clip` *(task)* | Head box each second, shot changes, numbers said, pace, target effect count; feeds the overlay kit |
 | `make_sfx` | Synthesizes a whoosh, pop, click, impact and riser, free to publish |
 | `make_score` *(task)* | Composes an original soundtrack on a beat grid, with effects on the film's cues, for films with no voice |
@@ -73,7 +73,8 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 | `capture_page` *(task)* | Screenshots of a web page with marked lines, for "on screen" references |
 | `render_still` | HTML to PNG (thumbnails) |
 | `remove_background` *(task)* | Cut the speaker out of a clip |
-| `export_for` *(task)* | Platform presets (YouTube, Shorts, Reels, TikTok, LinkedIn, X), with an optional size limit |
+| `add_music` *(task)* | A music bed under a finished video at a measured level below the voice; picture copied, voice level kept |
+| `export_for` *(task)* | Platform presets (YouTube, Shorts, Reels, TikTok, LinkedIn, X) or a small copy for chat and email, with an optional size limit |
 
 ## How an edit runs
 

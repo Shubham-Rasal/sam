@@ -53,10 +53,17 @@ Key fields:
 2. `get_timeline` — pick a video `trackId` from `spec.tracks` where `type === "video"`
 3. `add_clip` with `path`, `trackId`, and optional `timelineStart`
 
+### Cut a stretch of time, or drop a clip, and close the gap
+- `remove_range` with `start` and `end` (timeline seconds): splits, removes and closes the gap in one call
+- `delete_clip` with `clipId` and `closeGap: true`: removes one clip and slides the rest back
+- Never split, delete and then move every later clip back by hand
+- Several cuts: work from the last one to the first, so the earlier times stay right
+
 ### Remove silence from a clip
 1. `get_timeline` — find the clip id
-2. `remove_silence` with `clipId` (and optional `noiseThresholdDb`, `minSilenceDuration`, `padding`)
-   - This detects AND applies cuts in one step
+2. `remove_silence` with `clipId` alone: the silence level is set from the recording
+   - This detects, cuts AND closes the gaps in one step
+   - Pauses left over? Call it again with a higher `noiseThresholdDb`. Quiet words cut? `undo`, then a lower one
 
 ### Transcribe + add captions
 1. `transcribe_clip` with the clip's `videoPath`
@@ -112,7 +119,8 @@ Key fields:
 | `add_text_clip` | Add text/caption |
 | `add_caption` | Add subtitle-style caption |
 | `add_overlay` | Add title or lower-third |
-| `delete_clip` | Remove video clip |
+| `remove_range` | Cut a stretch of time from every track and close the gap |
+| `delete_clip` | Remove video clip (`closeGap: true` closes the space) |
 | `trim_clip` | Set source in/out points |
 | `move_clip` | Change timeline position |
 | `split_at_time` | Split clip at time |

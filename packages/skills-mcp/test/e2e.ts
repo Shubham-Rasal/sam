@@ -131,6 +131,7 @@ const ld: any = await rpc('tools/call', { name: 'measure_loudness', arguments: {
 const lufs = ld.result?.structuredContent?.lufs;
 ok(lufs !== undefined && Math.abs(lufs + 14) < 1.5, `loudness ${lufs} LUFS`);
 
+ok(/LUFS/.test(ld.result?.structuredContent?.message ?? ''), 'structured answers carry the text too (Claude Code shows only them)');
 const an: any = await asTask('analyze_clip', { path: cutOut });
 ok(an.final?.status === 'completed' && existsSync(join(OUT, 'base.analysis.json')), `analyze_clip ran as a task (${an.final?.status})`);
 const anJ = JSON.parse(readFileSync(join(OUT, 'base.analysis.json'), 'utf8'));
@@ -163,6 +164,28 @@ ok(JSON.stringify(bad.final ?? bad).includes('Unknown effect'), 'make_score name
 const small = join(OUT, 'small.mp4');
 const sx: any = await asTask('export_for', { path: cutOut, platform: 'x', out: small, max_mb: 1 });
 ok(sx.final?.status === 'completed' && statSync(small).size <= 1e6, 'export_for keeps under max_mb');
+// a second recording of the same take, a pumping exposure, music at a measured level, and times when only a stretch is heard
+const cam = join(OUT, 'cam.mp4'), lav = join(OUT, 'lav.m4a');
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x808890:s=640x360:r=30', '-i', clip, '-shortest', '-filter_complex', "[0:v]eq=brightness='0.1*sin(2*PI*t/2)':eval=frame[v];[1:a]volume=-12dB[a]", '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', cam]);
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', clip, '-vn', '-af', 'adelay=730:all=1', lav]);
+const two: any = await asTask('cut_video', { source: cam, out: join(OUT, 'two.mp4'), ranges: [{ from: 0, to: 4 }], punch_in: 1, audio: { path: lav }, steady_exposure: true });
+const twoText: string = two.final?.result?.content?.[0]?.text ?? JSON.stringify(two);
+ok(Math.abs(Number(twoText.match(/offset ([\d.-]+) s/)?.[1]) - 0.73) < 0.03, `cut_video lines up a second recording (${twoText.match(/offset.*/)?.[0] ?? twoText})`);
+const level = execFileSync('ffmpeg', ['-v', 'error', '-i', join(OUT, 'two.mp4'), '-vf', 'scale=1:1,format=gray', '-an', '-f', 'rawvideo', '-']);
+ok(Math.max(...level) - Math.min(...level) <= 8, `steady_exposure holds the picture level (${Math.min(...level)}-${Math.max(...level)})`);
+const other: any = await asTask('cut_video', { source: cam, out: join(OUT, 'three.mp4'), ranges: [{ from: 0, to: 4 }], audio: { path: join(OUT, 'score', 'music.wav') } });
+ok(/Could not line up/.test(JSON.stringify(other)), 'cut_video refuses to guess when the recordings do not match');
+const am: any = await asTask('add_music', { video: cutOut, music: join(OUT, 'score', 'music.wav'), out: join(OUT, 'music.mp4') });
+const al = am.final?.result?.structuredContent?.loudness?.lufs;
+ok(existsSync(join(OUT, 'music.mp4')) && Math.abs(al - lufs) < 0.6, `add_music keeps the voice level (${lufs} -> ${al})`);
+const md5 = (f: string) => execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-map', '0:v', '-c', 'copy', '-f', 'md5', '-'], { encoding: 'utf8' });
+ok(md5(cutOut) === md5(join(OUT, 'music.mp4')), 'add_music copies the picture');
+const ml: any = await rpc('tools/call', { name: 'measure_loudness', arguments: { path: mute } });
+ok(ml.result?.isError && /no sound/.test(ml.result.content[0].text), 'measure_loudness says when a file has no sound');
+const part: any = await asTask('transcribe', { path: clip, from: 2, to: 6, out: join(OUT, 'part.json') });
+const partWords = JSON.parse(readFileSync(join(OUT, 'part.json'), 'utf8')).words;
+ok(!part.final?.result?.isError && partWords.length > 3 && partWords.every((x: any) => x.s >= 1.9 && x.e <= 6.5), 'transcribe from/to gives times on the clip clock');
+
 const sheet: any = await rpc('tools/call', { name: 'view_frames', arguments: { path: cutOut, every: 0.5 } });
 ok(sheet.result?.content?.filter((x: any) => x.type === 'image').length >= 1, 'view_frames every -> contact sheet');
 const zoom: any = await rpc('tools/call', { name: 'view_frames', arguments: { path: cutOut, every: 0.04, from: 1, to: 1.2 } });

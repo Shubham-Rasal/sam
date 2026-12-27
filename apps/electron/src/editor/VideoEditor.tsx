@@ -2116,7 +2116,16 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
               }
               break;
             case 'delete_clip':
-              editOrThrow((s) => deleteItems(s, [p.clipId as string]), 'Clip not found, or its track is locked');
+              editOrThrow(
+                (s) => (p.closeGap === true ? rippleDelete : deleteItems)(s, [p.clipId as string]),
+                'Clip not found, or its track is locked'
+              );
+              break;
+            case 'remove_range':
+              editOrThrow(
+                (s) => removeRange(s, p.start as number, p.end as number, { ripple: p.closeGap !== false }),
+                'Nothing on an unlocked track in that range'
+              );
               break;
             case 'delete_text_clip':
               if (typeof p.textClipId === 'string') {

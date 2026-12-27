@@ -13,6 +13,7 @@ import { EFFECTS, makeScore } from './score.js';
 import { analyze, stillsSheet } from './analyze.js';
 import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, SKILLS_DIR, TO_JPEG, VIDEO_EXT, whisperModel } from './media.js';
 import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
+import { loudestStretch } from './sync.js';
 import { errorResult, runJob, type CallToolResult } from './tasks.js';
 
 const OVERLAY_KIT = join(SKILLS_DIR, 'explainer-graphics', 'templates', 'overlay_kit.py');
@@ -23,9 +24,14 @@ const TEMPLATE_START = {
   cinetic: 'Set up its Python environment as the cinetic skill says.',
 } as const;
 
+/** How far a music bed sits under a voice unless asked otherwise, dB. */
+const BED_DB = 28;
+
+/** A tool's answer. Claude Code shows the model only structuredContent when there is any, so the words go in there too:
+ *  without them a check that found 50 overlaps reads as {"exitCode": 1}. */
 const text = (t: string, structured?: Record<string, unknown>): CallToolResult => ({
   content: [{ type: 'text', text: t }],
-  ...(structured ? { structuredContent: structured } : {}),
+  ...(structured ? { structuredContent: t.startsWith('{') ? structured : { message: t, ...structured } } : {}),
 });
 
 const exists = (p: string) => {
@@ -293,7 +299,7 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Cut a talking clip',
       description:
-        'Render the kept ranges of a clip into one video in a single ffmpeg pass: alternate cuts punch in (zoom) so jump cuts read as edits, optional colour grade, a separate audio track if there is a better one, loudness evened to -14 LUFS. Also writes <out>.edit.json: every kept word and caption line on the export clock, for captions and graphics. Runs as a task.',
+        'Render the kept ranges of a clip into one video in a single ffmpeg pass: alternate cuts punch in (zoom) so jump cuts read as edits, optional colour grade, a separate audio track if there is a better one (camera plus phone or lav: it finds the sync by itself), a steady brightness when the camera exposure pumps, loudness evened to -14 LUFS. Also writes <out>.edit.json: every kept word and caption line on the export clock, for captions and graphics. Runs as a task.',
       inputSchema: z.object({
         source: z.string(),
         out: z.string().describe('Output .mp4, e.g. <project>/work/base.mp4'),
@@ -305,7 +311,8 @@ export function registerTools(mcp: McpServer) {
         focus_x: z.number().min(0).max(1).optional().describe('Where crops and zooms aim across the frame, 0-1. Leave out: the face is found and centred'),
         focus_y: z.number().min(0).max(1).optional().describe('Same, down the frame. Leave out to follow the face'),
         grade: z.string().optional().describe('ffmpeg filter chain, e.g. "eq=gamma=1.2:contrast=1.05:saturation=1.08"'),
-        audio: z.object({ path: z.string(), offset: z.number() }).optional().describe('Better audio: offset = its time minus the source time'),
+        audio: z.object({ path: z.string(), offset: z.number().optional().describe('Its time minus the source time, seconds. Leave out: the two recordings are lined up from the speech in both') }).optional().describe('A better recording of the same take, used instead of the camera sound. words_json and ranges stay on the source clock'),
+        steady_exposure: z.boolean().default(false).describe('Hold the picture at one brightness when it keeps getting lighter and darker (auto exposure pumping, flicker). For one take from a fixed camera; not a grade'),
         lufs: z.number().min(-30).max(-8).nullable().default(-14),
         max_pause: z.number().min(0).max(3).nullable().default(0.5).describe('Pauses inside a range longer than this are cut down to it (jump cuts). 0.3 is snappy, 0.5 natural; 0 or null keeps all pauses'),
         max_shot: z.number().min(0).default(8).describe('Longest stretch on one framing (s); longer shots get an extra punch-in change at a word gap, nothing removed. 0 off'),
@@ -329,6 +336,7 @@ export function registerTools(mcp: McpServer) {
           focusY: a.focus_y,
           grade: a.grade,
           audio: a.audio ? { path: exists(a.audio.path), offset: a.audio.offset } : undefined,
+          steadyExposure: a.steady_exposure,
           lufs: a.lufs,
           snapToWords: a.snap_to_words,
           maxPause: a.max_pause,
@@ -340,7 +348,9 @@ export function registerTools(mcp: McpServer) {
           progress: job.progress,
         });
         return text(
-          `Cut ${r.segments.length} ranges -> ${r.out} (${fmtTime(r.total)}, ${r.width}x${r.height} @ ${r.fps})\nEdit map with ${r.words.length} words and ${r.captions.length} caption lines: ${r.editJson}`,
+          `Cut ${r.segments.length} ranges -> ${r.out} (${fmtTime(r.total)}, ${r.width}x${r.height} @ ${r.fps})\nEdit map with ${r.words.length} words and ${r.captions.length} caption lines: ${r.editJson}` +
+            (r.sync ? `\nAudio lined up from the speech: offset ${r.sync.offset} s (match ${r.sync.match} of 1).${Math.abs(r.sync.drift) > 0.06 ? ` The two clocks run ${r.sync.drift} s apart by the end: cut the later part in its own call, or give its offset.` : ''}` : '') +
+            (r.exposure ? `\nExposure held at ${r.exposure.level} (it was swinging by ${r.exposure.before} of 255).` : ''),
           { out: r.out, editJson: r.editJson, total: r.total, width: r.width, height: r.height, fps: r.fps },
         );
       }),
@@ -434,13 +444,56 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Measure loudness',
       description: 'Integrated loudness (LUFS), loudness range and true peak of a file. Social platforms play at about -14 LUFS; keep true peak under -1 dBFS.',
-      inputSchema: z.object({ path: z.string() }),
+      inputSchema: z.object({ path: z.string(), voice: z.string().optional().describe('When path is a music track: the voice, or the video before the music. Returns how far under it the music sits and the data-volume for a quiet bed') }),
       annotations: { readOnlyHint: true },
     },
-    async ({ path }) => {
-      const l = await loudness(exists(path));
-      return text(`${l.lufs} LUFS, LRA ${l.lra} LU, true peak ${l.truePeak} dBFS`, l);
+    async ({ path, voice }) => {
+      const f = exists(path);
+      const l = await loudness(f);
+      const line = `${l.lufs} LUFS, LRA ${l.lra} LU, true peak ${l.truePeak} dBFS`;
+      if (!voice) return text(line, l);
+      const v = await loudness(exists(voice));
+      const loudest = await loudestStretch(f);
+      const under = Math.round((v.lufs! - loudest) * 10) / 10;
+      const volume = Math.round(10 ** ((v.lufs! - BED_DB - loudest) / 20) * 1000) / 1000;
+      return text(`${line}\nIts loudest 3 s is ${loudest} LUFS, ${under} dB under the voice (${v.lufs} LUFS). For a bed ${BED_DB} dB under the voice use data-volume="${volume}".`, { ...l, loudest, under, volume });
     },
+  );
+
+  tool(
+    'add_music',
+    {
+      title: 'Put music under a voice',
+      description: `Lay a music bed under a finished video that has someone talking, at a measured level: the loudest part of the music sits \`under_db\` below the voice, so it never competes in the pauses either. The picture is copied untouched and the voice keeps its level. The music is looped or trimmed to the video and faded in and out. Use this instead of mixing with ffmpeg. No music of their own? make_score writes some (its music.wav).`,
+      inputSchema: z.object({
+        video: z.string().describe('The finished video, voice only'),
+        music: z.string().describe('Instrumental track (wav, mp3, m4a)'),
+        out: z.string().describe('Output .mp4, e.g. <project>/exports/v2.mp4'),
+        under_db: z.number().min(10).max(50).default(BED_DB).describe('How far under the voice. 28 is a quiet bed, 34 barely there. At 18-24 people ask for it lower'),
+        fade_in: z.number().min(0).max(20).default(1),
+        fade_out: z.number().min(0).max(20).default(2.5),
+        music_from: z.number().min(0).default(0).describe('Start the track here, seconds (skip a slow intro)'),
+      }),
+    },
+    async ({ video, music, out, under_db, fade_in, fade_out, music_from }, ctx) =>
+      runJob(ctx, 'music', async (job) => {
+        const v = exists(video), m = exists(music), o = expand(out);
+        if (o === v) throw new Error('Write to a new file: the version without music is needed to change the level later.');
+        const p = await probe(v);
+        const voice = await loudness(v, job.signal);
+        const loudest = await loudestStretch(m, job.signal);
+        const gain = voice.lufs! - under_db - loudest;
+        mkdirSync(dirname(o), { recursive: true });
+        const d = p.duration;
+        // ffmpeg turns mono into stereo 3 dB quieter; the voice has to keep its level.
+        const stereo = (channels?: number) => (channels === 1 ? 'aresample=48000,pan=stereo|c0=c0|c1=c0' : 'aresample=48000,aformat=channel_layouts=stereo');
+        const bed = `[1:a]${stereo((await probe(m)).audioChannels)},atrim=end=${d},volume=${gain.toFixed(2)}dB,afade=t=in:d=${Math.min(fade_in, d / 3)},afade=t=out:st=${Math.max(0, d - fade_out).toFixed(3)}:d=${fade_out}[m]`;
+        await run(need('ffmpeg'), ['-hide_banner', '-y', '-i', v, '-stream_loop', '-1', '-ss', String(music_from), '-i', m,
+          '-filter_complex', `${bed};[0:a]${stereo(p.audioChannels)}[v];[v][m]amix=inputs=2:normalize=0:duration=first,alimiter=limit=0.89:level=false[a]`,
+          '-map', '0:v:0?', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-movflags', '+faststart', o], { signal: job.signal });
+        const l = await loudness(o, job.signal);
+        return text(`${o}: ${fmtTime(d)}, picture unchanged, ${l.lufs} LUFS, true peak ${l.truePeak} dBFS.\nVoice ${voice.lufs} LUFS; the loudest 3 s of the music is ${under_db} dB under it. Tell the person that number. "Lower" means under_db + 6; make each version from ${v}, not from a mix.`, { out: o, under_db, voice: voice.lufs, loudness: l });
+      }),
   );
 
   // ---------------------------------------------------------------- compositions (HyperFrames)
@@ -478,7 +531,7 @@ export function registerTools(mcp: McpServer) {
           `Analysis: ${a.out}`,
         ];
         const sheet = await stillsSheet(f, a.duration, job.signal);
-        return { content: [{ type: 'text', text: lines.join('\n') }, { type: 'image', data: sheet.toString('base64'), mimeType: 'image/jpeg' }], structuredContent: { analysis: a.out, target_effects: a.target_effects } };
+        return { content: [{ type: 'text', text: lines.join('\n') }, { type: 'image', data: sheet.toString('base64'), mimeType: 'image/jpeg' }], structuredContent: { message: lines.join('\n'), analysis: a.out, target_effects: a.target_effects } };
       }),
   );
 
@@ -551,14 +604,14 @@ export function registerTools(mcp: McpServer) {
         if (times?.length) args.push('--at', times.map((t) => Number(t.toFixed(3))).join(','));
         const r = await run(need('hyperframes'), args, { signal: job.signal, allowFail: true });
         const body = (r.stdout || r.stderr).trim();
-        let text: string;
+        let found: string;
         try {
-          text = summarizeCheck(JSON.parse(body));
+          found = summarizeCheck(JSON.parse(body));
         } catch {
-          text = body.length > 20_000 ? body.slice(0, 20_000) + '\n...(cut)' : body;
+          found = body.length > 20_000 ? body.slice(0, 20_000) + '\n...(cut)' : body;
         }
-        if (quick) text += '\n\nQuick check: most movements were not looked at. Run it without quick before rendering.';
-        return { content: [{ type: 'text', text }], structuredContent: { exitCode: r.code } };
+        if (quick) found += '\n\nQuick check: most movements were not looked at. Run it without quick before rendering.';
+        return text(found, { exitCode: r.code });
       }),
   );
 
@@ -684,14 +737,15 @@ export function registerTools(mcp: McpServer) {
     tiktok: { maxShort: 1080, crf: 20, maxrate: '10M', fps: 60 },
     x: { maxShort: 1080, crf: 21, maxrate: '12M', fps: 60 },
     linkedin: { maxShort: 1080, crf: 21, maxrate: '10M', fps: 30 },
+    chat: { maxShort: 1080, crf: 23, maxrate: '6M', fps: 30 },
   } as const;
   tool(
     'export_for',
     {
-      title: 'Export for a platform',
+      title: 'Export for a platform, or a small copy',
       description:
-        'Re-encode a finished video for one platform (youtube, instagram, tiktok, x, linkedin): right size, frame rate cap, bitrate and -14 LUFS audio. The shape never changes. Pass max_mb when the file must fit a limit (a website, an email, a chat upload). Runs as a task.',
-      inputSchema: z.object({ path: z.string(), platform: z.enum(['youtube', 'instagram', 'tiktok', 'x', 'linkedin']), out: z.string().optional(), max_mb: z.number().positive().optional().describe('Largest file size to produce, MB (two-pass encode)') }),
+        'Re-encode a finished video for one platform (youtube, instagram, tiktok, x, linkedin, or chat for WhatsApp, Slack and email): right size, frame rate cap, bitrate and -14 LUFS audio. The shape never changes. Pass max_mb for a small copy or a size limit: it hits the size in one call, with a two-pass encode and a picture size that suits the bitrate. Use this instead of ffmpeg. Runs as a task.',
+      inputSchema: z.object({ path: z.string(), platform: z.enum(['youtube', 'instagram', 'tiktok', 'x', 'linkedin', 'chat']), out: z.string().optional(), max_mb: z.number().positive().optional().describe('Largest file size to produce, MB (two-pass encode)') }),
     },
     async ({ path, platform, out, max_mb }, ctx) =>
       runJob(ctx, 'export', async (job) => {
@@ -701,16 +755,18 @@ export function registerTools(mcp: McpServer) {
         const spec = PLATFORMS[platform];
         const o = out ? expand(out) : f.replace(/\.[^.]+$/, `.${platform}.mp4`);
         const short = Math.min(p.width, p.height);
-        const scale = short > spec.maxShort ? (p.width <= p.height ? `scale=${spec.maxShort}:-2` : `scale=-2:${spec.maxShort}`) : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+        // Spend the size budget on the picture, less the audio and 5 % for the container and overshoot.
+        const kbps = max_mb ? Math.floor((max_mb * 8000 * 0.95) / p.duration - (p.acodec ? 128 : 0)) : Infinity;
+        if (kbps < 100) throw new Error(`${max_mb} MB is too small for ${fmtTime(p.duration)} of video.`);
+        // Few bits look better spread over fewer pixels.
+        const most = Math.min(spec.maxShort, kbps < 400 ? 480 : kbps < 900 ? 720 : Infinity);
+        const scale = short > most ? (p.width <= p.height ? `scale=${most}:-2` : `scale=-2:${most}`) : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
         const fps = Math.min(p.fps ?? 30, spec.fps);
         const video = ['-hide_banner', '-y', '-i', f, '-vf', `${scale},fps=${fps}`, '-c:v', 'libx264', '-preset', 'slow', '-pix_fmt', 'yuv420p'];
-        const audio = ['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-c:a', 'aac', '-b:a', max_mb ? '128k' : '192k', '-ar', '48000', '-movflags', '+faststart', o];
+        const audio = ['-af', 'aformat=channel_layouts=stereo,loudnorm=I=-14:TP=-1.5:LRA=11', '-c:a', 'aac', '-b:a', max_mb ? '128k' : '192k', '-ar', '48000', '-movflags', '+faststart', o];
         if (!max_mb) {
           await run(need('ffmpeg'), [...video, '-crf', String(spec.crf), '-maxrate', spec.maxrate, '-bufsize', spec.maxrate.replace('M', '') + '0M', ...audio], { signal: job.signal });
         } else {
-          // Spend the size budget on the picture, less the audio and 5 % for the container and overshoot.
-          const kbps = Math.floor((max_mb * 8000 * 0.95) / p.duration - (p.acodec ? 128 : 0));
-          if (kbps < 100) throw new Error(`${max_mb} MB is too small for ${fmtTime(p.duration)} of video.`);
           const tmp = mkdtempSync(join(tmpdir(), 'sam-export-'));
           try {
             const rate = ['-b:v', `${kbps}k`, '-passlogfile', join(tmp, 'x264'), '-pass'];

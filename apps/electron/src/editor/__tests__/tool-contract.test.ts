@@ -5,6 +5,7 @@ import { BRIDGE_EDIT_ROUTES, validateBridgeEditBody } from '../../shared/edit-co
 const VALID_BODIES: Record<string, unknown[]> = {
   add_clip: [{ path: '/x.mp4' }],
   delete_clip: [{ clipId: 'c1' }],
+  remove_range: [{ start: 1, end: 2 }],
   split_at_time: [{ time: 1.5 }],
   trim_clip: [{ clipId: 'c1', start: 0, end: 5 }],
   move_clip: [{ clipId: 'c1', timelineStart: 12 }],

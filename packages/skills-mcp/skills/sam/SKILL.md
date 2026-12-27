@@ -30,8 +30,9 @@ version quickly, show it, change what they say. Do not grade your own work in a 
 | A narrated 73 s reel about a famous person or company, from just a name: script, voice, photos, sound | `known-face-reel` |
 | Stock b-roll from the internet | `broll` |
 | Screenshots of an article, docs or a post with highlighted lines | `web-references` |
-| Sound effects, music bed, loudness | `sound` |
-| Thumbnail, title and description for YouTube | `packaging` |
+| Sound effects, music under a voice (`add_music`), loudness | `sound` |
+| A smaller copy, a file under a size limit, WhatsApp or email | none: call `export_for` with `max_mb` |
+| Everything for the upload: titles, description, tags, chapters, thumbnail | `packaging` |
 
 A typical talking-head explainer uses them in that order: `talking-cut` -> `explainer-graphics` (with `broll`,
 `web-references` and `sound` feeding it) -> render -> `packaging`.
@@ -44,8 +45,17 @@ A typical talking-head explainer uses them in that order: `talking-cut` -> `expl
    `render_composition` with quality `draft` for yourself and `looks` for the person.
 4. Look before you show: `view_frames` at the cuts and in the middle of every graphic; `measure_loudness`
    (aim for -14 LUFS, true peak under -1 dBFS).
-5. Show it: give the path, length, and a short list of what is in it. Then change what they ask for. Re-running
+5. Show it: the **full absolute path** (`/Users/.../exports/v1.mp4`) alone on its own line, never a relative path;
+   then the length and a short list of what is in it. Do the same for every new version. If they ask to open it,
+   run `open <path>`. Then change what they ask for. Re-running
    the build script after a re-cut keeps every graphic on its words.
+
+## Tools before scripts
+
+Do not hand-write ffmpeg, OpenCV or numpy for what a tool does: cutting, joining and lining up sound (`cut_video`),
+music (`add_music`), copies (`export_for`), looking (`view_frames`). A script is for what no tool covers, and
+its output still goes through the checks. Read a check's whole output, never through `grep` or `head`: what a
+filter hides is what the person finds. If a warning stays, fix it or tell them; never call the result clean.
 
 ## Long tools are tasks
 

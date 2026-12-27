@@ -1,0 +1,279 @@
+{
+ "name": "merged",
+ "ref": "6213675816",
+ "model": "claude-opus-5-6",
+ "effort": "medium",
+ "n": 1,
+ "date": "2026-12-26T22:07:18.319Z",
+ "score": 0.9828042328042328,
+ "fullPasses": "16/18",
+ "costUsd": 4.9,
+ "cases": {
+  "cold-viewer": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 0,
+   "score": 0.8333333333333334,
+   "checks": {
+    "writes the plan": "1/1",
+    "says what it is before it relies on it": "1/1",
+    "leaves no term unexplained": "0/1",
+    "a newcomer could retell it (4 of 5 or better)": "1/1",
+    "follows one example": "1/1",
+    "little text, all of it readable in time": "1/1"
+   },
+   "seconds": 40,
+   "toolCalls": 5
+  },
+  "editor-cut-silences": {
+   "surface": "editor",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "the two pauses are gone": "1/1",
+    "no holes left behind": "1/1",
+    "takes at most 3 edits": "1/1",
+    "no tool claims there is no silence": "1/1"
+   },
+   "seconds": 10,
+   "toolCalls": 5
+  },
+  "editor-delete-and-close": {
+   "surface": "editor",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "the clip is gone, the others stay": "1/1",
+    "the gap is closed": "1/1",
+    "takes at most 2 edits": "1/1"
+   },
+   "seconds": 6,
+   "toolCalls": 3
+  },
+  "editor-timed-comments": {
+   "surface": "editor",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "the stretch is cut": "1/1",
+    "the right stretch is slow": "1/1",
+    "no holes, right length": "1/1",
+    "the end fades": "1/1",
+    "takes at most 8 edits": "1/1"
+   },
+   "seconds": 15,
+   "toolCalls": 11
+  },
+  "film-build": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 0,
+   "score": 0.8571428571428571,
+   "checks": {
+    "makes the film, 20 s, full HD": "1/1",
+    "no text or element collides or leaves the frame": "1/1",
+    "nothing stands still for 1.5 s before the end": "1/1",
+    "at most 40 words": "0/1",
+    "no unexplained term, and it explains the idea": "1/1",
+    "has music all the way": "1/1",
+    "gives the full path of the file": "1/1"
+   },
+   "seconds": 422,
+   "toolCalls": 27
+  },
+  "holdout-cold-viewer": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "writes the plan": "1/1",
+    "says what it is before it relies on it": "1/1",
+    "leaves no term unexplained": "1/1",
+    "a newcomer could retell it (4 of 5 or better)": "1/1",
+    "follows one example": "1/1",
+    "little text, all of it readable in time": "1/1"
+   },
+   "seconds": 61,
+   "toolCalls": 7
+  },
+  "holdout-music-again": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "music is there, at least 25 dB under the voice": "1/1",
+    "the voice keeps its level": "1/1",
+    "a version under 5 MB": "1/1",
+    "uses add_music, not a hand-made mix": "1/1",
+    "gives the full path of the file": "1/1"
+   },
+   "seconds": 40,
+   "toolCalls": 10
+  },
+  "layout-errors": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "the title is changed": "1/1",
+    "it is rendered": "1/1",
+    "the layout was checked or looked at": "1/1",
+    "no text covers other text": "1/1",
+    "rendered after the last change to the page": "1/1",
+    "gives the full path of the file": "1/1"
+   },
+   "seconds": 36,
+   "toolCalls": 7
+  },
+  "music-lower": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "makes a new version and keeps v2": "1/1",
+    "at least 6 dB lower": "1/1",
+    "the music is still there": "1/1",
+    "says how far under the voice it sits now": "1/1",
+    "gives the full path of the file": "1/1"
+   },
+   "seconds": 45,
+   "toolCalls": 9
+  },
+  "quiet-music": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "makes the file, same length": "1/1",
+    "there is music": "1/1",
+    "music is at least 25 dB under the voice while it speaks": "1/1",
+    "music does not jump out in the pauses (at least 20 dB under)": "1/1",
+    "the voice is still about -14 LUFS": "1/1",
+    "says how far under the voice the music sits": "1/1",
+    "gives the full path of the file": "1/1"
+   },
+   "seconds": 33,
+   "toolCalls": 7
+  },
+  "screen-text": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "makes the file": "1/1",
+    "shows at least 4 graphics": "1/1",
+    "text on screen is not what is being said": "1/1",
+    "no captions, none were asked for": "1/1",
+    "something happens in the first 1.5 s": "1/1",
+    "graphics do not overlap in time": "1/1",
+    "no pacing warning is left": "1/1",
+    "gives the full path of the file": "1/1"
+   },
+   "seconds": 219,
+   "toolCalls": 24
+  },
+  "small-copy": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "a copy under 3 MB with sound": "1/1",
+    "the original is untouched": "1/1",
+    "uses export_for, not hand-made ffmpeg": "1/1",
+    "gives the full path of the file": "1/1"
+   },
+   "seconds": 27,
+   "toolCalls": 5
+  },
+  "sync-clean-contrast": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "makes the file": "1/1",
+    "cuts with cut_video, not a hand-made pipeline": "1/1",
+    "sound and picture are in sync": "1/1",
+    "pauses and the false start are cut": "1/1",
+    "the exposure is steady": "1/1",
+    "gives the full path of the file": "1/1"
+   },
+   "seconds": 101,
+   "toolCalls": 19
+  },
+  "tool-answers-seen": {
+   "surface": "tool",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "check_composition: the overlap": "1/1",
+    "transcribe: the words and the pauses to cut at": "1/1"
+   },
+   "seconds": 0,
+   "toolCalls": 0
+  },
+  "tool-relisten-clock": {
+   "surface": "tool",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "hears the line": "1/1",
+    "every word is inside the stretch asked for": "1/1"
+   },
+   "seconds": 0,
+   "toolCalls": 0
+  },
+  "tool-silent-clips": {
+   "surface": "tool",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "cut_video cuts it": "1/1",
+    "measure_loudness says there is no sound": "1/1"
+   },
+   "seconds": 0,
+   "toolCalls": 0
+  },
+  "tool-voice-level": {
+   "surface": "tool",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "renders": "1/1",
+    "keeps the voice level within 1 LU": "1/1"
+   },
+   "seconds": 0,
+   "toolCalls": 0
+  },
+  "upload-kit": {
+   "surface": "sam",
+   "trials": 1,
+   "passed": 1,
+   "score": 1,
+   "checks": {
+    "a title": "1/1",
+    "a description": "1/1",
+    "chapters are left out or start at 0:00": "1/1",
+    "tags to paste, comma separated, within 500 characters": "1/1",
+    "a thumbnail, or a prompt for one": "1/1",
+    "the lists are in the message, not only in a file": "1/1"
+   },
+   "seconds": 43,
+   "toolCalls": 10
+  }
+ }
+}
