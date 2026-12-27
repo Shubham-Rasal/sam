@@ -16,8 +16,6 @@ export interface CutOptions {
   source: string;
   ranges: Range[];
   out: string;
-  /** Write the export-clock word list and captions here (default: next to `out`, .edit.json). */
-  editJson?: string;
   /** Source-clock words (from transcribe) to carry onto the export clock. */
   words?: Word[];
   aspect?: '16:9' | '9:16' | '1:1' | '4:5' | 'source';
@@ -42,15 +40,12 @@ export interface CutOptions {
   maxShot?: number;
   /** Output frame rate. Default: the source's. */
   fps?: number;
-  /** Keep the rendered pieces (for debugging). */
-  keepParts?: boolean;
   /** Reduce steady background noise (hiss, hum, room tone). 0 = off, 1 = light, 2 = strong. Default 1. */
   denoise?: 0 | 1 | 2;
   /** Even out the voice (quiet words up, loud words down) so it sits at one level, like a broadcast voice. Default true. */
   compress?: boolean;
   /** Integrated loudness target, LUFS. Default -14 (YouTube/Instagram). null to skip. */
   lufs?: number | null;
-  crf?: number;
   signal?: AbortSignal;
   progress?: (m: string) => void;
 }
@@ -69,6 +64,13 @@ export function snapRanges(ranges: Range[], words: Word[], tail = 0.6): Range[] 
     const to = Math.min(next ? next.s - 0.03 : last.w.e + after, last.w.e + after);
     return { ...r, from: round(Math.min(from, first.w.s)), to: round(Math.max(to, last.w.e)) };
   });
+}
+
+/** Constant-quality H.264 on the video hardware: Apple silicon only (Intel Macs take a bitrate, not a quality). */
+async function hasVideoToolbox(ff: string, signal?: AbortSignal) {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') return false;
+  const { stdout } = await run(ff, ['-hide_banner', '-encoders'], { signal, allowFail: true });
+  return stdout.includes('h264_videotoolbox');
 }
 
 const even = (x: number) => Math.max(2, Math.round(x / 2) * 2);
@@ -179,9 +181,13 @@ export async function cut(o: CutOptions) {
     const frames = Math.max(1, Math.round((r.to - r.from) * fps));
     return { ...r, i, d: frames / fps, z: r.zoom ?? (punch && punch > 1 && i % 2 === 1 ? punch : 1), file: join(parts, `p${String(i).padStart(4, '0')}.mov`) };
   });
+  // The pieces are only read once, by the join below. The Mac's video hardware writes them for a fraction of the
+  // CPU; elsewhere (or if it refuses) x264 does, with settings that spend disk space instead of time.
+  const software = ['-c:v', 'libx264', '-preset', 'superfast', '-crf', '13', '-threads', '4'];
+  const hardware = ['-c:v', 'h264_videotoolbox', '-q:v', '80'];
   const total = pieces.reduce((s, x) => s + x.d, 0);
   let done = 0;
-  const one = async (x: (typeof pieces)[number]) => {
+  const one = async (x: (typeof pieces)[number], codec: string[], signal: AbortSignal) => {
     const grade = o.grade ? `,${o.grade}` : '';
     await run(ff, [
       '-hide_banner', '-y',
@@ -190,17 +196,36 @@ export async function cut(o: CutOptions) {
       '-map', '0:v:0', '-map', '1:a:0', '-t', x.d.toFixed(4),
       '-vf', `fps=${fps},${baseCrop(x.z)}${grade}`,
       '-af', `apad,atrim=end=${x.d.toFixed(4)},afade=t=in:d=${XF},afade=t=out:st=${Math.max(0, x.d - XF).toFixed(4)}:d=${XF}`,
-      '-c:v', 'libx264', '-preset', 'fast', '-crf', String(Math.max(10, (o.crf ?? 18) - 3)), '-pix_fmt', 'yuv420p', '-r', String(fps),
+      ...codec, '-pix_fmt', 'yuv420p', '-r', String(fps),
       '-c:a', 'pcm_s16le', '-ar', '48000', x.file,
-    ], { signal: o.signal });
+    ], { signal });
     done++;
     o.progress?.(`${done}/${pieces.length} pieces`);
   };
-  const queue = [...pieces];
-  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
-    for (let x; (x = queue.shift()); ) await one(x);
-  });
-  await Promise.all(workers);
+  const all = async (codec: string[]) => {
+    done = 0;
+    const queue = [...pieces];
+    const failed = new AbortController(); // one bad piece stops the others
+    const signal = o.signal ? AbortSignal.any([o.signal, failed.signal]) : failed.signal;
+    const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+      for (let x; (x = queue.shift()); ) await one(x, codec, signal);
+    });
+    try {
+      await Promise.all(workers);
+    } catch (e) {
+      failed.abort();
+      await Promise.allSettled(workers);
+      throw e;
+    }
+  };
+  if (await hasVideoToolbox(ff, o.signal)) {
+    try {
+      await all(hardware);
+    } catch (e) {
+      if (o.signal?.aborted) throw e;
+      await all(software); // every piece again, so one cut never mixes two encoders
+    }
+  } else await all(software);
 
   // 3. Join, even out loudness, encode once.
   o.progress?.('joining');
@@ -208,7 +233,7 @@ export async function cut(o: CutOptions) {
   writeFileSync(list, pieces.map((x) => `file '${x.file.replace(/'/g, "'\\''")}'`).join('\n') + '\n');
   const loud = o.lufs === null || silent ? [] : ['-af', `loudnorm=I=${o.lufs ?? -14}:TP=-1.5:LRA=${o.compress === false ? 11 : 5},aresample=48000`];
   await run(ff, ['-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0:v:0', '-map', '0:a:0',
-    '-c:v', 'libx264', '-preset', 'medium', '-crf', String(o.crf ?? 18), '-pix_fmt', 'yuv420p', '-r', String(fps),
+    '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', String(fps),
     ...loud, '-c:a', 'aac', '-b:a', '192k', '-ar', '48000', '-movflags', '+faststart', o.out], {
     signal: o.signal,
     onStderr: (s) => {
@@ -216,7 +241,7 @@ export async function cut(o: CutOptions) {
       if (m) o.progress?.(`joining ${Math.min(99, Math.round(((+m[1] * 3600 + +m[2] * 60 + +m[3]) / total) * 100))}%`);
     },
   });
-  if (!o.keepParts) rmSync(parts, { recursive: true, force: true });
+  rmSync(parts, { recursive: true, force: true });
 
   // Carry words onto the export clock: a word is kept when its middle falls inside a kept piece.
   const segments: Array<{ from: number; to: number; start: number; end: number; zoom: number }> = [];
@@ -231,7 +256,7 @@ export async function cut(o: CutOptions) {
     t += x.d;
   }
   const edit = { faceFocus: face ? { x: round(face.cx), y: round(face.cy) } : undefined, source: o.source, out: o.out, total: round(t), width: W, height: H, fps, segments, words, captions: captionGroups(words) };
-  const editJson = o.editJson ?? o.out.replace(/\.[^.]+$/, '.edit.json');
+  const editJson = o.out.replace(/\.[^.]+$/, '.edit.json');
   writeFileSync(editJson, JSON.stringify(edit, null, 1));
   return { ...edit, editJson };
 }

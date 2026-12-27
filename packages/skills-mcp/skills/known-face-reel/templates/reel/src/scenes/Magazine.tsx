@@ -12,7 +12,7 @@ export const Magazine = ({ img, masthead, date, lines, on, source }: P) => {
     <AbsoluteFill style={{ background: "radial-gradient(ellipse at 50% 40%, #6d4b30, #2a1a10 60%, #0c0704)" }}>
       <Stage scale={(portrait ? 1.16 : 0.94) + push * (portrait ? 0.16 : 0.2) + f * 0.001}>
         <div style={{ position: "absolute", transform: `translateY(${mix(portrait ? -60 : 0, portrait ? -150 : -120, push)}px)` }}>
-          {[[-60, 26, -9, "#7c8b92"], [54, 14, 6, "#b9a67f"]].map(([x, y, r, c], i) => <Pin key={i} x={x as number} y={y as number} rot={r as number}><div style={{ width: W, height: H, background: c as string, boxShadow: "0 30px 60px rgba(0,0,0,.5)", filter: "brightness(.55)" }} /></Pin>)}
+          {([[-60, 26, -9, "#7c8b92"], [54, 14, 6, "#b9a67f"]] as const).map(([x, y, r, c], i) => <Pin key={i} x={x} y={y} rot={r}><div style={{ width: W, height: H, background: c, boxShadow: "0 30px 60px rgba(0,0,0,.5)", filter: "brightness(.55)" }} /></Pin>)}
           <Pin rot={mix(14, -2, ramp(f, 0, 9))} y={(1 - ramp(f, 0, 8)) * -900}>
             <div style={{ width: W, height: H, position: "relative", overflow: "hidden", background: "linear-gradient(#e9e4d8, #c9c2b2)", boxShadow: "0 40px 90px rgba(0,0,0,.65)" }}>
               <div style={{ position: "absolute", left: 0, right: 0, top: 14, textAlign: "center", fontFamily: FONT.poster, fontSize: 168, lineHeight: 1, color: COLOR.red }}>{masthead}</div>

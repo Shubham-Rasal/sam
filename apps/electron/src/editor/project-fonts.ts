@@ -1,4 +1,4 @@
-import type { EditSpec, ProjectFontEntry, TextClip } from './types';
+import type { EditSpec, ProjectFontEntry, } from './types';
 import { joinWorkspacePath } from './workspace-path-utils';
 
 /** Built-in stacks (no font file; FFmpeg uses default system font). */
@@ -77,7 +77,3 @@ export function buildProjectFontFaceRules(
     .join('');
 }
 
-/** Typography helper: same as {@link resolveFontFamilyCss} for `TextClip`. */
-export function resolveTextClipFontFamilyCss(tc: TextClip, spec: EditSpec | undefined): string | undefined {
-  return resolveFontFamilyCss(tc.fontFamilyId, spec);
-}

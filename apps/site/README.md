@@ -11,12 +11,13 @@ pnpm dev
 pnpm build
 ```
 
-Link previews use https://sam.shubhamrasal.com. Set `NEXT_PUBLIC_SITE_URL` to build for another domain (see `.env.example`).
+Link previews use https://sam.shubhamrasal.com. Set `NEXT_PUBLIC_SITE_URL` to build for another domain.
 
 ## Pages
 
 - `/`: landing
 - `/about`: about Sam
+- `/blog`: guides in `content/blog`. Writing rules are in `content/WRITING.md`; check posts with `node scripts/check-posts.mjs`
 
 ## Downloads
 
@@ -27,8 +28,9 @@ The per-agent setup commands are in `lib/agents.ts`.
 
 ## Media
 
-- `public/media/demo.mp4` and `demo.webp`: the full demo with sound and its poster. The homepage first plays the silent Alpine Light preview (`alpine.mp4` and `alpine.webp`).
-- `public/media/take.mp4`, `cut.mp4`, `trim.mp4`, `drip.mp4` and the `.webp` posters: vertical example clips for "Try asking" and the before/after. Their caption timings are in `lib/captions.ts`.
+- `public/media/work.mp4` and `work.webp`: the homepage demo film and its poster. It loops muted and plays from the start on "Watch with sound". The talking clip is from Alex Hormozi's [The Fastest Way to Build Confidence](https://www.youtube.com/watch?v=s-UogE5qbYw); it belongs to its owner and is not covered by this repo's MIT license.
+- `public/media/demo.mp4` and `demo.webp`: the earlier walkthrough. Nothing links to it.
+- `public/media/take.mp4`, `cut.mp4`, `trim.mp4`, `drip.mp4`, with `take.webp` and `cut.webp` posters: vertical example clips for "Try asking" and the before/after. Their caption timings are in `lib/captions.ts`.
 - `public/images/editor.webp`: Mac app screenshot (from `editor.png`).
 - `public/images/og.png`: 1200x630 share image.
 

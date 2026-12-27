@@ -6,15 +6,16 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { capturePage, renderStill } from './browser.js';
 import { cut } from './cut.js';
+import { SLOTS } from './heavy.js';
+import { findPicture, pictureKey, rememberPicture, renderSoundOnly } from './picture.js';
 import { makeSfx } from './sfx.js';
 import { EFFECTS, makeScore } from './score.js';
 import { analyze, stillsSheet } from './analyze.js';
-import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, TO_JPEG, VIDEO_EXT, whisperModel } from './media.js';
+import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, SKILLS_DIR, TO_JPEG, VIDEO_EXT, whisperModel } from './media.js';
 import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
 import { errorResult, runJob, type CallToolResult } from './tasks.js';
 
-const SKILLS = process.env.SAM_SKILLS ?? join(import.meta.dirname, '..', 'skills');
-const OVERLAY_KIT = join(SKILLS, 'explainer-graphics', 'templates', 'overlay_kit.py');
+const OVERLAY_KIT = join(SKILLS_DIR, 'explainer-graphics', 'templates', 'overlay_kit.py');
 /** Whole starter projects that new_project can put in work/: template name -> folder it becomes. */
 const TEMPLATES = { 'known-face-reel': 'reel', cinetic: 'cinetic' } as const;
 const TEMPLATE_START = {
@@ -90,6 +91,7 @@ export function registerTools(mcp: McpServer) {
         hyperframes: { path: bins.hyperframes(), version: await ver(bins.hyperframes(), ['--version'], /(\d+\.\d+\.\d+)/) },
         clips: clipsFolder(),
         samHome: SAM_HOME,
+        heavy: { command: `node ${join(import.meta.dirname, 'heavy.js')}`, use: 'put before a long ffmpeg, whisper-cli, hyperframes or remotion command', atOnce: SLOTS },
       };
       const fixes: string[] = [];
       if (!s.ffmpeg.path || !s.ffprobe.path) fixes.push('brew install ffmpeg');
@@ -220,7 +222,7 @@ export function registerTools(mcp: McpServer) {
         const to = join(dir, 'work', TEMPLATES[template as keyof typeof TEMPLATES]);
         const fresh = !existsSync(to);
         if (fresh) {
-          cpSync(join(SKILLS, template, 'templates', basename(to)), to, { recursive: true });
+          cpSync(join(SKILLS_DIR, template, 'templates', basename(to)), to, { recursive: true });
           writeFileSync(join(to, '.gitignore'), 'node_modules\nout\nmodels\n.venv\n__pycache__\n.DS_Store\n');
         }
         started = `\n${template}: ${to}${fresh ? '' : ' (already there, not changed)'}. ${TEMPLATE_START[template as keyof typeof TEMPLATES]}`;
@@ -532,14 +534,21 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Check a HyperFrames composition',
       description:
-        'Run hyperframes check on a composition folder: lint, runtime errors, missing assets, text that overflows or is too small, contrast. Fix what it reports before rendering. Runs as a task.',
-      inputSchema: z.object({ dir: z.string(), at: z.array(z.number()).optional().describe('Also sample these times (s)') }),
+        'Run hyperframes check on a composition folder: lint, runtime errors, missing assets, text that overflows or is too small, contrast. Fix what it reports before rendering. It looks at the start and end of every movement, which takes minutes on a busy film: while fixing, pass quick with the reported times, then run it once in full before rendering. Runs as a task.',
+      inputSchema: z.object({
+        dir: z.string(),
+        at: z.array(z.number()).optional().describe('Also sample these times (s)'),
+        quick: z.boolean().default(false).describe('Look only around the times in `at` (or at nine spread over the film without it). For re-checking a fix, not for passing a film'),
+      }),
     },
-    async ({ dir, at }, ctx) =>
+    async ({ dir, at, quick }, ctx) =>
       runJob(ctx, 'check', async (job) => {
         const d = exists(dir);
-        const args = ['check', d, '--json', '--at-transitions'];
-        if (at?.length) args.push('--at', at.join(','));
+        const args = ['check', d, '--json'];
+        if (!quick) args.push('--at-transitions');
+        // A problem seen in a single sample is reported as a passing one, so look at the moment just after each time too.
+        const times = quick ? at?.flatMap((t) => [t, t + 0.05, t + 0.1]) : at;
+        if (times?.length) args.push('--at', times.map((t) => Number(t.toFixed(3))).join(','));
         const r = await run(need('hyperframes'), args, { signal: job.signal, allowFail: true });
         const body = (r.stdout || r.stderr).trim();
         let text: string;
@@ -548,6 +557,7 @@ export function registerTools(mcp: McpServer) {
         } catch {
           text = body.length > 20_000 ? body.slice(0, 20_000) + '\n...(cut)' : body;
         }
+        if (quick) text += '\n\nQuick check: most movements were not looked at. Run it without quick before rendering.';
         return { content: [{ type: 'text', text }], structuredContent: { exitCode: r.code } };
       }),
   );
@@ -557,7 +567,7 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Render a HyperFrames composition',
       description:
-        'Render a HyperFrames project (index.html with the cut, graphics, captions and sound placed on it) to an MP4. Use quality "draft" for a quick look and "looks" for the version you show. Runs as a task; a 3-minute video takes a few minutes.',
+        'Render a HyperFrames project (index.html with the cut, graphics, captions and sound placed on it) to an MP4. Use quality "draft" for a quick look and "looks" for the version you show. Runs as a task; a 3-minute video takes a few minutes. When only <audio> tags or their files changed since an earlier render with the same settings, the picture is reused and only the sound is mixed again, which is much faster.',
       inputSchema: z.object({
         dir: z.string(),
         out: z.string().describe('Output .mp4, e.g. <project>/exports/v1.mp4'),
@@ -565,13 +575,29 @@ export function registerTools(mcp: McpServer) {
         fps: z.number().int().optional(),
         start: z.number().optional(),
         end: z.number().optional(),
+        fresh: z.boolean().default(false).describe('Draw every frame again even if only the sound changed'),
       }),
     },
-    async ({ dir, out, quality, fps, start, end }, ctx) =>
+    async ({ dir, out, quality, fps, start, end, fresh }, ctx) =>
       runJob(ctx, 'render', async (job) => {
         const d = exists(dir);
         const o = expand(out);
         mkdirSync(dirname(o), { recursive: true });
+        const done = async (note = '') => {
+          const p = await probe(o);
+          const l = p.acodec ? await loudness(o) : undefined;
+          return text(`Rendered ${o}: ${fmtTime(p.duration)}, ${p.width}x${p.height}, ${fmtBytes(p.sizeBytes)}${l ? `, ${l.lufs} LUFS` : ''}${note}`, { out: o, duration: p.duration, loudness: l });
+        };
+        const version = (await run(need('hyperframes'), ['--version'], { signal: job.signal, allowFail: true })).stdout.trim();
+        const key = start === undefined && end === undefined && /\.mp4$/i.test(o) ? await pictureKey(d, o, { version, quality, fps }).catch(() => undefined) : undefined;
+        const picture = key && !fresh ? findPicture(key) : undefined;
+        if (key && picture) {
+          job.progress('only the sound changed, mixing it');
+          if (await renderSoundOnly(d, picture, o, job.signal)) {
+            rememberPicture(key, o);
+            return done(`\nOnly the sound changed: kept the picture of ${picture}. Pass fresh: true to draw it again.`);
+          }
+        }
         const args = ['render', d, '-o', o, '-q', quality, '--quiet'];
         if (fps) args.push('-f', String(fps));
         if (start !== undefined) args.push('--start', String(start));
@@ -583,9 +609,9 @@ export function registerTools(mcp: McpServer) {
             if (m) job.progress(`${m[1]}%`);
           },
         });
-        const p = await probe(o);
-        const l = p.acodec ? await loudness(o) : undefined;
-        return text(`Rendered ${o}: ${fmtTime(p.duration)}, ${p.width}x${p.height}, ${fmtBytes(p.sizeBytes)}${l ? `, ${l.lufs} LUFS` : ''}`, { out: o, duration: p.duration, loudness: l });
+        // Edits made while it rendered are not in this video.
+        if (key && key === (await pictureKey(d, o, { version, quality, fps }).catch(() => undefined))) rememberPicture(key, o);
+        return done();
       }),
   );
 
@@ -671,10 +697,11 @@ export function registerTools(mcp: McpServer) {
       runJob(ctx, 'export', async (job) => {
         const f = exists(path);
         const p = await probe(f);
+        if (!p.width || !p.height) throw new Error(`${basename(f)} has no picture. export_for makes videos.`);
         const spec = PLATFORMS[platform];
         const o = out ? expand(out) : f.replace(/\.[^.]+$/, `.${platform}.mp4`);
-        const short = Math.min(p.width ?? 1920, p.height ?? 1080);
-        const scale = short > spec.maxShort ? (p.width! <= p.height! ? `scale=${spec.maxShort}:-2` : `scale=-2:${spec.maxShort}`) : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
+        const short = Math.min(p.width, p.height);
+        const scale = short > spec.maxShort ? (p.width <= p.height ? `scale=${spec.maxShort}:-2` : `scale=-2:${spec.maxShort}`) : 'scale=trunc(iw/2)*2:trunc(ih/2)*2';
         const fps = Math.min(p.fps ?? 30, spec.fps);
         const video = ['-hide_banner', '-y', '-i', f, '-vf', `${scale},fps=${fps}`, '-c:v', 'libx264', '-preset', 'slow', '-pix_fmt', 'yuv420p'];
         const audio = ['-af', 'loudnorm=I=-14:TP=-1.5:LRA=11', '-c:a', 'aac', '-b:a', max_mb ? '128k' : '192k', '-ar', '48000', '-movflags', '+faststart', o];
@@ -712,8 +739,13 @@ async function contactSheets(f: string, duration: number, every: number, portrai
     if (step > every + 1e-6) content.push({ type: 'text', text: `Showing one frame every ${step.toFixed(2)} s, not ${every}: six sheets is the most one call returns. Pass from/to for a closer look.` });
     for (let s = 0; s * cols * rows < times.length; s++) {
       const page = times.slice(s * cols * rows, (s + 1) * cols * rows);
-      await Promise.all(page.map((t, i) =>
-        run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', Math.min(t, Math.max(0, duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cell}:-2${TO_JPEG}`, '-q:v', '4', join(tmp, `s${s}_${String(i).padStart(3, '0')}.jpg`)])));
+      // A few at a time, one decoder thread each: a sheet used to start one ffmpeg per frame, up to 32, each with a thread per core.
+      const queue = [...page.entries()];
+      const grab = ([i, t]: [number, number]) =>
+        run(need('ffmpeg'), ['-hide_banner', '-y', '-threads', '1', '-ss', Math.min(t, Math.max(0, duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cell}:-2${TO_JPEG}`, '-q:v', '4', join(tmp, `s${s}_${String(i).padStart(3, '0')}.jpg`)]);
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        for (let x; (x = queue.shift()); ) await grab(x);
+      }));
       const sheet = join(tmp, `sheet${s}.jpg`);
       await run(need('ffmpeg'), ['-hide_banner', '-y', '-framerate', '1', '-i', join(tmp, `s${s}_%03d.jpg`), '-vf', `tile=${cols}x${rows}:padding=6:color=black`, '-frames:v', '1', '-q:v', '4', sheet]);
       content.push({ type: 'text', text: `${cols} across, left to right then down: ${page.map((t) => t.toFixed(2)).join(', ')} s` });
@@ -726,7 +758,7 @@ async function contactSheets(f: string, duration: number, every: number, portrai
 }
 
 /** hyperframes check --json is long (every frame, every element). Group findings so an agent can act on them. */
-export function summarizeCheck(j: unknown): string {
+function summarizeCheck(j: unknown): string {
   type F = { severity?: string; code?: string; rule?: string; message: string; selector?: string; time?: number; fixHint?: string };
   const found: F[] = [];
   const walk = (o: unknown) => {

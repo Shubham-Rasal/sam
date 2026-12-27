@@ -11,7 +11,7 @@ vi.mock('../../shell/ProjectSidebar', () => ({
 
 it('keeps Back to agent available during loading and preserves the chat draft', () => {
   const onToggleMode = vi.fn();
-  const shell = (manual: boolean, loaded: boolean) => (
+  const shell = (manual: boolean, loaded: boolean, handEditing = true) => (
     <EditorShell
       title="Video"
       projects={{
@@ -27,7 +27,7 @@ it('keeps Back to agent available during loading and preserves the chat draft', 
       canRedo={false}
       onUndo={vi.fn()}
       onRedo={vi.fn()}
-      onToggleMode={onToggleMode}
+      onToggleMode={handEditing ? onToggleMode : undefined}
       manualEditor={manual ? <div>Timeline</div> : null}
       showChat={!manual}
       onExport={vi.fn()}
@@ -50,4 +50,6 @@ it('keeps Back to agent available during loading and preserves the chat draft', 
   rerender(shell(false, false));
   expect(screen.getByRole('textbox')).toHaveValue('Trim intro');
   expect(screen.getByRole('button', { name: 'Edit by hand' })).toBeDisabled();
+  rerender(shell(false, true, false));
+  expect(screen.queryByRole('button', { name: 'Edit by hand' })).toBeNull();
 });

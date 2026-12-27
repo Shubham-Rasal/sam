@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useState } from 'react';
 import type { Clip } from './types';
 import type { SilenceRegion } from '../services/silence-detection';
 import { AudioWaveform } from './AudioWaveform';
@@ -20,7 +20,6 @@ export const SilenceRemovalDialog: React.FC<SilenceRemovalDialogProps> = ({
   const [regions, setRegions] = useState<SilenceRegion[] | null>(null);
   const [detecting, setDetecting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const waveformRef = useRef<HTMLDivElement>(null);
 
   const clipStart = clip.start;
   const clipEnd = clip.end;
@@ -118,15 +117,12 @@ export const SilenceRemovalDialog: React.FC<SilenceRemovalDialogProps> = ({
 
         {/* Waveform + region overlay */}
         <div
-          ref={waveformRef}
           style={{ position: 'relative', height: 60, borderRadius: 6, overflow: 'hidden', background: '#1a1a1a', marginBottom: 12 }}
         >
           <AudioWaveform
-            src={clip.videoPath}
             filePath={clip.videoPath}
             trimStartSec={clipStart}
             trimEndSecExclusive={clipEnd}
-            className="silence-dialog-waveform"
           />
           {/* Silence region overlays */}
           {regions && clipDuration > 0 &&

@@ -7,18 +7,13 @@ type Props = {
   clip: "take" | "cut";
   label: string;
   captions?: boolean;
-  /** Loop only this part of the clip, in seconds. */
-  from?: number;
-  to?: number;
-  progress?: boolean;
 };
 
 /** A muted looping clip that plays while it is on screen, with a pause button. */
-export function Reel({ clip, label, captions = false, from = 0, to, progress = false }: Props) {
+export function Reel({ clip, label, captions = false }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const stopped = useRef(false);
-  const [time, setTime] = useState(from + 0.4);
-  const [length, setLength] = useState(1);
+  const [time, setTime] = useState(0.4);
   const [playing, setPlaying] = useState(false);
 
   useEffect(() => {
@@ -34,16 +29,13 @@ export function Reel({ clip, label, captions = false, from = 0, to, progress = f
     );
     seen.observe(v);
     const id = setInterval(() => {
-      if (v.paused) return;
-      if (v.currentTime < from || (to && v.currentTime >= to)) v.currentTime = from;
-      setTime(v.currentTime);
-      if (v.duration) setLength(v.duration);
+      if (!v.paused) setTime(v.currentTime);
     }, 80);
     return () => {
       seen.disconnect();
       clearInterval(id);
     };
-  }, [from, to]);
+  }, []);
 
   const line = captions ? CAPTIONS.find(([a, b]) => time >= a && time < b) : undefined;
   const now = line ? Math.floor(((time - line[0]) / (line[1] - line[0])) * line[2].length) : -1;
@@ -85,7 +77,6 @@ export function Reel({ clip, label, captions = false, from = 0, to, progress = f
           <path d={playing ? "M2 1h3.5v12H2zM8.500 1H12v12H8.500z" : "M3 1l10 6-10 6z"} />
         </svg>
       </button>
-      {progress && <span className="reel-bar" aria-hidden><i style={{ width: `${Math.min(1, time / length) * 100}%` }} /></span>}
     </div>
   );
 }

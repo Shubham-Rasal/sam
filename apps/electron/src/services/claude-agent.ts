@@ -17,6 +17,8 @@ import { claudeIsSignedIn } from './agent-status';
 
 type Query = ReturnType<typeof query>;
 
+/** Set as soon as a message is accepted; `active` follows once the CLI is started. */
+let busy = false;
 let active: { query: Query; cancelled: boolean } | null = null;
 
 const waiting = new Map<
@@ -110,7 +112,7 @@ function commandPath(ctx: AgentMainContext): string {
 
 async function runClaudeAgent(params: RunAgentParams): Promise<{ cancelled: boolean }> {
   const { prompt, workspaceFolder, agentMode, ctx } = params;
-  if (active) throw new Error('Claude Code is still working on the last message.');
+  if (busy) throw new Error('Claude Code is still working on the last message.');
   const file = commandPath(ctx);
   const sessionId = params.sessionId || newSessionId();
   params.emit({ type: 'session', sessionId });
@@ -179,6 +181,7 @@ async function runClaudeAgent(params: RunAgentParams): Promise<{ cancelled: bool
   };
 
   let cancelled = false;
+  busy = true;
   try {
     const resume = params.sessionId ? await getResumeId(workspaceFolder, sessionId) : undefined;
     try {
@@ -201,6 +204,7 @@ async function runClaudeAgent(params: RunAgentParams): Promise<{ cancelled: bool
       throw failure;
     }
   } finally {
+    busy = false;
     active = null;
     waiting.clear();
     if (cancelled) items = applyAgentEvent(items, { type: 'done', cancelled: true });

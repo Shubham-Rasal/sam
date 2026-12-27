@@ -6,8 +6,8 @@ import { ramp, useShot } from "../lib/shot.tsx";
 type P = { portraits: { img: string; on: string; /** 1.2 = closer, head higher */ s?: number }[]; type: string; tags: { label: string; img: string }[]; readout: string[]; code: string[] };
 const GLYPHS = "01アイウカキ$¥€%#ﾊﾋﾎｲｸ7392";
 
-/** Matrix rain. Also used behind the strips scene. */
-export const Rain = ({ tint = "#1fd65f", opacity = 0.42, cell = 30 }: { tint?: string; opacity?: number; cell?: number }) => {
+/** Matrix rain. */
+const Rain = ({ tint = "#1fd65f", opacity = 0.42, cell = 30 }: { tint?: string; opacity?: number; cell?: number }) => {
   const { f, w, h, shot } = useShot();
   const rows = Math.ceil(h / cell) + 1;
   return (

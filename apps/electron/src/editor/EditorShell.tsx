@@ -26,7 +26,8 @@ interface EditorShellProps {
   canRedo: boolean;
   onUndo: () => void;
   onRedo: () => void;
-  onToggleMode: () => void;
+  /** Left out while Edit by hand is turned off in Settings. */
+  onToggleMode?: () => void;
   manualEditor?: React.ReactNode;
   manualTools?: React.ReactNode;
   showChat: boolean;
@@ -186,16 +187,18 @@ export function EditorShell(props: EditorShellProps) {
           </button>
           {manual && <div className="sam-hand-queue" ref={queueSlot} />}
           {manual && props.manualTools}
-          <button
-            type="button"
-            className="sam-button"
-            title={manual ? 'Back to agent' : 'Open the timeline'}
-            disabled={!manual && !loaded}
-            onClick={props.onToggleMode}
-          >
-            {manual && <IconArrowLeft aria-hidden="true" />}
-            {manual ? 'Back to agent' : 'Edit by hand'}
-          </button>
+          {props.onToggleMode && (
+            <button
+              type="button"
+              className="sam-button"
+              title={manual ? 'Back to agent' : 'Open the timeline'}
+              disabled={!manual && !loaded}
+              onClick={props.onToggleMode}
+            >
+              {manual && <IconArrowLeft aria-hidden="true" />}
+              {manual ? 'Back to agent' : 'Edit by hand'}
+            </button>
+          )}
           <button type="button" className="sam-button is-primary" title="Export (⌘E)" disabled={!hasCut || props.exporting} onClick={props.onExport}>
             <IconExport />
             Export

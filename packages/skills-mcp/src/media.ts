@@ -1,11 +1,13 @@
 /** Thin wrappers over the local tools Sam edits with: ffmpeg, ffprobe, whisper-cli, hyperframes. */
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
+import { constants, homedir, setPriority } from 'node:os';
 import { join, resolve } from 'node:path';
 
-export const HOME = homedir();
+const HOME = homedir();
 export const SAM_HOME = process.env.SAM_HOME ?? join(HOME, '.sam');
+/** Where the bundled skills live, next to src/ and dist/. */
+export const SKILLS_DIR = process.env.SAM_SKILLS ?? join(import.meta.dirname, '..', 'skills');
 
 export function expand(p: string): string {
   return resolve(p.startsWith('~/') ? join(HOME, p.slice(2)) : p);
@@ -17,6 +19,15 @@ export interface RunResult {
   stderr: string;
 }
 
+/** Give way to the person's own apps; whatever the process starts inherits it. */
+export function giveWay(pid: number | undefined) {
+  try {
+    if (pid) setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch {
+    /* it already ended */
+  }
+}
+
 /** Run a program (never through a shell). Rejects on a non-zero exit unless `allowFail`. */
 export function run(
   cmd: string,
@@ -26,6 +37,7 @@ export function run(
   return new Promise((res, rej) => {
     if (opts.signal?.aborted) return rej(new Error(`${cmd}: cancelled`));
     const p = spawn(cmd, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    giveWay(p.pid);
     let stdout = '';
     let stderr = '';
     p.stdout.on('data', (d) => (stdout += d));
@@ -35,7 +47,9 @@ export function run(
       if (stderr.length > 200_000) stderr = stderr.slice(-100_000);
       opts.onStderr?.(s);
     });
-    const kill = () => p.kill('SIGTERM');
+    // ffmpeg answers SIGTERM by encoding what it has queued, seconds of full CPU for a file nobody wants.
+    // Everything else gets the chance to stop its own helpers (HyperFrames closes its Chrome).
+    const kill = () => p.kill(/ffmpeg$/.test(cmd) ? 'SIGKILL' : 'SIGTERM');
     opts.signal?.addEventListener('abort', kill, { once: true });
     p.on('error', (e) => rej(new Error(`${cmd}: ${e.message}`)));
     p.on('close', (code) => {

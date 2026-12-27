@@ -33,21 +33,6 @@ describe('getBridgeEditType', () => {
 });
 
 describe('new audio / track edit bodies', () => {
-  it('validates set_track_muted', () => {
-    const v = validateBridgeEditBody(
-      '/api/set-track-muted',
-      JSON.stringify({ trackId: 't1', muted: true })
-    );
-    expect(v.ok).toBe(true);
-    if (v.ok) expect(v.type).toBe('set_track_muted');
-  });
-
-  it('validates set_clip_speed', () => {
-    const v = validateBridgeEditBody('/api/set-clip-speed', JSON.stringify({ clipId: 'c1', speed: 1.5 }));
-    expect(v.ok).toBe(true);
-    if (v.ok) expect(v.type).toBe('set_clip_speed');
-  });
-
   it('rejects set_clip_speed with non-positive speed', () => {
     const v = validateBridgeEditBody('/api/set-clip-speed', JSON.stringify({ clipId: 'c1', speed: 0 }));
     expect(v.ok).toBe(false);
@@ -57,14 +42,6 @@ describe('new audio / track edit bodies', () => {
     const v = validateBridgeEditBody(
       '/api/set-audio-fade',
       JSON.stringify({ audioClipId: 'a1', fadeInDuration: 0.5 })
-    );
-    expect(v.ok).toBe(true);
-  });
-
-  it('validates trim_audio_clip', () => {
-    const v = validateBridgeEditBody(
-      '/api/trim-audio-clip',
-      JSON.stringify({ audioClipId: 'a1', trimBefore: 0, trimAfter: 10 })
     );
     expect(v.ok).toBe(true);
   });

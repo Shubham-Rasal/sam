@@ -1,18 +1,13 @@
 import React from 'react';
 import type { EditSpec, RenderProgress } from './types';
 import { IconPlay, IconLoader } from './EditorIcons';
+import { fileName } from '../shell/Footage';
 
 interface RenderPanelProps {
   spec: EditSpec;
   progress: RenderProgress;
   onRender: () => void;
   onCancel: () => void;
-}
-
-function getFileName(path: string): string {
-  const sep = path.includes('\\') ? '\\' : '/';
-  const parts = path.split(sep);
-  return parts[parts.length - 1] || path;
 }
 
 function formatStatus(status: string): string {
@@ -109,7 +104,7 @@ export const RenderPanel: React.FC<RenderPanelProps> = ({
             <div className="editor-render-completed">
               <p className="editor-output-path" title={progress.outputPath}>
                 <span className="editor-output-label">Saved:</span>{' '}
-                <code>{getFileName(progress.outputPath!)}</code>
+                <code>{fileName(progress.outputPath!)}</code>
               </p>
               <button
                 type="button"

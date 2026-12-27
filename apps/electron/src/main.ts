@@ -20,6 +20,7 @@ import {
   saveProjectFile,
 } from './services/project-file';
 import { startTheme, windowBackground } from './services/theme-service';
+import { parseByteRange } from './services/byte-range';
 import { getWaveformPeaksCached } from './services/waveform-peaks';
 import { detectSilenceRegions } from './services/silence-detection';
 import { makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
@@ -35,45 +36,6 @@ import { editSpecToFcpxml } from './editor/fcpxml-export';
  * On macOS, `nativeImage.createFromPath` often fails on newer `.icns` (`ic12`); prefer `icon.png`
  * for anything that goes through `nativeImage` (dock, BrowserWindow when using NativeImage).
  */
-function getAppIconPath(): string | undefined {
-  const candidates: string[] = [];
-
-  if (app.isPackaged) {
-    const res = path.join(process.resourcesPath, 'assets');
-    if (process.platform === 'darwin') {
-      candidates.push(path.join(res, 'icon.png'), path.join(res, 'icon.icns'));
-    } else {
-      candidates.push(path.join(res, 'icon.icns'), path.join(res, 'icon.png'));
-    }
-    candidates.push(path.join(res, 'icon.ico'));
-  } else {
-    const assetDirs = [
-      path.join(app.getAppPath(), 'assets'),
-      path.join(process.cwd(), 'assets'),
-      path.resolve(__dirname, '../../assets'),
-    ];
-    const prefer = (base: string) => {
-      if (process.platform === 'darwin') {
-        // PNG first: Electron loads it reliably; some .icns (e.g. ic12) fail in nativeImage.
-        candidates.push(path.join(base, 'icon.png'), path.join(base, 'icon.icns'));
-      } else if (process.platform === 'win32') {
-        candidates.push(path.join(base, 'icon.ico'), path.join(base, 'icon.png'));
-      } else {
-        candidates.push(path.join(base, 'icon.png'));
-      }
-    };
-    for (const dir of assetDirs) {
-      prefer(dir);
-    }
-  }
-
-  for (const p of candidates) {
-    if (fsSync.existsSync(p)) return p;
-  }
-  console.warn('[SAM] App icon not found (checked assets/icon.* under project and resources).');
-  return undefined;
-}
-
 /** First icon path that `nativeImage` can decode (PNG preferred on macOS). */
 function getAppIconNativeImage(): Electron.NativeImage | undefined {
   const dirs: string[] = [];
@@ -120,15 +82,6 @@ import {
   initDatabase, 
   closeDatabase,
   getAssetsWithTags,
-  getAssetByPath,
-  getAssetById,
-  getTagsForAsset,
-  getCaptionsForAsset,
-  getVideoUnderstandingStatus,
-  getAssetPreviewDetails,
-  getSegmentsForPaths,
-  hybridSearch,
-  hybridKeyframeSearch,
   resetProcessingStatus,
   upsertWorkspace,
   getAllWorkspaces,
@@ -139,12 +92,6 @@ import {
   upsertAsset,
   updateWorkspaceAssetCount,
   getProjectAssets,
-  updateAssetDisplayName,
-  addTranscriptSegments,
-  deleteTranscriptsForAsset,
-  updateFTSIndex,
-  deleteVideoSegmentForAsset,
-  type Workspace,
   type AssetMediaType,
 } from './database';
 import {
@@ -154,9 +101,6 @@ import {
   classifyMediaType,
   removeAssetFromProject,
 } from './services/project-service';
-import { randomUUID } from 'node:crypto';
-import { parsePromptToJson } from './services/gemini-service';
-import { generateEmbedding } from './services/embedding-service';
 import {
   startBridge,
   updateBridgeState,
@@ -171,11 +115,6 @@ import {
   getMediaDurationSec,
   retryVideoSegment,
 } from './services/video-understanding-service';
-import {
-  getWhisperModelStatus,
-  downloadWhisperModel,
-  DEFAULT_MODEL_NAME,
-} from './services/local-transcription-service';
 import { transcribeMediaFileRange } from './services/transcribe-media-range';
 import {
   clearQueue as clearAnalysisQueue,
@@ -212,9 +151,7 @@ const API_KEY_NAMES = [
   'GEMINI_API_KEY',
   'ANTHROPIC_API_KEY',
   'OPENAI_API_KEY',
-  'ELEVENLABS_API_KEY',
   'TAVILY_API_KEY',
-  'PEXELS_API_KEY',
 ] as const;
 type ApiKeyName = (typeof API_KEY_NAMES)[number];
 
@@ -335,63 +272,29 @@ function registerAssetProtocol() {
       }
       const fileSize = stat.size;
       const rangeHeader = request.headers.get('Range') || request.headers.get('range');
-      const ext = path.extname(filePath).toLowerCase();
-      const mime: Record<string, string> = {
-        '.mp4': 'video/mp4',
-        '.webm': 'video/webm',
-        '.ogg': 'video/ogg',
-        '.mov': 'video/quicktime',
-        '.avi': 'video/x-msvideo',
-        '.mkv': 'video/x-matroska',
-        '.mp3': 'audio/mpeg',
-        '.wav': 'audio/wav',
-        '.m4a': 'audio/mp4',
-        '.m4b': 'audio/mp4',
-        '.aac': 'audio/aac',
-        '.flac': 'audio/flac',
-        '.md': 'text/markdown',
-        '.mdx': 'text/markdown',
-        '.markdown': 'text/markdown',
-        '.txt': 'text/plain',
-        '.rst': 'text/plain',
-        '.csv': 'text/csv',
-        '.json': 'application/json',
-        '.yaml': 'text/yaml',
-        '.yml': 'text/yaml',
-        '.toml': 'text/plain',
-        '.xml': 'application/xml',
-        '.html': 'text/html',
-        '.htm': 'text/html',
-        '.env': 'text/plain',
-      };
-      const contentType = mime[ext] || 'application/octet-stream';
 
       const headers: Record<string, string> = {
         'Accept-Ranges': 'bytes',
         /** Local files are immutable for a given mtime+size — helps Chromium reuse media cache when seeking. */
         'Cache-Control': 'public, max-age=86400',
         ETag: `"${stat.mtimeMs}-${stat.size}"`,
-        'Content-Type': contentType,
+        'Content-Type': mimeTypeFor(filePath),
       };
 
-      if (rangeHeader && rangeHeader.startsWith('bytes=')) {
-        const match = rangeHeader.match(/bytes=(\d*)-(\d*)/);
-        if (match) {
-          const [, startStr, endStr] = match;
-          const start = startStr === '' ? 0 : Math.min(parseInt(startStr, 10), fileSize - 1);
-          const end = endStr === '' ? fileSize - 1 : Math.min(parseInt(endStr, 10), fileSize - 1);
-          if (start <= end) {
-            const contentLength = end - start + 1;
-            headers['Content-Range'] = `bytes ${start}-${end}/${fileSize}`;
-            headers['Content-Length'] = String(contentLength);
-            const stream = fsSync.createReadStream(filePath, { start, end });
-            const webStream = Readable.toWeb(stream);
-            return new Response(webStream as unknown as ReadableStream<Uint8Array>, {
-              status: 206,
-              headers: { ...headers },
-            });
-          }
-        }
+      const range = parseByteRange(rangeHeader, fileSize);
+      if (range === 'unsatisfiable') {
+        return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${fileSize}` } });
+      }
+      if (range) {
+        const { start, end } = range;
+        headers['Content-Range'] = `bytes ${start}-${end}/${fileSize}`;
+        headers['Content-Length'] = String(end - start + 1);
+        const stream = fsSync.createReadStream(filePath, { start, end });
+        const webStream = Readable.toWeb(stream);
+        return new Response(webStream as unknown as ReadableStream<Uint8Array>, {
+          status: 206,
+          headers: { ...headers },
+        });
       }
 
       // No range or invalid range: return full file so video can load and seek later
@@ -413,6 +316,54 @@ function registerAssetProtocol() {
 
   console.log('Custom protocol "asset" registered successfully');
 }
+
+const MIME_TYPES: Record<string, string> = {
+  '.mp4': 'video/mp4',
+  '.webm': 'video/webm',
+  '.ogg': 'video/ogg',
+  '.mov': 'video/quicktime',
+  '.qt': 'video/quicktime',
+  '.avi': 'video/x-msvideo',
+  '.mkv': 'video/x-matroska',
+  '.mp3': 'audio/mpeg',
+  '.wav': 'audio/wav',
+  '.m4a': 'audio/mp4',
+  '.m4b': 'audio/mp4',
+  '.aac': 'audio/aac',
+  '.flac': 'audio/flac',
+  '.md': 'text/markdown',
+  '.mdx': 'text/markdown',
+  '.markdown': 'text/markdown',
+  '.txt': 'text/plain',
+  '.rst': 'text/plain',
+  '.csv': 'text/csv',
+  '.json': 'application/json',
+  '.yaml': 'text/yaml',
+  '.yml': 'text/yaml',
+  '.toml': 'text/plain',
+  '.xml': 'application/xml',
+  '.html': 'text/html',
+  '.htm': 'text/html',
+  '.env': 'text/plain',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp',
+  '.woff2': 'font/woff2',
+  '.woff': 'font/woff',
+  '.otf': 'font/otf',
+  '.ttf': 'font/ttf',
+};
+
+const mimeTypeFor = (filePath: string): string =>
+  MIME_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+
+const sendAnalysisProgress: QueueProgressCallback = (progress) => {
+  const win = BrowserWindow.getAllWindows()[0];
+  if (win && !win.isDestroyed()) {
+    win.webContents.send('video:understanding:progress', progress);
+  }
+};
 
 // IPC Handlers - Register when app is ready
 function registerIpcHandlers() {
@@ -455,12 +406,7 @@ function registerIpcHandlers() {
     console.log(`[Analysis] Reset ${resetCount} stuck asset(s) from processing to pending`);
   }
   // Register progress callback for analysis queue (so persisted queue can send progress to renderer)
-  setProgressCallback((p) => {
-    const win = BrowserWindow.getAllWindows()[0];
-    if (win && !win.isDestroyed()) {
-      win.webContents.send('video:understanding:progress', p);
-    }
-  });
+  setProgressCallback(sendAnalysisProgress);
   // Resume any jobs restored from disk (React editor has no "Resume analysis" control; legacy renderer still can call video:resumeAnalysisQueue).
   startProcessingIfNeeded();
 
@@ -477,37 +423,6 @@ function registerIpcHandlers() {
     } catch (error) {
       console.error('Error in dialog:selectFolder:', error);
       return null;
-    }
-  });
-
-  ipcMain.handle('fs:readDirectory', async (_event, folderPath: string) => {
-    try {
-      if (!folderPath || typeof folderPath !== 'string') {
-        throw new Error('Invalid folder path');
-      }
-      const files = await fs.readdir(folderPath);
-      const fileDetails = await Promise.all(
-        files.map(async (fileName) => {
-          const filePath = path.join(folderPath, fileName);
-          try {
-            const stats = await fs.stat(filePath);
-            return {
-              name: fileName,
-              path: filePath,
-              isDirectory: stats.isDirectory(),
-              size: stats.size,
-              modified: stats.mtime,
-            };
-          } catch (error) {
-            console.error(`Error getting stats for ${filePath}:`, error);
-            return null;
-          }
-        })
-      );
-      return fileDetails.filter((file) => file !== null);
-    } catch (error) {
-      console.error('Error reading directory:', error);
-      return [];
     }
   });
 
@@ -569,23 +484,6 @@ function registerIpcHandlers() {
     } catch (error) {
       console.error('Error reading directory recursively:', error);
       return [];
-    }
-  });
-
-  ipcMain.handle('fs:getFileStats', async (_event, filePath: string) => {
-    try {
-      if (!filePath || typeof filePath !== 'string') {
-        throw new Error('Invalid file path');
-      }
-      const stats = await fs.stat(filePath);
-      return {
-        size: stats.size,
-        modified: stats.mtime,
-        isDirectory: stats.isDirectory(),
-      };
-    } catch (error) {
-      console.error('Error getting file stats:', error);
-      return null;
     }
   });
 
@@ -698,7 +596,7 @@ function registerIpcHandlers() {
     const ws = path.resolve(normalizeWorkspaceFolderPath(workspaceFolder));
     const fp = path.resolve(filePath);
     const rel = path.relative(ws, fp);
-    return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
+    return rel !== '' && rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel);
   }
 
   ipcMain.handle('workspace:pickMediaFiles', async () => {
@@ -768,13 +666,6 @@ function registerIpcHandlers() {
         const importsDir = path.join(rootFolder, 'imports');
         await fs.mkdir(importsDir, { recursive: true });
 
-        const win = BrowserWindow.getAllWindows()[0];
-        const sendProgress: QueueProgressCallback = (p) => {
-          if (win && !win.isDestroyed()) {
-            win.webContents.send('video:understanding:progress', p);
-          }
-        };
-
         const imported: Array<{ path: string; name: string; size: number; type: AssetMediaType }> = [];
         const seen = new Set<string>();
 
@@ -822,19 +713,11 @@ function registerIpcHandlers() {
 
           const workspace = getWorkspaceByPath(rootFolder);
           const contextPrompt = workspace?.context_prompt ?? null;
-          const kind =
-            mediaType === 'video'
-              ? 'video'
-              : mediaType === 'image'
-                ? 'image'
-                : mediaType === 'audio'
-                  ? 'audio'
-                  : 'document';
           // Video analysis runs on Gemini: without a key, importing would only report a failure.
-          if (kind !== 'video' || process.env.GEMINI_API_KEY) {
+          if (mediaType !== 'video' || process.env.GEMINI_API_KEY) {
             enqueueAnalysis(
-              { assetPath: destPath, workspaceId: ws.id, contextPrompt, kind },
-              sendProgress
+              { assetPath: destPath, workspaceId: ws.id, contextPrompt, kind: mediaType },
+              sendAnalysisProgress
             );
           }
         }
@@ -906,13 +789,7 @@ function registerIpcHandlers() {
         }
         const ws = getWorkspaceByPath(workspaceFolder);
         const contextPrompt = ws?.context_prompt ?? null;
-        const win = BrowserWindow.getAllWindows()[0];
-        const sendProgress: QueueProgressCallback = (p) => {
-          if (win && !win.isDestroyed()) {
-            win.webContents.send('video:understanding:progress', p);
-          }
-        };
-        const { enqueued } = indexProject(workspaceId, workspaceFolder, contextPrompt, sendProgress);
+        const { enqueued } = indexProject(workspaceId, workspaceFolder, contextPrompt, sendAnalysisProgress);
         return { success: true as const, enqueued };
       } catch (e) {
         console.error('[project:indexAll]', e);
@@ -957,19 +834,6 @@ function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle(
-    'assets:updateDisplayName',
-    (_event, payload: { assetId: number; displayName: string | null }) => {
-      try {
-        updateAssetDisplayName(payload.assetId, payload.displayName ?? null);
-        return { success: true };
-      } catch (e) {
-        console.error('[assets:updateDisplayName]', e);
-        return { success: false, error: e instanceof Error ? e.message : String(e) };
-      }
-    }
-  );
-
   // Video Editor IPC handlers — Remotion export cancel (see editor:render / editor:cancelRender)
   let currentRenderCancel: (() => void) | null = null;
 
@@ -1002,13 +866,7 @@ function registerIpcHandlers() {
         barCount: number;
       }
     ) => {
-      try {
-        return await getWaveformPeaksCached(ffmpegPath, payload);
-      } catch (err) {
-        console.warn('[audio:getWaveformPeaks] falling back to flat peaks:', err);
-        const n = Math.max(0, Math.floor(Number(payload.barCount)));
-        return n > 0 ? Array(n).fill(0) : [];
-      }
+      return getWaveformPeaksCached(ffmpegPath, payload);
     }
   );
 
@@ -1025,17 +883,6 @@ function registerIpcHandlers() {
   // ---------------------------------------------------------------------------
   // Local Whisper model management IPC
   // ---------------------------------------------------------------------------
-
-  ipcMain.handle('whisper:getModelStatus', (_e, modelName?: string) => {
-    return getWhisperModelStatus(modelName ?? DEFAULT_MODEL_NAME);
-  });
-
-  ipcMain.handle('whisper:downloadModel', async (event, modelName?: string) => {
-    const name = modelName ?? DEFAULT_MODEL_NAME;
-    return downloadWhisperModel(name, (downloaded, total) => {
-      event.sender.send('whisper:downloadProgress', { modelName: name, downloaded, total });
-    });
-  });
 
   /**
    * Transcribe a clip from a video/audio file using local Whisper.
@@ -1063,79 +910,6 @@ function registerIpcHandlers() {
       return transcribeMediaFileRange(videoPath, clipStart, clipEnd, modelName);
     }
   );
-
-  /**
-   * Full-file STT for an asset in the library: Whisper → transcript rows in DB + FTS update.
-   * Progress: `whisper:assetTranscribeProgress` { phase, message? }.
-   */
-  ipcMain.handle(
-    'whisper:transcribeAndSaveToAsset',
-    async (
-      event,
-      payload: {
-        filePath: string;
-        assetId?: number;
-        modelName?: string;
-      }
-    ) => {
-      try {
-        const asset =
-          payload.assetId != null ? getAssetById(payload.assetId) : getAssetByPath(payload.filePath);
-        if (!asset) {
-          return {
-            ok: false as const,
-            error:
-              'This file is not in the project library. Use “Add assets” or index the project, then try again.',
-          };
-        }
-        if (asset.type !== 'video' && asset.type !== 'audio') {
-          return { ok: false as const, error: 'Transcription is only available for video and audio files.' };
-        }
-
-        const mediaPath = asset.path;
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'preparing', message: 'Preparing audio…' });
-
-        let clipEnd: number | undefined;
-        const dur = await getMediaDurationSec(mediaPath);
-        if (dur != null && dur > 0) clipEnd = dur;
-
-        const modelLabel = payload.modelName ?? DEFAULT_MODEL_NAME;
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'model', message: 'Checking Whisper model…' });
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'transcribing', message: 'Running speech recognition…' });
-        const segments = await transcribeMediaFileRange(mediaPath, 0, clipEnd, payload.modelName, (downloaded, total) => {
-          event.sender.send('whisper:downloadProgress', { modelName: modelLabel, downloaded, total });
-        });
-
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'saving', message: 'Saving transcript…' });
-        deleteTranscriptsForAsset(asset.id);
-        if (segments.length > 0) {
-          addTranscriptSegments(
-            asset.id,
-            segments.map((s) => ({ text: s.text, start_time: s.start, end_time: s.end })),
-            'local_whisper'
-          );
-        }
-        updateFTSIndex(asset.id);
-
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'done' });
-        return { ok: true as const, segmentCount: segments.length };
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : String(err);
-        console.error('[whisper:transcribeAndSaveToAsset]', err);
-        event.sender.send('whisper:assetTranscribeProgress', { phase: 'error', message: msg });
-        return { ok: false as const, error: msg };
-      }
-    }
-  );
-
-  ipcMain.handle('editor:parsePrompt', async (_event, prompt: string) => {
-    try {
-      return await parsePromptToJson(prompt);
-    } catch (error) {
-      console.error('Error parsing prompt with Gemini:', error);
-      throw error;
-    }
-  });
 
   registerAgentIpc();
 
@@ -1169,29 +943,7 @@ function registerIpcHandlers() {
   );
 
   ipcMain.handle('video:getDuration', async (_event, videoPath: string) => {
-    return new Promise<number | null>((resolve) => {
-      const proc = spawn(ffprobePath, [
-        '-v', 'error',
-        '-show_entries', 'format=duration',
-        '-of', 'default=noprint_wrappers=1:nokey=1',
-        videoPath,
-      ]);
-      let stdout = '';
-      proc.stdout?.on('data', (d) => { stdout += d.toString(); });
-      proc.on('close', (code) => {
-        if (code !== 0) {
-          console.warn('[Video] getDuration failed:', videoPath, 'code', code);
-          resolve(null);
-          return;
-        }
-        const duration = parseFloat(stdout.trim());
-        resolve(isNaN(duration) ? null : duration);
-      });
-      proc.on('error', (err) => {
-        console.warn('[Video] getDuration error:', videoPath, err);
-        resolve(null);
-      });
-    });
+    return getMediaDurationSec(videoPath, ffprobePath);
   });
 
   ipcMain.handle(
@@ -1252,39 +1004,6 @@ function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle(
-    'video:enqueueUnderstanding',
-    async (
-      _event,
-      payload: { assetPath: string; workspaceId?: number | null; workspaceFolder?: string | null }
-    ) => {
-      const { assetPath, workspaceId, workspaceFolder } = payload;
-      if (!assetPath || typeof assetPath !== 'string') {
-        throw new Error('assetPath is required');
-      }
-      const workspace = workspaceFolder ? getWorkspaceByPath(workspaceFolder) : undefined;
-      const contextPrompt = workspace?.context_prompt ?? null;
-      const win = BrowserWindow.getAllWindows()[0];
-      const sendProgress: QueueProgressCallback = (p) => {
-        if (win && !win.isDestroyed()) {
-          win.webContents.send('video:understanding:progress', p);
-        }
-      };
-      return enqueueAnalysis(
-        {
-          assetPath,
-          workspaceId: workspaceId ?? workspace?.id ?? null,
-          contextPrompt,
-        },
-        sendProgress
-      );
-    }
-  );
-
-  ipcMain.handle('video:getUnderstandingStatus', (_event, assetPath: string) => {
-    return getVideoUnderstandingStatus(assetPath);
-  });
-
   ipcMain.handle('video:getQueueStatus', () => {
     return getAnalysisQueue();
   });
@@ -1300,27 +1019,6 @@ function registerIpcHandlers() {
   ipcMain.handle('video:clearQueue', () => {
     return clearAnalysisQueue();
   });
-
-  ipcMain.handle(
-    'video:deleteSegment',
-    (
-      _event,
-      payload: { assetPath: string; segmentIndex: number }
-    ): { ok: true } | { ok: false; error: string } => {
-      const { assetPath, segmentIndex } = payload ?? {};
-      if (!assetPath || typeof assetPath !== 'string') {
-        return { ok: false, error: 'assetPath is required' };
-      }
-      if (typeof segmentIndex !== 'number' || segmentIndex < 0 || !Number.isFinite(segmentIndex)) {
-        return { ok: false, error: 'segmentIndex is required' };
-      }
-      const asset = getAssetByPath(assetPath);
-      if (!asset) {
-        return { ok: false, error: 'Asset not found' };
-      }
-      return deleteVideoSegmentForAsset(asset.id, Math.floor(segmentIndex));
-    }
-  );
 
   ipcMain.handle(
     'video:retrySegment',
@@ -1342,90 +1040,13 @@ function registerIpcHandlers() {
         segmentIndex,
         workspaceId ?? workspace?.id ?? null,
         contextPrompt,
-        (progress) => {
-          const win = BrowserWindow.getAllWindows()[0];
-          if (win && !win.isDestroyed()) {
-            win.webContents.send('video:understanding:progress', progress);
-          }
-        }
+        sendAnalysisProgress
       );
     }
   );
 
   ipcMain.handle('assets:getWithTags', (_event, paths: string[]) => {
     return getAssetsWithTags(Array.isArray(paths) ? paths : []);
-  });
-
-  ipcMain.handle('assets:getUnderstandingStatuses', (_event, paths: string[]) => {
-    const pathList = Array.isArray(paths) ? paths : [];
-    const result: Record<string, { hasUnderstanding: boolean; segmentCount: number; processingStatus: string }> = {};
-    for (const p of pathList) {
-      result[p] = getVideoUnderstandingStatus(p);
-    }
-    return result;
-  });
-
-  ipcMain.handle('assets:getPreviewDetails', (_event, assetPath: string) => {
-    if (!assetPath || typeof assetPath !== 'string') {
-      return {
-        inDatabase: false,
-        tags: [],
-        captions: [],
-        transcriptPreview: '',
-        understanding: { hasUnderstanding: false, segmentCount: 0, processingStatus: 'pending' },
-      };
-    }
-    return getAssetPreviewDetails(assetPath);
-  });
-
-  ipcMain.handle('assets:getSegmentsForPaths', (_event, paths: string[]) => {
-    try {
-      return getSegmentsForPaths(Array.isArray(paths) ? paths : []);
-    } catch (err) {
-      console.error('[assets:getSegmentsForPaths]', err);
-      return [];
-    }
-  });
-
-  ipcMain.handle('assets:hybridSearch', async (_event, query: string) => {
-    const q = typeof query === 'string' ? query.trim() : '';
-    if (!q) return [];
-    let embedding: Float32Array | undefined;
-    try {
-      embedding = await generateEmbedding(q);
-    } catch {
-      // FTS-only search
-    }
-    const rows = hybridSearch(q, embedding, 50);
-    return rows
-      .filter((r) => /\.(mp4|webm|mov|avi|mkv|ogg)$/i.test(r.asset.path))
-      .map((r) => ({
-        path: r.asset.path,
-        tags: r.tags.map((t) => t.tag),
-        caption: r.captions[0]?.caption ?? null,
-        score: r.score,
-      }));
-  });
-
-  ipcMain.handle('assets:keyframeSearch', async (_event, query: string) => {
-    const q = typeof query === 'string' ? query.trim() : '';
-    if (!q) return [];
-    let embedding: Float32Array | undefined;
-    try {
-      embedding = await generateEmbedding(q);
-    } catch {
-      // FTS-only search
-    }
-    const results = hybridKeyframeSearch(q, embedding, 20);
-    return results
-      .filter((r) => /\.(mp4|webm|mov|avi|mkv|ogg)$/i.test(r.asset.path))
-      .map((r) => ({
-        path: r.asset.path,
-        matches: r.matches.slice(0, 3).map((m) => ({
-          frameTime: m.frameTime,
-          caption: m.caption,
-        })),
-      }));
   });
 
   ipcMain.handle('editor:selectOutputPath', async (_event, name: unknown) => {
@@ -1497,46 +1118,6 @@ function registerIpcHandlers() {
       }
     } catch (error) {
       console.error('Error in editor:showItemInFolder:', error);
-    }
-  });
-
-  ipcMain.handle('editor:selectAudioFile', async () => {
-    try {
-      const result = await dialog.showOpenDialog({
-        title: 'Add Audio File',
-        properties: ['openFile'],
-        filters: [
-          { name: 'Audio', extensions: ['mp3', 'wav', 'm4a', 'm4b', 'aac', 'ogg', 'flac', 'opus'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      });
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0];
-      }
-      return null;
-    } catch (error) {
-      console.error('Error in editor:selectAudioFile:', error);
-      return null;
-    }
-  });
-
-  ipcMain.handle('editor:selectImageFile', async () => {
-    try {
-      const result = await dialog.showOpenDialog({
-        title: 'Add Image to Timeline',
-        properties: ['openFile'],
-        filters: [
-          { name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif'] },
-          { name: 'All Files', extensions: ['*'] },
-        ],
-      });
-      if (!result.canceled && result.filePaths.length > 0) {
-        return result.filePaths[0];
-      }
-      return null;
-    } catch (error) {
-      console.error('Error in editor:selectImageFile:', error);
-      return null;
     }
   });
 
@@ -1674,25 +1255,6 @@ function registerIpcHandlers() {
     return set;
   }
 
-  function exportMediaMimeFromExt(ext: string): string {
-    const e = ext.toLowerCase();
-    if (e === '.mp4') return 'video/mp4';
-    if (e === '.mov' || e === '.qt') return 'video/quicktime';
-    if (e === '.webm') return 'video/webm';
-    if (e === '.mp3') return 'audio/mpeg';
-    if (e === '.wav') return 'audio/wav';
-    if (e === '.m4a') return 'audio/mp4';
-    if (e === '.aac') return 'audio/aac';
-    if (e === '.png') return 'image/png';
-    if (e === '.jpg' || e === '.jpeg') return 'image/jpeg';
-    if (e === '.webp') return 'image/webp';
-    if (e === '.woff2') return 'font/woff2';
-    if (e === '.woff') return 'font/woff';
-    if (e === '.otf') return 'font/otf';
-    if (e === '.ttf') return 'font/ttf';
-    return 'application/octet-stream';
-  }
-
   /**
    * Serves absolute file paths over HTTP so headless Chromium can load them from the Remotion bundle
    * origin (http://localhost). file:// media is blocked / ERR_UNKNOWN_URL_SCHEME from http pages.
@@ -1752,49 +1314,25 @@ function registerIpcHandlers() {
             return;
           }
           const size = st.size;
-          const mime = exportMediaMimeFromExt(path.extname(normalized));
-          const range = req.headers.range;
-          if (range) {
-            const m = /^bytes=(\d*)-(\d*)$/.exec(range);
-            if (!m) {
-              res.writeHead(416);
-              res.end();
-              return;
-            }
-            let start = m[1] ? parseInt(m[1], 10) : 0;
-            let end = m[2] ? parseInt(m[2], 10) : size - 1;
-            if (Number.isNaN(start) || Number.isNaN(end) || start > end || start >= size) {
-              res.writeHead(416);
-              res.end();
-              return;
-            }
-            end = Math.min(end, size - 1);
-            const chunkSize = end - start + 1;
-            res.writeHead(206, {
-              'Content-Range': `bytes ${start}-${end}/${size}`,
-              'Accept-Ranges': 'bytes',
-              'Content-Length': String(chunkSize),
-              'Content-Type': mime,
-              'Cross-Origin-Resource-Policy': 'cross-origin',
-            });
-            if (req.method === 'HEAD') {
-              res.end();
-              return;
-            }
-            createReadStream(normalized, { start, end }).pipe(res);
-          } else {
-            res.writeHead(200, {
-              'Content-Length': String(size),
-              'Content-Type': mime,
-              'Accept-Ranges': 'bytes',
-              'Cross-Origin-Resource-Policy': 'cross-origin',
-            });
-            if (req.method === 'HEAD') {
-              res.end();
-              return;
-            }
-            createReadStream(normalized).pipe(res);
+          const mime = mimeTypeFor(normalized);
+          const range = parseByteRange(req.headers.range ?? null, size);
+          if (range === 'unsatisfiable') {
+            res.writeHead(416, { 'Content-Range': `bytes */${size}` });
+            res.end();
+            return;
           }
+          res.writeHead(range ? 206 : 200, {
+            ...(range ? { 'Content-Range': `bytes ${range.start}-${range.end}/${size}` } : {}),
+            'Content-Length': String(range ? range.end - range.start + 1 : size),
+            'Content-Type': mime,
+            'Accept-Ranges': 'bytes',
+            'Cross-Origin-Resource-Policy': 'cross-origin',
+          });
+          if (req.method === 'HEAD') {
+            res.end();
+            return;
+          }
+          createReadStream(normalized, range ?? undefined).pipe(res);
         } catch (e) {
           console.error('[editor:render media-http]', e);
           if (!res.headersSent) {
@@ -1913,13 +1451,7 @@ function registerIpcHandlers() {
           };
 
           const { cancelSignal, cancel } = makeCancelSignal();
-          currentRenderCancel = () => {
-            try {
-              cancel();
-            } catch {
-              // ignore
-            }
-          };
+          currentRenderCancel = cancel;
 
           sendProgress({
             status: 'remotion_rendering',
@@ -2157,16 +1689,6 @@ function createMenu() {
         },
         { type: 'separator' },
         {
-          label: 'Asset grid',
-          accelerator: 'CmdOrCtrl+1',
-          click: async () => {
-            if (mainWindow) {
-              mainWindow.webContents.send('menu:setViewMode', 'grid');
-            }
-          }
-        },
-        { type: 'separator' },
-        {
           label: 'Focus Search',
           accelerator: 'CmdOrCtrl+F',
           click: async () => {
@@ -2220,11 +1742,7 @@ function createMenu() {
         { type: 'separator' },
         {
           label: 'Report Issue',
-          click: async () => {
-            if (mainWindow) {
-              mainWindow.webContents.send('menu:reportIssue');
-            }
-          }
+          click: () => void shell.openExternal('https://github.com/Shubham-Rasal/sam/issues')
         }
       ]
     }
@@ -2279,7 +1797,6 @@ function createMenu() {
 
 const createWindow = async () => {
   try {
-    const iconPath = getAppIconPath();
     const iconImage = getAppIconNativeImage();
     setDockIconIfNeeded();
 
@@ -2292,7 +1809,7 @@ const createWindow = async () => {
       // The app draws its own top bar around the window buttons.
       ...(process.platform === 'darwin' && { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 18 } }),
       backgroundColor: windowBackground(),
-      icon: iconImage ?? iconPath,
+      icon: iconImage,
       webPreferences: {
         preload: path.join(__dirname, 'preload.js'),
         contextIsolation: true,
@@ -2301,11 +1818,11 @@ const createWindow = async () => {
     });
 
     // Handle window errors
-    mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
+    mainWindow.webContents.on('did-fail-load', (_event, errorCode, errorDescription) => {
       console.error('Window failed to load:', errorCode, errorDescription);
     });
 
-    mainWindow.webContents.on('render-process-gone', (event, details) => {
+    mainWindow.webContents.on('render-process-gone', (_event, details) => {
       console.error('Renderer process gone:', details.reason);
     });
 
@@ -2366,9 +1883,6 @@ const createWindow = async () => {
   }
 };
 
-// This method will be called when Electron has finished
-// initialization and is ready to create browser windows.
-// Some APIs can only be used after this event occurs.
 // Store main window reference
 let mainWindow: BrowserWindow | null = null;
 
@@ -2439,5 +1953,3 @@ app.on('activate', () => {
   }
 });
 
-// In this file you can include the rest of your app's specific main process
-// code. You can also put them in separate files and import them here.

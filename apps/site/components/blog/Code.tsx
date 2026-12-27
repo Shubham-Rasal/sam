@@ -1,10 +1,15 @@
 "use client";
 
-import { useRef, useState, type ComponentProps } from "react";
+import { useEffect, useRef, useState, type ComponentProps } from "react";
 
 export function Code(props: ComponentProps<"pre">) {
   const ref = useRef<HTMLPreElement>(null);
   const [label, setLabel] = useState("Copy");
+  useEffect(() => {
+    if (label === "Copy") return;
+    const id = setTimeout(() => setLabel("Copy"), 2500);
+    return () => clearTimeout(id);
+  }, [label]);
   return (
     <div className="code b-code">
       <pre ref={ref} tabIndex={0} {...props} />
@@ -18,7 +23,6 @@ export function Code(props: ComponentProps<"pre">) {
           } catch {
             setLabel("Select it to copy");
           }
-          setTimeout(() => setLabel("Copy"), 2500);
         }}
       >
         <span aria-live="polite">{label}</span>
