@@ -11,6 +11,7 @@ import { findPicture, pictureKey, rememberPicture, renderSoundOnly } from './pic
 import { makeSfx } from './sfx.js';
 import { EFFECTS, makeScore } from './score.js';
 import { analyze, stillsSheet } from './analyze.js';
+import { updateStatus } from './update.js';
 import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, SKILLS_DIR, TO_JPEG, VIDEO_EXT, whisperModel } from './media.js';
 import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
 import { loudestStretch } from './sync.js';
@@ -92,6 +93,7 @@ export function registerTools(mcp: McpServer) {
       const ff = bins.ffmpeg();
       const filters = ff ? (await run(ff, ['-hide_banner', '-filters'], { allowFail: true })).stdout : '';
       const s = {
+        sam: updateStatus(),
         ffmpeg: { path: ff, version: await ver(ff, ['-version'], /ffmpeg version (\S+)/), libass: / ass /.test(filters), drawtext: / drawtext /.test(filters) },
         ffprobe: { path: bins.ffprobe() },
         whisper: { path: bins.whisper(), model: whisperModel() },
