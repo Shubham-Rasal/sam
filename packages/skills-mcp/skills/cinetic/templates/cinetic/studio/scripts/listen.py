@@ -166,8 +166,6 @@ def track(file, folder, name, key, points=(), fps=60):
     fps = rate(v) if v else fps
     if v:
         check_picture(file, v, fps, seconds)
-    if not 1 <= fps <= 240:
-        raise ValueError("Use a frame rate from 1 to 240 fps.")
     wave, fold = trace(file, seconds, a["channels"])
     return dict(
         id=key, src=local(file, folder), title=name, picture=bool(v), fps=fps, seconds=seconds,
@@ -175,7 +173,7 @@ def track(file, folder, name, key, points=(), fps=60):
     )
 
 
-def effects(picture, stem, output, folder, credit=""):
+def effects(picture, stem, output, folder):
     """Pair a post-fader effects stem with the unmodified picture. No gain change.
 
     Return the optional effects field for a guide track. Supply an unused MP4
@@ -202,8 +200,6 @@ def effects(picture, stem, output, folder, credit=""):
         "-af", f"aresample={RATE},apad,atrim=duration={seconds:.9f}",
         "-movflags", "+faststart", "-movie_timescale", str(RATE),
     ]
-    if credit:
-        cmd += ["-metadata", "comment=" + credit]
     output.parent.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
         dest = Path(tmp) / "effects.mp4"
@@ -258,8 +254,6 @@ def prepare(files, picture, folder, target, speaker, points, fps):
         check_picture(picture, v, fps, duration)
     else:
         duration = info(files[0])[2]
-    if not 1 <= fps <= 240:
-        raise ValueError("Use a frame rate from 1 to 240 fps.")
     items = []
     for j, file in enumerate(files):
         v, a, seconds = info(file)

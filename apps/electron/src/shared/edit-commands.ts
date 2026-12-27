@@ -37,10 +37,6 @@ export const BRIDGE_EDIT_ROUTES: Record<string, string> = {
   '/api/update-track': 'update_track',
 };
 
-export const BRIDGE_EDIT_TYPES = new Set(Object.values(BRIDGE_EDIT_ROUTES));
-
-export type BridgeEditType = (typeof BRIDGE_EDIT_ROUTES)[keyof typeof BRIDGE_EDIT_ROUTES];
-
 /** Parsed body for a bridge edit POST (loose — renderer applies with existing handlers). */
 export type BridgeEditPayload = Record<string, unknown>;
 
@@ -144,11 +140,7 @@ export function validateBridgeEditBody(
     if (typeof params.volume !== 'number') {
       return { ok: false, error: 'set_volume requires volume: number' };
     }
-    if (typeof params.audioClipId === 'string') {
-      // ok — per–audio-clip volume
-    } else if (typeof params.trackId === 'string') {
-      // ok — track volume
-    } else {
+    if (typeof params.audioClipId !== 'string' && typeof params.trackId !== 'string') {
       return { ok: false, error: 'set_volume requires trackId or audioClipId' };
     }
   }

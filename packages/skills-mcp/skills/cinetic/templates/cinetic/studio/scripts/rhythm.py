@@ -54,7 +54,7 @@ def decode(src, start=0, seconds=None, rate=16000, *, stereo=False):
     if not len(pcm):
         raise ValueError("No samples in excerpt.")
     x = pcm if stereo else pcm[:, int(np.argmax(np.sum(pcm * pcm, axis=0)))].copy()
-    if not len(x) or np.max(np.abs(x)) < 1e-6 or not np.isfinite(x).all():
+    if np.max(np.abs(x)) < 1e-6 or not np.isfinite(x).all():
         raise ValueError("Empty, silent or invalid excerpt.")
     return x
 

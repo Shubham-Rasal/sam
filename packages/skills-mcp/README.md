@@ -66,6 +66,7 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 | `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, crops that find the face; writes an edit map on the export clock |
 | `analyze_clip` *(task)* | Head box each second, shot changes, numbers said, pace, target effect count; feeds the overlay kit |
 | `make_sfx` | Synthesizes a whoosh, pop, click, impact and riser, free to publish |
+| `make_score` *(task)* | Composes an original soundtrack on a beat grid, with effects on the film's cues, for films with no voice |
 | `view_frames`, `measure_loudness` | Look (single frames, or contact sheets of the whole video) and listen checks |
 | `review_effects` | Three frames of every effect in a render, for a look-and-fix loop |
 | `check_composition`, `render_composition` *(tasks)* | HyperFrames lint, layout and render |

@@ -3,7 +3,6 @@ import {
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
   DEFAULT_GLOBAL_SETTINGS,
-  DEFAULT_ITEMS_PER_PAGE,
   LEFT_PANEL_WIDTH_MAX,
   LEFT_PANEL_WIDTH_MIN,
   TIMELINE_HEIGHT_MAX,
@@ -12,13 +11,13 @@ import {
   type GlobalSettings,
   type WorkspaceSettingsFile,
 } from '../settings/types';
-import { readGlobalSettings, writeGlobalSettings } from '../settings/global-settings';
+import { getAgentMainContext, readGlobalSettings, writeGlobalSettings } from '../settings/global-settings';
 import { normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
 import { THEMES, type Theme } from '../shared/theme';
 import { useTheme } from '../shell/useTheme';
 import { AgentSetup } from './AgentSetup';
 import { IconClose } from './EditorIcons';
-import { AGENT_SETTINGS_EVENT, useAgentStatuses } from './useAgentChat';
+import { AGENT_NAMES, AGENT_SETTINGS_EVENT, useAgentModels, useAgentStatuses } from './useAgentChat';
 
 type SettingsTab = 'agent' | 'keys' | 'editor' | 'project';
 
@@ -35,20 +34,13 @@ export interface SettingsModalProps {
 }
 
 const API_KEY_FIELDS: { key: string; label: string; use: string }[] = [
-  { key: 'GEMINI_API_KEY', label: 'Gemini', use: 'Understands your footage, and voiceovers' },
-  { key: 'ELEVENLABS_API_KEY', label: 'ElevenLabs', use: 'Voiceovers' },
-  { key: 'PEXELS_API_KEY', label: 'Pexels', use: 'Stock footage' },
+  { key: 'GEMINI_API_KEY', label: 'Gemini', use: 'Understands your footage' },
   { key: 'TAVILY_API_KEY', label: 'Tavily', use: 'Web search' },
   { key: 'ANTHROPIC_API_KEY', label: 'Anthropic', use: 'Claude Code, only when it is not signed in' },
   { key: 'OPENAI_API_KEY', label: 'OpenAI', use: 'OpenCode with OpenAI models' },
 ];
 
 export const SETTINGS_OPEN_EVENT = 'sam:open-settings';
-
-export function dispatchOpenSettings(): void {
-  if (typeof window === 'undefined') return;
-  window.dispatchEvent(new CustomEvent(SETTINGS_OPEN_EVENT));
-}
 
 type LayoutFieldKey = keyof EditorLayoutPrefs;
 
@@ -138,12 +130,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   // Only what was read is written back, so a failed or unfinished read can't blank out what is saved.
   const [keysLoaded, setKeysLoaded] = useState(false);
   const [projectLoaded, setProjectLoaded] = useState(false);
-  const { statuses, checking, check } = useAgentStatuses(open, () => ({
-    providerKind: globalDraft.agentProvider,
-    claudeBinaryPath: globalDraft.claudeBinaryPath,
-    codexBinaryPath: globalDraft.codexBinaryPath,
-    modelId: '',
-  }));
+  const { statuses, checking, check } = useAgentStatuses(open, () => getAgentMainContext(globalDraft));
+  const provider = globalDraft.agentProvider;
+  const defaultModel = globalDraft.agentDefaultModels[provider] ?? '';
+  const agentReady = statuses?.find((s) => s.kind === provider)?.state === 'ready';
+  const models = useAgentModels(workspaceFolder, globalDraft, open && tab === 'agent' && agentReady);
 
   const patch = (change: Partial<GlobalSettings>) => setGlobalDraft((d) => ({ ...d, ...change }));
 
@@ -279,6 +270,27 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChoose={(kind) => patch({ agentProvider: kind, agentChosen: true })}
                 onCheckAgain={checkAgents}
               />
+              <Field label="Default model" hint="For new chats. A model picked in a chat is only for that chat.">
+                <select
+                  value={defaultModel}
+                  onChange={(e) =>
+                    patch({
+                      agentDefaultModels: { ...globalDraft.agentDefaultModels, [provider]: e.target.value },
+                      agentChosen: true,
+                    })
+                  }
+                >
+                  <option value="">{AGENT_NAMES[provider]} default</option>
+                  {defaultModel && !models?.some((m) => m.id === defaultModel) && (
+                    <option value={defaultModel}>{defaultModel}</option>
+                  )}
+                  {models?.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
               <details className="sam-settings-more">
                 <summary>Installed somewhere unusual?</summary>
                 <Field label="Claude Code command">
@@ -355,27 +367,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 Reset panel sizes
               </button>
               <hr />
-              <Field label="Files per page" hint="In the media library">
-                <NumberInput
-                  min={10}
-                  max={500}
-                  value={globalDraft.itemsPerPage}
-                  onChange={(n) => patch({ itemsPerPage: n ?? DEFAULT_ITEMS_PER_PAGE })}
-                />
-              </Field>
-              <Field label="Search delay" hint="Milliseconds after you stop typing">
-                <NumberInput
-                  min={0}
-                  max={5000}
-                  value={globalDraft.searchDebounceMs}
-                  onChange={(n) => patch({ searchDebounceMs: n ?? DEFAULT_GLOBAL_SETTINGS.searchDebounceMs })}
-                />
-              </Field>
               <Field label="Show frame rate" hint="For finding out why playback stutters">
                 <input
                   type="checkbox"
                   checked={globalDraft.performanceOverlayEnabled}
                   onChange={(e) => patch({ performanceOverlayEnabled: e.target.checked })}
+                />
+              </Field>
+              <hr />
+              <h3>Experimental</h3>
+              <Field label="Edit by hand" hint="Adds a button that opens the full timeline. Still being worked on.">
+                <input
+                  type="checkbox"
+                  checked={globalDraft.handEditingEnabled}
+                  onChange={(e) => patch({ handEditingEnabled: e.target.checked })}
                 />
               </Field>
             </>

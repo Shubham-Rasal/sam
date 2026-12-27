@@ -135,9 +135,9 @@ async function extractAudioWavSegment(
 }
 
 /** Duration in seconds (ffprobe). Exported for audio indexing and duration cache. */
-export function getMediaDurationSec(videoPath: string): Promise<number | null> {
+export function getMediaDurationSec(videoPath: string, ffprobe = 'ffprobe'): Promise<number | null> {
   return new Promise((resolve) => {
-    const proc = spawn('ffprobe', [
+    const proc = spawn(ffprobe, [
       '-v', 'error',
       '-show_entries', 'format=duration',
       '-of', 'default=noprint_wrappers=1:nokey=1',
@@ -160,10 +160,6 @@ export function getMediaDurationSec(videoPath: string): Promise<number | null> {
     });
   });
 }
-
-/** @deprecated Use getMediaDurationSec */
-const getVideoDuration = getMediaDurationSec;
-
 export type UnderstandingProgressStatus =
   | 'segmenting'
   | 'uploading'
@@ -193,42 +189,6 @@ export type ProgressCallback = (progress: UnderstandingProgress) => void;
 
 let currentAbortController: AbortController | null = null;
 
-/**
- * Chunk a video into 60-second segments using ffmpeg
- */
-async function chunkVideoIntoSegments(
-  inputPath: string,
-  durationSeconds: number,
-  tempDir: string,
-  onChunkProgress?: (chunkIndex: number, totalChunks: number) => void
-): Promise<string[]> {
-  const segmentPaths: string[] = [];
-  let segmentIndex = 0;
-  let startTime = 0;
-  const totalChunks = Math.max(1, Math.ceil(durationSeconds / SEGMENT_DURATION_SEC));
-
-  while (startTime < durationSeconds) {
-    onChunkProgress?.(segmentIndex, totalChunks);
-    const segmentDuration = Math.min(SEGMENT_DURATION_SEC, durationSeconds - startTime);
-    const outputPath = path.join(tempDir, `segment_${segmentIndex}.mp4`);
-
-    await new Promise<void>((resolve, reject) => {
-      ffmpeg(inputPath)
-        .inputOptions(['-ss', String(startTime)])
-        .outputOptions(['-t', String(segmentDuration), '-c', 'copy'])
-        .output(outputPath)
-        .on('end', () => resolve())
-        .on('error', (err) => reject(err))
-        .run();
-    });
-
-    segmentPaths.push(outputPath);
-    segmentIndex++;
-    startTime += segmentDuration;
-  }
-
-  return segmentPaths;
-}
 
 async function extractVideoSegmentToPath(
   inputPath: string,
@@ -291,7 +251,7 @@ export async function runVideoUnderstanding(
     });
 
     // Get video duration
-    const duration = await getVideoDuration(assetPath);
+    const duration = await getMediaDurationSec(assetPath);
     if (!duration || duration <= 0) {
       throw new Error('Could not get video duration');
     }
@@ -613,7 +573,7 @@ export async function retryVideoSegment(
     throw new Error('Asset not found');
   }
 
-  const duration = await getVideoDuration(assetPath);
+  const duration = await getMediaDurationSec(assetPath);
   if (!duration || duration <= 0) {
     throw new Error('Could not get video duration');
   }

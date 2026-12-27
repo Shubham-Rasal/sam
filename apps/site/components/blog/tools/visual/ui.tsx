@@ -44,7 +44,7 @@ export function useClock(length: number, { start = 0, auto = true } = {}) {
     return () => cancelAnimationFrame(id);
   }, [playing, length]);
 
-  return { ref, time: time % length, setTime, playing, wanted, seen, toggle: () => setChoice(!wanted), stop: () => setChoice(false) };
+  return { ref, time: time % length, setTime, playing, wanted, seen, toggle: () => setChoice(!wanted) };
 }
 
 export function Card({ title, hint, children, ref }: { title: string; hint?: string; children: ReactNode; ref?: Ref<HTMLElement> }) {
@@ -103,15 +103,14 @@ export function PlayButton({ playing, onClick, what = "animation" }: { playing: 
 }
 
 /** A muted clip over its poster. Nothing downloads until it is first played. */
-export function Clip({ src, poster, playing, from = 0, label }: { src: string; poster: string; playing: boolean; from?: number; label?: string }) {
+export function Clip({ src, poster, playing, label }: { src: string; poster: string; playing: boolean; label?: string }) {
   const video = useRef<HTMLVideoElement>(null);
   useEffect(() => {
     const v = video.current;
     if (!v) return;
     if (!playing) return v.pause();
-    if (v.currentTime < from) v.currentTime = from;
     v.play().catch(() => {});
-  }, [playing, from]);
+  }, [playing]);
   return <video ref={video} className="tv-fill" src={src} poster={poster} muted loop playsInline preload="none" aria-label={label} aria-hidden={label ? undefined : true} />;
 }
 

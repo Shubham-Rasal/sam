@@ -2,7 +2,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 
 import type { AgentTodo, ChatItem } from '../shared/agent-chat';
 import { describeWhen, readMessage, type SentComment } from '../shared/timed-comments';
-import { AgentSetup } from './AgentSetup';
+import { AgentPicker } from './AgentPicker';
+import { AgentMark, AgentSetup } from './AgentSetup';
 import { describeStep } from './agent-steps';
 import { ChatMarkdown } from './ChatMarkdown';
 import {
@@ -120,78 +121,6 @@ const Item = React.memo(function Item({
       );
   }
 });
-
-function AgentPicker({ onClose, anchor }: { onClose: () => void; anchor: React.RefObject<HTMLElement | null> }) {
-  const chat = useAgentChat();
-  const [showAll, setShowAll] = useState(false);
-  const [search, setSearch] = useState('');
-  const models = chat.models ?? [];
-  const words = search.toLowerCase().split(/\s+/).filter(Boolean);
-  const main = models.filter((m) => !m.more || m.id === chat.model);
-  const shown = words.length
-    ? models.filter((m) => words.every((w) => `${m.label} ${m.note ?? ''}`.toLowerCase().includes(w)))
-    : showAll
-      ? models
-      : main;
-  const rows = words.length
-    ? shown
-    : [{ id: '', label: 'Default', note: `Whatever ${AGENT_NAMES[chat.provider]} is set to` }, ...shown];
-  // OpenCode offers the same model from several services; the name alone does not tell them apart.
-  const showNotes = chat.provider === 'opencode';
-  return (
-    <Popover anchor={anchor} onClose={onClose} width={288} label="Agent and model">
-      <AgentSetup
-        statuses={chat.statuses}
-        current={chat.provider}
-        checking={chat.checking}
-        disabled={chat.running}
-        onChoose={chat.chooseProvider}
-        onCheckAgain={chat.checkAgain}
-      />
-      {chat.status?.state === 'ready' && (
-        <div className="sam-models" role="radiogroup" aria-label="Model">
-          <h4>Model</h4>
-          {models.length > 15 && (
-            <input
-              type="search"
-              value={search}
-              placeholder="Search models"
-              aria-label="Search models"
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          )}
-          {!chat.models && <p>Loading…</p>}
-          {words.length > 0 && rows.length === 0 && <p>No model matches “{search.trim()}”.</p>}
-          {chat.models &&
-            rows.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                role="radio"
-                aria-checked={m.id === chat.model}
-                title={m.note}
-                onClick={() => {
-                  chat.chooseModel(m.id);
-                  onClose();
-                }}
-              >
-                <span>
-                  {m.label}
-                  {showNotes && m.id && <small>{m.note}</small>}
-                </span>
-                {m.id === chat.model && <IconCheck />}
-              </button>
-            ))}
-          {!showAll && !words.length && models.length > main.length && (
-            <button type="button" className="sam-models-more" onClick={() => setShowAll(true)}>
-              {models.length - main.length} older models
-            </button>
-          )}
-        </div>
-      )}
-    </Popover>
-  );
-}
 
 function HistoryMenu({ onClose, anchor }: { onClose: () => void; anchor: React.RefObject<HTMLElement | null> }) {
   const { sessions, sessionId, refreshSessions, openSession } = useAgentChat();
@@ -333,6 +262,7 @@ export const AgentChat = React.memo(function AgentChat({
           title="Choose agent and model"
           onClick={() => setMenu((m) => (m === 'agent' ? null : 'agent'))}
         >
+          <AgentMark kind={chat.provider} />
           <span>{AGENT_NAMES[chat.provider]}</span>
           {chat.modelLabel && <small>{chat.modelLabel}</small>}
           <IconChevronDown />

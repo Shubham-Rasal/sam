@@ -2,7 +2,6 @@
  * Main-process waveform peak generation with disk cache (used by audio:getWaveformPeaks IPC).
  */
 import fs from 'node:fs/promises';
-import fsSync from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
@@ -98,7 +97,8 @@ async function computePeaksFromFfmpeg(
   const sampleRate = Math.min(44100, Math.max(200, Math.ceil(barsPerSec * 8)));
 
   const ff = ffmpegBinary || 'ffmpeg';
-  const buf = await new Promise<Buffer | null>((resolve) => {
+  // Null means the file has no sound. Any other failure rejects, so it is never cached as silence.
+  const buf = await new Promise<Buffer | null>((resolve, reject) => {
     const chunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
     const proc = spawn(
@@ -134,25 +134,18 @@ async function computePeaksFromFfmpeg(
           .trim()
           .slice(0, 400);
         // Video-only file: ffmpeg exits non-zero because there is no audio stream.
-        // This is expected — suppress the warning and return flat peaks silently.
+        // This is expected: the waveform is flat.
         const isNoAudioStream =
           errText.includes('does not contain any stream') ||
           errText.includes('no audio') ||
           errText.includes('Invalid argument') && errText.includes('Output file');
-        if (!isNoAudioStream) {
-          console.warn(
-            `[waveform] ffmpeg exit ${code} (${filePath}): ${errText || 'no stderr'} — using flat waveform`
-          );
-        }
-        resolve(null);
+        if (isNoAudioStream) resolve(null);
+        else reject(new Error(`ffmpeg exit ${code} (${filePath}): ${errText || 'no stderr'}`));
         return;
       }
       resolve(Buffer.concat(chunks));
     });
-    proc.on('error', (err) => {
-      console.warn(`[waveform] ffmpeg spawn failed (${filePath}):`, err);
-      resolve(null);
-    });
+    proc.on('error', reject);
   });
 
   if (!buf || buf.length < 4) {
@@ -189,16 +182,4 @@ async function computePeaksFromFfmpeg(
   const p95Idx = Math.floor(sorted.length * 0.95);
   const p95 = Math.max(sorted[p95Idx] ?? sorted[0] ?? 0.001, 0.001);
   return bars.map((b) => Math.min(1, b / p95));
-}
-
-/** Clear old cache entries (optional housekeeping). */
-export async function pruneWaveformCache(maxFiles = 5000): Promise<void> {
-  const dir = getCacheDir();
-  if (!fsSync.existsSync(dir)) return;
-  const entries = await fs.readdir(dir);
-  if (entries.length <= maxFiles) return;
-  const toRemove = entries.slice(0, entries.length - maxFiles);
-  for (const f of toRemove) {
-    await fs.unlink(path.join(dir, f)).catch(() => undefined);
-  }
 }

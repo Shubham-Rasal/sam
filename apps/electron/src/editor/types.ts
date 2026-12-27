@@ -16,25 +16,6 @@ export const ASPECT_RATIO_PRESETS: Record<AspectRatioId, AspectRatioPreset> = {
   '1:1': { id: '1:1', label: '1:1', width: 1080, height: 1080 },
 };
 
-/** Export format presets for different platforms */
-export type ExportFormatId = 'youtube' | 'instagram-reel' | 'instagram-square' | 'twitter' | 'custom';
-
-export interface ExportFormatPreset {
-  id: ExportFormatId;
-  label: string;
-  width: number;
-  height: number;
-  description?: string;
-}
-
-export const EXPORT_FORMAT_PRESETS: Record<ExportFormatId, ExportFormatPreset> = {
-  youtube: { id: 'youtube', label: 'YouTube', width: 1920, height: 1080, description: '1080p HD' },
-  'instagram-reel': { id: 'instagram-reel', label: 'Instagram Reel', width: 1080, height: 1920, description: '9:16 vertical' },
-  'instagram-square': { id: 'instagram-square', label: 'Instagram Post', width: 1080, height: 1080, description: '1:1 square' },
-  twitter: { id: 'twitter', label: 'Twitter / X', width: 1280, height: 720, description: '16:9' },
-  custom: { id: 'custom', label: 'Custom', width: 1280, height: 720, description: 'Use player aspect' },
-};
-
 export interface Track {
   id: string;
   type: TrackType;
@@ -267,11 +248,6 @@ export interface ClipTransition {
   durationSeconds?: number;
 }
 
-export interface DefaultTransition {
-  type: TransitionType;
-  durationSeconds?: number;
-}
-
 export interface Clip {
   id: string;
   trackId: string;
@@ -308,7 +284,7 @@ export interface EditSpec {
   overlays: Overlay[];
   textClips?: TextClip[];
   audioClips?: AudioClip[];
-  defaultTransition?: DefaultTransition;
+  defaultTransition?: ClipTransition;
   /** Imported font files available to text clips (preview + FFmpeg export). */
   projectFonts?: ProjectFontEntry[];
 }

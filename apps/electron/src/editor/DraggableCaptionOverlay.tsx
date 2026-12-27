@@ -33,19 +33,14 @@ interface TextChromeDragState {
 }
 
 /** Same layout as MainComposition text; invisible paint — Player already renders text. */
-function getInteractiveHitLayerStyle(
-  base: React.CSSProperties,
-  selected: boolean
-): React.CSSProperties {
+function getInteractiveHitLayerStyle(base: React.CSSProperties): React.CSSProperties {
   return {
     ...base,
     backgroundColor: 'transparent',
     color: 'transparent',
     textShadow: 'none',
     boxShadow: 'none',
-    border: selected
-      ? '2px solid var(--editor-accent, #6366f1)'
-      : '2px solid transparent',
+    border: '2px solid transparent',
     outline: 'none',
     userSelect: 'none',
     cursor: 'move',
@@ -289,10 +284,7 @@ export const DraggableCaptionOverlay = React.memo(function DraggableCaptionOverl
                 previewY: moveDrag.previewY,
               }
             : item;
-        const hitStyle = getInteractiveHitLayerStyle(
-          getTextClipTypographyStyle(merged, spec),
-          false
-        );
+        const hitStyle = getInteractiveHitLayerStyle(getTextClipTypographyStyle(merged, spec));
         const label =
           item.mode === 'word_timed' && item.words?.length
             ? item.words.map((w) => w.text).join(' ')
@@ -322,7 +314,7 @@ export const DraggableCaptionOverlay = React.memo(function DraggableCaptionOverl
                 }}
               >
                 <div
-                  style={{ ...hitStyle, pointerEvents: 'auto', cursor: 'move' }}
+                  style={{ ...hitStyle, pointerEvents: 'auto' }}
                   onMouseDown={(e) => handleHitMouseDown(e, item.id)}
                   title="Drag to reposition · click to select"
                 >

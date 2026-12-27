@@ -16,6 +16,7 @@ export const Jenga = ({ rows, lines, bg = "img/floor-wide", hold = 13 }: P) => {
   const face = (w: number, h: number, tf: string, bg: string, label?: string) => (
     <div style={{ position: "absolute", left: -w / 2, top: -h / 2, width: w, height: h, transform: tf, background: bg, border: "1.5px solid rgba(70,40,10,.5)", boxSizing: "border-box", display: "flex", alignItems: "center", justifyContent: "center", font: `700 38px ${FONT.key}`, color: "#2c1a08", letterSpacing: "-0.02em" }}>{label}</div>
   );
+  const size = fitKey(lines.reduce((a, b) => (b.text.length > a.length ? b.text : a), ""), portrait ? 940 : 960, 230);
   return (
     <AbsoluteFill style={{ background: "#0b1a22" }}>
       <AbsoluteFill style={{ transform: "scale(1.15)" }}><Media src={bg} grade="teal" style={{ filter: "blur(16px) brightness(.55)" }} /></AbsoluteFill>
@@ -44,7 +45,7 @@ export const Jenga = ({ rows, lines, bg = "img/floor-wide", hold = 13 }: P) => {
           </div>
         </div>
       </Stage>
-      <Stage>{lines.map((l, i) => { const s = fitKey(lines.reduce((a, b) => (b.text.length > a.length ? b.text : a), ""), portrait ? 940 : 960, 230); return <Key key={l.text} text={l.text} size={s} on={at(l.on)} x={portrait ? 0 : -230} y={(i - 0.5) * s * 0.9} from="left" />; })}</Stage>
+      <Stage>{lines.map((l, i) => <Key key={l.text} text={l.text} size={size} on={at(l.on)} x={portrait ? 0 : -230} y={(i - 0.5) * size * 0.9} from="left" />)}</Stage>
     </AbsoluteFill>
   );
 };

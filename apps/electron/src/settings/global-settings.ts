@@ -3,14 +3,12 @@ import {
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
   DEFAULT_GLOBAL_SETTINGS,
-  DEFAULT_SEARCH_DEBOUNCE_MS,
   DEFAULT_EDITOR_LAYOUT,
   GLOBAL_SETTINGS_STORAGE_KEY,
   LEFT_PANEL_WIDTH_MAX,
   LEFT_PANEL_WIDTH_MIN,
   LEGACY_EDITOR_LAYOUT_KEY,
   LEGACY_PERF_KEY,
-  LEGACY_SEARCH_DEBOUNCE_KEY,
   TIMELINE_HEIGHT_MAX,
   TIMELINE_HEIGHT_MIN,
   type AgentProviderKind,
@@ -96,13 +94,6 @@ export function migrateLegacyGlobalSettings(): void {
   try {
     if (localStorage.getItem(GLOBAL_SETTINGS_STORAGE_KEY)) return;
 
-    const searchRaw = localStorage.getItem(LEGACY_SEARCH_DEBOUNCE_KEY);
-    let searchDebounceMs = DEFAULT_SEARCH_DEBOUNCE_MS;
-    if (searchRaw) {
-      const delay = parseInt(searchRaw, 10);
-      if (!Number.isNaN(delay) && delay >= 0 && delay <= 5000) searchDebounceMs = delay;
-    }
-
     const layout =
       parseEditorLayoutFromJson(localStorage.getItem(LEGACY_EDITOR_LAYOUT_KEY)) ??
       { ...DEFAULT_EDITOR_LAYOUT };
@@ -111,7 +102,6 @@ export function migrateLegacyGlobalSettings(): void {
 
     const merged: GlobalSettings = {
       ...DEFAULT_GLOBAL_SETTINGS,
-      searchDebounceMs,
       editorLayout: layout,
       performanceOverlayEnabled: perf,
     };
@@ -121,19 +111,18 @@ export function migrateLegacyGlobalSettings(): void {
   }
 }
 
+function readBinaryPath(value: unknown, fallback: string): string {
+  return (typeof value === 'string' && value.trim()) || fallback;
+}
+
 function parseAgentProvider(value: unknown): AgentProviderKind {
   if (value === 'opencode' || value === 'codex' || value === 'claude') return value;
   return DEFAULT_GLOBAL_SETTINGS.agentProvider;
 }
 
-function parseAgentModels(o: Partial<GlobalSettings> & { defaultModelId?: unknown }): GlobalSettings['agentModels'] {
-  if (o.agentModels && typeof o.agentModels === 'object') {
-    const entries = Object.entries(o.agentModels).filter(([, id]) => typeof id === 'string');
-    return Object.fromEntries(entries) as GlobalSettings['agentModels'];
-  }
-  // One model used to be shared by all agents. Only OpenCode's ids ("provider/model") are still valid.
-  const old = o.defaultModelId;
-  return typeof old === 'string' && old.includes('/') ? { opencode: old } : {};
+function parseAgentDefaultModels(value: unknown): GlobalSettings['agentDefaultModels'] {
+  if (!value || typeof value !== 'object') return {};
+  return Object.fromEntries(Object.entries(value).filter(([, id]) => typeof id === 'string'));
 }
 
 function parseGlobalSettings(raw: string | null): GlobalSettings | null {
@@ -143,32 +132,16 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
     if (o.version !== 1) return null;
     return {
       version: 1,
-      searchDebounceMs: readLayoutNumber(
-        o.searchDebounceMs,
-        DEFAULT_GLOBAL_SETTINGS.searchDebounceMs,
-        0,
-        5000
-      ),
-      itemsPerPage: readLayoutNumber(
-        o.itemsPerPage,
-        DEFAULT_GLOBAL_SETTINGS.itemsPerPage,
-        10,
-        500
-      ),
       performanceOverlayEnabled: Boolean(o.performanceOverlayEnabled),
+      handEditingEnabled: o.handEditingEnabled === true,
       editorLayout: clampEditorLayoutPrefs(o.editorLayout ?? DEFAULT_EDITOR_LAYOUT),
       agentProvider: parseAgentProvider(o.agentProvider),
       // OpenCode was the default, so only another agent was certainly picked by hand.
       agentChosen: o.agentChosen ?? (o.agentProvider === 'codex' || o.agentProvider === 'claude'),
-      agentModels: parseAgentModels(o),
-      claudeBinaryPath:
-        typeof o.claudeBinaryPath === 'string' && o.claudeBinaryPath.trim()
-          ? o.claudeBinaryPath.trim()
-          : DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath,
-      codexBinaryPath:
-        typeof o.codexBinaryPath === 'string' && o.codexBinaryPath.trim()
-          ? o.codexBinaryPath.trim()
-          : DEFAULT_GLOBAL_SETTINGS.codexBinaryPath,
+      // The older `agentModels` and `defaultModelId` held whatever was last picked in the chat, not a default.
+      agentDefaultModels: parseAgentDefaultModels(o.agentDefaultModels),
+      claudeBinaryPath: readBinaryPath(o.claudeBinaryPath, DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath),
+      codexBinaryPath: readBinaryPath(o.codexBinaryPath, DEFAULT_GLOBAL_SETTINGS.codexBinaryPath),
     };
   } catch {
     return null;
@@ -224,16 +197,10 @@ export function patchGlobalSettings(partial: Partial<GlobalSettings>): GlobalSet
     next.agentProvider = parseAgentProvider(partial.agentProvider);
   }
   if (partial.claudeBinaryPath !== undefined) {
-    next.claudeBinaryPath =
-      typeof partial.claudeBinaryPath === 'string' && partial.claudeBinaryPath.trim()
-        ? partial.claudeBinaryPath.trim()
-        : DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath;
+    next.claudeBinaryPath = readBinaryPath(partial.claudeBinaryPath, DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath);
   }
   if (partial.codexBinaryPath !== undefined) {
-    next.codexBinaryPath =
-      typeof partial.codexBinaryPath === 'string' && partial.codexBinaryPath.trim()
-        ? partial.codexBinaryPath.trim()
-        : DEFAULT_GLOBAL_SETTINGS.codexBinaryPath;
+    next.codexBinaryPath = readBinaryPath(partial.codexBinaryPath, DEFAULT_GLOBAL_SETTINGS.codexBinaryPath);
   }
   writeGlobalSettings(next);
   return next;
@@ -248,12 +215,11 @@ export function isPerformanceOverlayEnabled(): boolean {
 }
 
 /** The agent settings the main process needs with every request. */
-export function getAgentMainContext(): AgentMainContext {
-  const g = readGlobalSettings();
+export function getAgentMainContext(g: GlobalSettings = readGlobalSettings()): AgentMainContext {
   return {
     providerKind: g.agentProvider,
     claudeBinaryPath: g.claudeBinaryPath,
     codexBinaryPath: g.codexBinaryPath,
-    modelId: g.agentModels[g.agentProvider] ?? '',
+    modelId: g.agentDefaultModels[g.agentProvider] ?? '',
   };
 }

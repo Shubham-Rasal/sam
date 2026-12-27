@@ -16,7 +16,7 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { heavy } from './heavy.js';
 
-export const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
+const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
 
 /** Jobs that keep every core or the GPU busy: a few run at once on this computer, the rest wait. */
 const HEAVY = new Set(['transcribe', 'cut', 'analyze', 'check', 'render', 'cutout', 'export']);
@@ -43,7 +43,7 @@ interface TaskRecord {
 }
 
 /** How long a task (and its result) is kept, from creation: longest job plus an hour. */
-export const TASK_TTL_MS = 3 * 60 * 60 * 1000;
+const TASK_TTL_MS = 3 * 60 * 60 * 1000;
 
 export interface JobContext {
   signal: AbortSignal;
@@ -81,13 +81,13 @@ function wire(t: TaskRecord, pollIntervalMs: number) {
 }
 
 function pollFor(t: TaskRecord) {
-  // Short jobs answer sooner; long renders don't need chatter.
+  // A finished job sits unseen until the next poll, so ask often at first and never wait more than 2 s.
   const age = Date.now() - Date.parse(t.createdAt);
-  return age < 60_000 ? 2000 : 10_000;
+  return Math.min(2000, Math.max(250, Math.round(age / 10)));
 }
 
 /** Whether the request that reached this handler may be answered with a task. */
-export function clientAcceptsTasks(ctx: unknown): boolean {
+function clientAcceptsTasks(ctx: unknown): boolean {
   const env = (ctx as { mcpReq?: { envelope?: Record<string, any> } })?.mcpReq?.envelope;
   const caps = env?.['io.modelcontextprotocol/clientCapabilities'];
   return Boolean(caps?.extensions && TASKS_EXTENSION in caps.extensions);
@@ -157,7 +157,7 @@ export async function runJob(
       running.delete(abort);
     }
   });
-  return { resultType: 'task', ...wire(t, 2000) };
+  return { resultType: 'task', ...wire(t, pollFor(t)) };
 }
 
 export function errorResult(e: unknown): CallToolResult {

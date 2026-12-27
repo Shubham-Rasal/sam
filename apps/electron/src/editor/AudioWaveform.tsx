@@ -9,8 +9,6 @@ const BAR_GAP_PX = 1;
 /** Avoid pathological paint cost when zoomed in on long clips (still plenty of detail). */
 const MAX_WAVEFORM_DISPLAY_BARS = 12000;
 
-/** Renderer must not load entire media files into RAM for peak extraction. */
-const MAX_RENDERER_AUDIO_BYTES = 45 * 1024 * 1024;
 const MAX_WAVEFORM_CACHE_ENTRIES = 120;
 const MAX_WAVEFORM_CACHE_BYTES = 100 * 1024 * 1024;
 
@@ -46,20 +44,6 @@ function cacheWaveformSet(key: string, val: number[]) {
   if (waveformCache.has(key)) waveformCache.delete(key);
   waveformCache.set(key, val);
   evictWaveformCacheIfNeeded();
-}
-
-function normalizePeaks(input: number[], barCount: number): number[] {
-  const cleaned = Array.from({ length: barCount }, (_, i) => {
-    const v = input[i];
-    if (!Number.isFinite(v)) return 0;
-    return Math.max(0, v);
-  });
-  const sorted = [...cleaned].sort((a, b) => a - b);
-  const p95 = sorted[Math.floor(sorted.length * 0.95)] ?? 0;
-  const p99 = sorted[Math.floor(sorted.length * 0.99)] ?? 0;
-  // Prefer a high-percentile scale, but avoid near-zero denominators that flatten to full bars.
-  const scale = Math.max(Math.max(p95, p99 * 0.75), 0.02);
-  return cleaned.map((v) => Math.min(1, v / scale));
 }
 
 function sanitizeNormalizedPeaks(input: number[], count: number): number[] {
@@ -130,15 +114,14 @@ function runNextInQueue() {
 }
 
 async function decodeWaveform(
-  url: string,
+  filePath: string,
   trimStartSec: number,
   trimEndSecExclusive: number,
   /** Clip length on the timeline (seconds) — bars map linearly to this so peaks line up with the playhead. */
   timelineDurationSec: number,
-  barCount: number,
-  absoluteFilePath?: string | null
+  barCount: number
 ): Promise<number[]> {
-  const cacheKey = `v${CACHE_VERSION}:${absoluteFilePath ?? url}:${trimStartSec.toFixed(5)}:${trimEndSecExclusive.toFixed(5)}:${timelineDurationSec.toFixed(5)}:${barCount}`;
+  const cacheKey = `v${CACHE_VERSION}:${filePath}:${trimStartSec.toFixed(5)}:${trimEndSecExclusive.toFixed(5)}:${timelineDurationSec.toFixed(5)}:${barCount}`;
   const cached = cacheWaveformGet(cacheKey);
   if (cached) return cached;
 
@@ -155,97 +138,19 @@ async function decodeWaveform(
   });
 
   try {
-    if (absoluteFilePath && typeof window !== 'undefined') {
-      const api = (
-        window as unknown as {
-          electronAPI?: {
-            getWaveformPeaks?: (p: {
-              filePath: string;
-              trimStartSec: number;
-              trimEndSecExclusive: number;
-              timelineDurationSec: number;
-              barCount: number;
-            }) => Promise<number[]>;
-          };
-        }
-      ).electronAPI;
-      if (api?.getWaveformPeaks) {
-        try {
-          const peaks = await api.getWaveformPeaks({
-            filePath: absoluteFilePath,
-            trimStartSec,
-            trimEndSecExclusive,
-            timelineDurationSec,
-            barCount,
-          });
-          const cleaned = sanitizeNormalizedPeaks(peaks, barCount);
-          cacheWaveformSet(cacheKey, cleaned);
-          return cleaned;
-        } catch {
-          const flat = Array(barCount).fill(0);
-          cacheWaveformSet(cacheKey, flat);
-          return flat;
-        }
-      }
-      const flat = Array(barCount).fill(0);
-      cacheWaveformSet(cacheKey, flat);
-      return flat;
-    }
-
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`Failed to fetch: ${res.status}`);
-    const arrayBuffer = await res.arrayBuffer();
-    if (arrayBuffer.byteLength > MAX_RENDERER_AUDIO_BYTES) {
-      const flat = Array(barCount).fill(0);
-      cacheWaveformSet(cacheKey, flat);
-      return flat;
-    }
-
-    const Ctx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    const ctx = new Ctx();
-    const buffer = await ctx.decodeAudioData(arrayBuffer.slice(0));
-    await ctx.close();
-
-    const sampleRate = buffer.sampleRate;
-    const channel = buffer.getChannelData(0);
-    const D_source = Math.max(0, trimEndSecExclusive - trimStartSec);
-    const D_timeline = Math.max(timelineDurationSec, 1e-9);
-
-    if (D_source <= 0) {
-      const flat = Array(barCount).fill(0);
-      cacheWaveformSet(cacheKey, flat);
-      return flat;
-    }
-
-    const bars: number[] = [];
-    for (let i = 0; i < barCount; i++) {
-      const u0 = (i / barCount) * D_timeline;
-      const u1 = ((i + 1) / barCount) * D_timeline;
-      const s0 = trimStartSec + (u0 / D_timeline) * D_source;
-      const s1 = trimStartSec + (u1 / D_timeline) * D_source;
-      const barStart = Math.floor(s0 * sampleRate);
-      let barEnd = Math.min(Math.floor(s1 * sampleRate), channel.length);
-      if (barEnd <= barStart && barStart < channel.length) {
-        barEnd = Math.min(barStart + 1, channel.length);
-      }
-      let sumSq = 0;
-      let count = 0;
-      for (let j = barStart; j < barEnd; j++) {
-        const v = Math.abs(channel[j] ?? 0);
-        sumSq += v * v;
-        count += 1;
-      }
-      bars.push(count > 0 ? Math.sqrt(sumSq / count) : 0);
-    }
-
-    const sorted = [...bars].sort((a, b) => a - b);
-    const p95Idx = Math.floor(sorted.length * 0.95);
-    const p95 = Math.max(sorted[p95Idx] ?? sorted[0] ?? 0.001, 0.001);
-    const normalized = normalizePeaks(bars.map((b) => Math.min(1, b / p95)), barCount);
-    cacheWaveformSet(cacheKey, normalized);
-    return normalized;
+    const peaks = await window.electronAPI.getWaveformPeaks({
+      filePath,
+      trimStartSec,
+      trimEndSecExclusive,
+      timelineDurationSec,
+      barCount,
+    });
+    const cleaned = sanitizeNormalizedPeaks(peaks, barCount);
+    cacheWaveformSet(cacheKey, cleaned);
+    return cleaned;
+  } catch {
+    // Not cached, so the next draw tries again.
+    return Array(barCount).fill(0);
   } finally {
     activeDecodes = Math.max(0, activeDecodes - 1);
     runNextInQueue();
@@ -253,9 +158,8 @@ async function decodeWaveform(
 }
 
 export interface AudioWaveformProps {
-  src: string;
-  /** Absolute path for main-process FFmpeg peaks (Electron); optional. */
-  filePath?: string;
+  /** Absolute path; the main process reads the peaks with FFmpeg. */
+  filePath: string;
   trimStartSec: number;
   /** Exclusive end in source file (seconds), same as Remotion Audio trim. */
   trimEndSecExclusive: number;
@@ -291,7 +195,6 @@ export function slicePeaks(loaded: LoadedPeaks, from: number, to: number): numbe
 }
 
 export function AudioWaveform({
-  src,
   filePath,
   trimStartSec,
   trimEndSecExclusive,
@@ -335,12 +238,11 @@ export function AudioWaveform({
 
     const load = () =>
       decodeWaveform(
-        src,
+        filePath,
         trimStartSec,
         trimEndSecExclusive,
         sourceDurationSec,
-        extractionBarCount,
-        filePath ?? null
+        extractionBarCount
       )
         .then((peaks) => {
           if (!cancelled) setLoaded({ from: trimStartSec, to: trimEndSecExclusive, peaks });
@@ -354,9 +256,9 @@ export function AudioWaveform({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [isVisible, src, filePath, trimStartSec, trimEndSecExclusive]);
+  }, [isVisible, filePath, trimStartSec, trimEndSecExclusive]);
 
-  useEffect(() => setLoaded(null), [src, filePath]);
+  useEffect(() => setLoaded(null), [filePath]);
 
   useLayoutEffect(() => {
     if (!heights?.length) return;

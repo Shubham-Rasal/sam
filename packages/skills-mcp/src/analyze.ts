@@ -53,10 +53,11 @@ export function spokenNumbers(words: Word[]): Array<{ t: number; text: string }>
   for (let i = 0; i < words.length; i++) {
     const w = clean(words[i].w);
     if (/\d/.test(w)) {
+      const t = words[i].s;
       let text = words[i].w.replace(/[.,;:!?]+$/, '');
       const next = words[i + 1] ? clean(words[i + 1].w) : '';
       if (SCALES.includes(next) || next === 'percent') text += ' ' + words[++i].w.replace(/[.,;:!?]+$/, '');
-      out.push({ t: words[i].s, text });
+      out.push({ t, text });
       continue;
     }
     if (UNITS.includes(w) || TENS.includes(w)) {

@@ -50,14 +50,12 @@ export const PlaybackSync: React.FC<PlaybackSyncProps> = ({
   useEffect(() => {
     if (isPlaying && hasPlayer) return;
     playheadState.position = scrubTime;
-    playheadState.isPlaying = false;
     setPlaybackTime(scrubTime);
   }, [isPlaying, hasPlayer, scrubTime]);
 
   // RAF loop while playing
   useEffect(() => {
     if (!isPlaying || !hasPlayer) return;
-    playheadState.isPlaying = true;
     let raf = 0;
     const tick = () => {
       const fr = playerRef.current?.getCurrentFrame() ?? 0;
@@ -80,7 +78,6 @@ export const PlaybackSync: React.FC<PlaybackSyncProps> = ({
     };
     raf = requestAnimationFrame(tick);
     return () => {
-      playheadState.isPlaying = false;
       cancelAnimationFrame(raf);
     };
   }, [isPlaying, hasPlayer, playerRef, onPlaybackTime]);

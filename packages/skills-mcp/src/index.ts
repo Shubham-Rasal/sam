@@ -8,18 +8,15 @@
  * - Tasks: long tools answer with an MCP task (io.modelcontextprotocol/tasks)
  *   when the client supports it, so a render never blocks the conversation.
  */
-import { fileURLToPath } from 'node:url';
-import { dirname, join } from 'node:path';
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
+import { SKILLS_DIR } from './media.js';
 import { abortJobs, attachTasks } from './tasks.js';
 import { registerSkillTool } from './skill-tool.js';
 import { registerTools } from './tools.js';
 
 const VERSION = '0.1.0';
-const here = dirname(fileURLToPath(import.meta.url));
-const SKILLS_DIR = process.env.SAM_SKILLS ?? join(here, '..', 'skills');
 
 const INSTRUCTIONS = `Sam edits video on this computer. Start with the "sam" skill: it says which other skill fits the job.
 If your client does not list Sam's skills, read them with the read_skill tool.

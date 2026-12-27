@@ -1,6 +1,8 @@
-// node look.js cues | <out.png dir> t t t ...  : quick stills without a render
+// node look.js <hf|hf2> cues | <out dir> <shot:beat> ...  : quick stills without a render
 const P=require('/Users/bluequbit/dev/sam/node_modules/puppeteer-core'),path=require('path'),fs=require('fs');
+const[film,out,...ts]=process.argv.slice(2);
+if(!['hf','hf2'].includes(film)){console.error('usage: node look.js <hf|hf2> cues | <out dir> <shot:beat> ...');process.exit(1)}
 (async()=>{const b=await P.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:'new',args:['--allow-file-access-from-files']});const p=await b.newPage();let bad=0;p.on('console',m=>m.type()=='error'&&console.log(m.text()));p.on('pageerror',e=>{if(bad++<4)console.log('ERR',e.message,(e.stack||'').split('\n').slice(0,4).join(' | '))});await p.setViewport({width:1920,height:1080,deviceScaleFactor:.34});
-await p.goto('file://'+path.join(__dirname,'hf/index.html'),{waitUntil:'networkidle0'});await p.waitForSelector('body[data-ready]',{timeout:15000}).catch(()=>console.log('not ready'));
-const info=await p.evaluate(()=>({film:FILM,shots:SHOTS.map(s=>[s.id,s.s,s.b]),cues:CUES.map(c=>({t:c.t,name:c.n,gain:c.v,step:c.p}))}));fs.writeFileSync(path.join(__dirname,'cues.json'),JSON.stringify(info));console.log('film',info.film,'shots',info.shots.length,'cues',info.cues.length);
-const[out,...ts]=process.argv.slice(2);if(out&&out!='cues'){fs.mkdirSync(out,{recursive:true});for(const a of ts){const[id,bt]=a.split(':');const s=info.shots.find(x=>x[0]==id);const t=(s[1]+ +bt)*.48;await p.evaluate(t=>seekFilm(t),t);await p.screenshot({path:`${out}/${id}_${(+bt).toFixed(2).padStart(5,'0')}.png`})}}await b.close()})()
+await p.goto('file://'+path.join(__dirname,film,'index.html'),{waitUntil:'networkidle0'});await p.waitForSelector('body[data-ready]',{timeout:15000}).catch(()=>console.log('not ready'));
+const info=await p.evaluate(()=>({film:FILM,shots:SHOTS.map(s=>[s.id,s.s,s.b]),cues:CUES.map(c=>({t:c.t,name:c.n,gain:c.v,step:c.p}))}));fs.writeFileSync(path.join(__dirname,film=='hf2'?'cues2.json':'cues.json'),JSON.stringify(info));console.log('film',info.film,'shots',info.shots.length,'cues',info.cues.length);
+if(out&&out!='cues'){fs.mkdirSync(out,{recursive:true});for(const a of ts){const[id,bt]=a.split(':');const s=info.shots.find(x=>x[0]==id);const t=(s[1]+ +bt)*.48;await p.evaluate(t=>seekFilm(t),t);await p.screenshot({path:`${out}/${id}_${(+bt).toFixed(2).padStart(5,'0')}.png`})}}await b.close()})()

@@ -57,7 +57,7 @@ for (const slug of asked.length ? asked : all) {
   if (!body.includes("<Answer>")) errs.push("no <Answer>");
   if (!DIAGRAMS.test(body)) errs.push("no diagram");
   if (!TOOLS.test(body)) errs.push("no interactive tool");
-  if (/[—–]\s|\s[—–]/.test(body) || body.includes("—")) errs.push("has an em or spaced en dash");
+  if (/—|–\s|\s–/.test(body)) errs.push("has an em or spaced en dash");
   const banned = prose.match(BANNED); if (banned) errs.push(`phrase to avoid: "${banned[0]}"`);
   const inner = [...body.matchAll(/(?:\]\(|href[=:]\s*")\/blog\/([a-z0-9-]+)/g)].map((x) => x[1]);
   for (const l of new Set(inner)) if (!topics.has(l)) errs.push(`links to unknown guide ${l}`); else if (l === slug) errs.push("links to itself");
