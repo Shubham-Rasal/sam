@@ -7,12 +7,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { app } from 'electron';
 import { PEAKS_PER_SECOND, WAVEFORM_CHUNK_SECONDS } from '../shared/waveform';
 
 const CACHE_VERSION = 'v5';
-const MAX_CONCURRENT_DECODES = 3;
+/** A part takes one core about a third of a second, so a long file is ready sooner on half the cores. */
+const MAX_CONCURRENT_DECODES = Math.min(8, Math.max(2, Math.floor(os.availableParallelism() / 2)));
 /** Plenty for loudness, and five times less data to go through than the original sound. */
 const SAMPLE_RATE = 8000;
 const SAMPLES_PER_PEAK = SAMPLE_RATE / PEAKS_PER_SECOND;
