@@ -19,3 +19,8 @@ export function SamLogo({
     />
   );
 }
+
+/** The large duck. It blinks now and then. */
+export function Duck({ className }: { className: string }) {
+  return <Image src="/sam-duck.svg" alt="" width={144} height={144} loading="eager" className={className} />;
+}

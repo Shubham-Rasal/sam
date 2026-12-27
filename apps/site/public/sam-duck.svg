@@ -1,0 +1,28 @@
+<svg xmlns:xlink="http://www.w3.org/1999/xlink" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="1024" height="1024">
+  <style>
+    .eyes { transform-origin: 64px 56px; }
+    @media (prefers-reduced-motion: no-preference) {
+      .eyes { animation: blink 5s ease-in-out infinite; }
+    }
+    @keyframes blink {
+      0%, 92%, 98%, 100% { transform: scaleY(1); }
+      95% { transform: scaleY(.13); }
+    }
+  </style>
+  <g class="head">
+    <g transform="rotate(-7 64 64)" stroke-linejoin="round">
+      <defs>
+        <path id="shell" d="M14 68Q14 25 48 25H80Q114 25 114 68V73Q114 88 97 88H93Q88 106 64 106Q40 106 35 88H31Q14 88 14 73Z"/>
+      </defs>
+      <use xlink:href="#shell" fill="white" stroke="white" stroke-width="12"/>
+      <use xlink:href="#shell" fill="white" stroke="black" stroke-width="6"/>
+      <rect x="25" y="36" width="78" height="41" rx="20"/>
+      <g class="eyes" fill="white">
+        <circle cx="46" cy="56" r="8"/>
+        <circle cx="82" cy="56" r="8"/>
+      </g>
+      <path d="M34 80Q64 63 94 80Q91 104 64 104Q37 104 34 80Z" stroke="black" stroke-width="5"/>
+      <path d="M33 81Q64 60 95 81Q91 89 64 89Q37 89 33 81Z" fill="white" stroke="black" stroke-width="5"/>
+    </g>
+  </g>
+</svg>

@@ -8,7 +8,7 @@ It uses two MCP extensions:
 
 - **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `talking-cut`,
   `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `motion-film`,
-  `cinetic`, `sketch-slides`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
+  `cinetic`, `manim-film`, `sketch-slides`, `comic-ink`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
   installing the server installs the skills. In Claude Code they appear as `sam:<skill>`.
 - **Tasks** (`io.modelcontextprotocol/tasks`): transcribing, cutting, checking and rendering return a task
   right away and run in the background; Claude Code polls them and shows progress in `/tasks`. Clients
@@ -70,7 +70,7 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 | `read_skill` | Reads a skill as text, for agents that don't support skills over MCP |
 | `sam_status` | Checks ffmpeg, whisper, model, Python, HyperFrames; prints install commands for this computer |
 | `set_clips_folder`, `list_footage`, `probe_media` | Find and inspect footage |
-| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit, `"sketch-slides"` the hand-drawn slide kit |
+| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit, `"manim-film"` the Manim kit, `"sketch-slides"` the hand-drawn slide kit |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
 | `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, lines up a separate phone or lav recording, steadies a pumping exposure, crops that find the face; writes an edit map on the export clock |
@@ -110,11 +110,23 @@ The `cinetic` skill draws launch films and feature reveals at 1080p60 in Python 
 `skills/cinetic/templates/cinetic` with a small starter film. It needs Python 3.13 and about 220 MB of packages, set up
 per project.
 
+## Manim explainers
+
+The `manim-film` skill explains an idea (maths, machine learning, an algorithm) as one continuous 3D shot drawn with
+[Manim](https://www.manim.community). It ships a small camera and text engine, a parallel renderer, a 4-second starter and
+a finished 10-second film about JEPA in `skills/manim-film/templates/manim`. It needs Python 3.12, not LaTeX.
+
 ## Sketch slides
 
 The `sketch-slides` skill makes Excalidraw-style slides that a pencil draws stroke by stroke, rendered with HyperFrames.
 The kit is in `skills/sketch-slides/templates/sketch`; you write the pages in `slides.js`. It follows
 Excalidraw's own numbers for lines, hatching, corners and arrowheads, and bundles its font, Excalifont.
+
+## Comic-ink films
+
+The `comic-ink` skill makes vertical films in a hand-inked comic look: illustrated inserts, retro window cards on grid paper,
+torn stickers and a glitch to an end card. The kit in `skills/comic-ink/templates/comic-ink` is plain Python that writes a
+HyperFrames project. It comes with a starter and three finished films. Its fonts load from Google Fonts.
 
 ## Develop
 

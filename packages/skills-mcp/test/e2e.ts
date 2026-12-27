@@ -11,7 +11,7 @@
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
@@ -236,11 +236,22 @@ const cpr: any = await rpc('tools/call', { name: 'new_project', arguments: { nam
 const cinetic = join(OUT, 'cinetic', 'work', 'cinetic');
 ok(!cpr.result?.isError && ['film.py', 'fonts/Geist.ttf', 'studio/LICENSE.txt', 'studio/scripts/stage.py', 'studio/references/catalog.json'].every((f) => existsSync(join(cinetic, f))), 'new_project copies the Cinetic kit');
 ok(!/npm install/.test(cpr.result?.content?.[0]?.text ?? 'npm install'), 'the Cinetic kit is not set up with npm');
+const mpr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'manim', root: OUT, template: 'manim-film' } });
+const manim = join(OUT, 'manim', 'work', 'manim');
+ok(!mpr.result?.isError && ['film.py', 'engine.py', 'render.py', 'requirements.txt', 'examples/jepa.py'].every((f) => existsSync(join(manim, f))), 'new_project copies the Manim kit');
+ok(/usage: render\.py/.test(execFileSync(PYTHON, ['render.py', '-h'], { cwd: manim, encoding: 'utf8' })), 'the Manim kit renderer starts');
 const skr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'sketch', root: OUT, template: 'sketch-slides' } });
 ok(!skr.result?.isError && ['index.html', 'slides.js', 'sketch.js', 'draw.js', 'font.js', 'Excalifont.woff2', 'Excalifont.LICENSE.txt', 'rough.js', 'rough.LICENSE.txt'].every((f) => existsSync(join(OUT, 'sketch', 'work', 'sketch', f))), 'new_project copies the sketch slides kit');
+const ipr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'ink', root: OUT, template: 'comic-ink' } });
+const ink = join(OUT, 'ink', 'work', 'comic-ink');
+ok(!ipr.result?.isError && ['film.py', 'ink_kit.py', 'ink_runtime.js', 'examples/snip.py'].every((f) => existsSync(join(ink, f))), 'new_project copies the comic-ink kit');
+for (const f of ['film.py', 'examples/snip.py', 'examples/gaps.py', 'examples/duck_edit.py']) execFileSync(PYTHON, [f], { cwd: ink, encoding: 'utf8' });
+ok(['hf', 'hf-snip', 'hf-gaps', 'hf-duck'].every((d) => JSON.parse(readFileSync(join(ink, d, 'cues.json'), 'utf8')).cues.length > 5), 'the comic-ink starter and examples write their films and cues');
+const inkCheck: any = await asTask('check_composition', { dir: join(ink, 'hf') });
+ok(/ok: true/.test(JSON.stringify(inkCheck.final ?? inkCheck.inline ?? '')), 'and the starter passes the layout check');
 const rs: any = await rpc('tools/call', { name: 'read_skill', arguments: { name: 'known-face-reel' } });
 const rt: string = rs.result?.content?.[0]?.text ?? '';
-ok(rt.includes('templates/reel/') && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
+ok(rt.includes(join('templates', 'reel') + sep) && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
 
 // cancel: start an export and cancel it at once
 const ex = await rpc('tools/call', { name: 'export_for', arguments: { path: cutOut, platform: 'youtube', out: join(OUT, 'yt.mp4') } });

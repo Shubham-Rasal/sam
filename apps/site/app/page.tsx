@@ -2,14 +2,27 @@ import Image from "next/image";
 import { Closing, DownloadButton, InstallButton, Nav } from "@/components/Chrome";
 import { Connect } from "@/components/Connect";
 import { Demo } from "@/components/Demo";
+import { Films } from "@/components/Films";
 import { Headline } from "@/components/Headline";
 import { Landscape } from "@/components/Landscape";
 import { Playground } from "@/components/Playground";
 import { Reel } from "@/components/Reel";
 import { SamLogo } from "@/components/SamLogo";
 import { Samples } from "@/components/Samples";
+import { Versus } from "@/components/Versus";
 import { AGENTS, SETUP_PROMPT } from "@/lib/agents";
 import { ALL_SAMPLES } from "@/lib/samples";
+
+const JEPA_FILMS = [
+  { id: "jepa-sam", name: "With Sam", label: "Made with Sam: pixels form a sailboat at sunset, part of it is hidden, and two encoders turn both parts into points that a predictor matches. Ends on the word JEPA" },
+  { id: "jepa-plain", name: "Without Sam", label: "Made without Sam: a noisy pixel grid with a sun, planet and moon passes through an encoder and unfolds into a glowing mesh with two loops. Ends on the word JEPA" },
+];
+
+const INK_FILMS = [
+  { id: "ink-snip", name: "Keep the good bit", label: "A film camera spills two hours of film. Sam the duck snips off the boring frames, and the one good frame grows to fill the screen" },
+  { id: "ink-gaps", name: "Dead air", label: "A duck talks in a retro window, with a timeline full of gaps. Sam cuts the gaps and the same words play again without them" },
+  { id: "ink-duck", name: "Let the duck edit", label: "Paper stickers read: My first edit took all weekend. So now a duck does it. The picture glitches to a card that says let the duck edit" },
+];
 
 const FAQ = [
   [
@@ -71,6 +84,29 @@ export default function Home() {
           <p className="lead">Podcasts, UGC, cooking, gaming. Each one started as a plain clip.</p>
           <Samples ids={ALL_SAMPLES} />
           <p className="note">Edited with Sam from stock footage by Pexels creators. The words are examples, not what the people said.</p>
+        </section>
+
+        <section className="skill-samples" id="skill-samples">
+          <h2>Samples by skill.</h2>
+          <p className="lead">Sam comes with skills, one for each kind of video. Name what you want and your agent picks the right one.</p>
+          <article>
+            <header>
+              <h3>Animated explainers</h3>
+              <span className="skill">Skill: <code>manim-film</code></span>
+              <p>Name an idea and get it explained in one moving 3D shot, drawn with Manim.</p>
+            </header>
+            <Versus films={JEPA_FILMS} />
+            <p className="note">We asked for the same thing twice: “Make a compelling 10-second Manim animation that is very complex. The topic is JEPA.” Same Claude model, one try each. Claude drew both. Sam added its film guides, the score and the checks. We made these before Sam had its Manim skill.</p>
+          </article>
+          <article>
+            <header>
+              <h3>Inked comic films</h3>
+              <span className="skill">Skill: <code>comic-ink</code></span>
+              <p>Bring one idea and get a short vertical film with drawings, stickers and big hand-lettered words.</p>
+            </header>
+            <Films films={INK_FILMS} />
+            <p className="note">Claude drew all three with Sam, from code. Sam also made the music and sound effects. The scripts come with the skill.</p>
+          </article>
         </section>
 
         <section className="agent" id="agent">
