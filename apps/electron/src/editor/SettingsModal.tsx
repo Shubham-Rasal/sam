@@ -17,6 +17,7 @@ import { normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
 import { THEMES, type Theme } from '../shared/theme';
 import { useTheme } from '../shell/useTheme';
 import { AgentSetup } from './AgentSetup';
+import { forgetAppliedSizes } from './dock-layout-persistence';
 import { IconClose, IconSparkles, IconLock, IconFolder, IconLayoutGrid, IconEye, IconEyeOff } from './EditorIcons';
 import { AGENT_NAMES, AGENT_SETTINGS_EVENT, useAgentModels, useAgentStatuses } from './useAgentChat';
 
@@ -33,7 +34,8 @@ export interface SettingsModalProps {
   workspaceName?: string | null;
   /** Video editor: open spec/render overlay. */
   onOpenSpec?: () => void;
-  onAfterSave?: () => void;
+  /** `sizesReset`: Reset panel sizes was used, so dividers moved by hand go back too. */
+  onAfterSave?: (sizesReset: boolean) => void;
 }
 
 const API_KEY_FIELDS: { key: string; label: string; use: string }[] = [
@@ -128,6 +130,7 @@ const SettingsDialog: React.FC<SettingsModalProps> = ({
   const { theme, choose } = useTheme();
   const dialog = useRef<HTMLDialogElement>(null);
   const [saving, setSaving] = useState(false);
+  const [sizesReset, setSizesReset] = useState(false);
   const [themeDraft, setThemeDraft] = useState<Theme>();
   const [visibleKey, setVisibleKey] = useState<string>();
   const [initial] = useState(readGlobalSettings);
@@ -224,7 +227,8 @@ const SettingsDialog: React.FC<SettingsModalProps> = ({
       return;
     }
     window.dispatchEvent(new Event(AGENT_SETTINGS_EVENT));
-    onAfterSave?.();
+    if (sizesReset) forgetAppliedSizes();
+    onAfterSave?.(sizesReset);
     onClose();
   };
 
@@ -417,7 +421,10 @@ const SettingsDialog: React.FC<SettingsModalProps> = ({
               <button
                 type="button"
                 className="sam-link"
-                onClick={() => patch({ editorLayout: { ...DEFAULT_GLOBAL_SETTINGS.editorLayout } })}
+                onClick={() => {
+                  patch({ editorLayout: { ...DEFAULT_GLOBAL_SETTINGS.editorLayout } });
+                  setSizesReset(true);
+                }}
               >
                 Reset panel sizes
               </button>

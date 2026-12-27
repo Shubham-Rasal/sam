@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../workspace-merge';
+import { afterEach, describe, it, expect, vi } from 'vitest';
+import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile, saveChatWidth } from '../workspace-merge';
 import { CHAT_WIDTH_MAX, DEFAULT_EDITOR_LAYOUT, GLOBAL_SETTINGS_STORAGE_KEY, LEGACY_CHAT_WIDTH_KEY } from '../types';
 import { clampPartialEditorLayout, patchGlobalSettings, readGlobalSettings } from '../global-settings';
 
@@ -95,5 +95,42 @@ describe('chat width', () => {
     chatWidth(540, '455');
     patchGlobalSettings({ editorLayout: { ...DEFAULT_EDITOR_LAYOUT, chatWidth: 540 } });
     expect(readGlobalSettings().editorLayout.chatWidth).toBe(540);
+  });
+});
+
+describe('saveChatWidth', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const files: Record<string, unknown> = {};
+  const start = () => {
+    files['/a'] = { version: 1, defaultAgentMode: 'edit', layoutOverride: { chatWidth: 600, timelineHeight: 400 } };
+    files['/b'] = { version: 1, layoutOverride: { timelineHeight: 400 } };
+    vi.stubGlobal('electronAPI', {
+      workspace: {
+        readSettings: async (folder: string) => files[folder] ?? null,
+        writeSettings: async (folder: string, data: unknown) => {
+          files[folder] = data;
+          return { success: true };
+        },
+      },
+    });
+    patchGlobalSettings({ editorLayout: { ...DEFAULT_EDITOR_LAYOUT, chatWidth: 380 } });
+  };
+
+  it('stays in a project that has a width of its own', async () => {
+    start();
+    await saveChatWidth('/a', 450);
+    expect(files['/a']).toMatchObject({ defaultAgentMode: 'edit', layoutOverride: { chatWidth: 450, timelineHeight: 400 } });
+    expect(readGlobalSettings().editorLayout).toEqual({ ...DEFAULT_EDITOR_LAYOUT, chatWidth: 380 });
+  });
+
+  it('counts for every project otherwise', async () => {
+    start();
+    const before = structuredClone(files);
+    for (const [folder, width] of [['/b', 460], ['/none', 470], [null, 480]] as const) {
+      await saveChatWidth(folder, width);
+      expect(readGlobalSettings().editorLayout).toEqual({ ...DEFAULT_EDITOR_LAYOUT, chatWidth: width });
+    }
+    expect(files).toEqual(before);
   });
 });

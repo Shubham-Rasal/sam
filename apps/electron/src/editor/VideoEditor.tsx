@@ -128,8 +128,8 @@ import {
   mediaPathsEqual,
   TIMELINE_FPS,
 } from './media-utils';
-import { loadEditorLayoutFromGlobal, patchGlobalSettings, readGlobalSettings } from '../settings/global-settings';
-import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
+import { loadEditorLayoutFromGlobal, readGlobalSettings } from '../settings/global-settings';
+import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile, saveChatWidth } from '../settings/workspace-merge';
 
 const FPS = 30;
 
@@ -475,6 +475,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   /** Bumped when the editor panels are reset. */
   const [editorLayoutResetSeq, setEditorLayoutResetSeq] = useState(0);
+  const [sizesResetSeq, setSizesResetSeq] = useState(0);
 
   useEffect(() => {
     setLastSavedEdit(null);
@@ -552,11 +553,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     };
   }, [workspaceFolder, loadEditProject, playgroundStore]);
 
-  useEffect(() => {
-    patchGlobalSettings({
-      editorLayout: { timelineHeight, chatWidth, leftPanelWidth },
-    });
-  }, [timelineHeight, chatWidth, leftPanelWidth]);
+  const handleChatWidthChange = useCallback((width: number) => {
+    setChatWidth(width);
+    saveChatWidth(workspaceFolder, width).catch((err: unknown) =>
+      console.error('[VideoEditor] Could not save the chat width:', err)
+    );
+  }, [workspaceFolder]);
 
   useEffect(() => {
     const onOpen = () => setShowSettingsModal(true);
@@ -2696,8 +2698,9 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     setView(next);
   };
 
-  const handleSettingsSaved = () => {
+  const handleSettingsSaved = (sizesReset: boolean) => {
     refreshAfterSettings();
+    if (sizesReset) setSizesResetSeq((n) => n + 1);
     const enabled = readGlobalSettings().handEditingEnabled;
     setHandEditing(enabled);
     if (!enabled && view === 'hand') showView('simple');
@@ -2807,7 +2810,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   {...footageActions}
                   showChat={!manual || panelVisibility.ai}
                   chatWidth={chatWidth}
-                  onChatWidthChange={setChatWidth}
+                  onChatWidthChange={handleChatWidthChange}
                   loaded={loaded}
                   hasCut={hasRenderableMainTimeline}
                   canUndo={canUndo}
@@ -2853,6 +2856,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   manualEditor={manual ? (
                     <EditorLayout
                       layoutResetSeq={editorLayoutResetSeq}
+                      sizesResetSeq={sizesResetSeq}
                       onDockApiReady={handleDockApiReady}
                       playgroundPanel={
                         <PlaygroundPanel
