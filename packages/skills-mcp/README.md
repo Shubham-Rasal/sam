@@ -63,6 +63,20 @@ Any other client that runs local MCP servers takes the same `npx -y …` command
 Skills load over MCP in Claude Code 2.1.331 or later; other agents read them with `read_skill`. Run the `sam_status` tool once: it checks every dependency and
 prints the command to download a whisper model into `~/.sam/models` (large-v3-turbo is recommended).
 
+## Updates
+
+Sam updates itself. At most once an hour, when a session starts, it looks at `sam-mcp.json` on the site in the
+background. A newer version is downloaded, checked against its checksum, installed in `~/.sam/app` and started once to
+see that it works; the next session uses it. If any of that fails, Sam stays on the version it has. `sam_status` shows the
+version and the last check. Nothing about you or your videos is sent.
+
+Set `SAM_NO_UPDATE=1` to stop looking for updates. To go back to the version `npx` first installed, also delete
+`~/.sam/app`.
+
+An older Sam, whose `sam_status` shows no version, can't do this yet. Run the `install.sh` command above once more, then
+start a new session. On Windows, delete npm's copies instead, in PowerShell:
+`Remove-Item -Recurse "$(npm config get cache)\_npx"` (npx fetches what it needs again).
+
 ## Tools
 
 | Tool | What it does |
@@ -140,7 +154,8 @@ pnpm install && pnpm --filter @sam/skills-mcp build
 claude mcp add sam -s user -- node "$PWD/packages/skills-mcp/dist/index.js"
 ```
 
-`pnpm --filter @sam/skills-mcp pack:site` builds the public download, `apps/site/public/sam-mcp.tgz`. Everything in
+`pnpm --filter @sam/skills-mcp pack:site` builds the public download: `sam-mcp.tgz` and `sam-mcp.json` in
+`apps/site/public`. Commit both. Each build gets the next version number, and everyone who has Sam gets it. Everything in
 `dist/` and `skills/` becomes public with it, so never put generated sound layers, photos or voices in a template.
 
 ```bash

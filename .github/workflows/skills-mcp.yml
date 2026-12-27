@@ -46,6 +46,8 @@ jobs:
           pnpm build
       - name: Platform tests
         run: pnpm test:platform
+      - name: Update test
+        run: pnpm test:update
 
       # Only the installer's own packages: ffmpeg and the voice need sudo, which it leaves to the person.
       - name: Tools (Linux)
