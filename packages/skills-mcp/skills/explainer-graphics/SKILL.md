@@ -14,7 +14,8 @@ panels, b-roll, captions and sound effects, each keyed to a phrase.
 1. `new_project` already put the kit at `<project>/work/overlay_kit.py` (for an older project, copy
    `templates/overlay_kit.py` from this skill there). Import it; do not retype it.
 2. Write `<project>/work/build.py` that imports `Film`, places beats, calls `captions()` and `write()`.
-   Run it with `python3 work/build.py`. It prints every graphic's window; fix any it rejects.
+   Run it with `python3 work/build.py` (`sam_status` names the Python command; on Windows it is usually
+   `python`). It prints every graphic's window; fix any it rejects.
 3. `check_composition` on `work/hf`, fix what it reports, then `render_composition` (`draft` first).
 4. `view_frames` on the render in the middle of several graphics before showing the person.
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Sets up Sam on a Mac: the free video tools, the speech model, and the connection to Claude Code and Codex.
+# Sets up Sam on a Mac or Linux: the free video tools, the speech model, and the connection to Claude Code and Codex.
 # Safe to run again: it only adds what is missing. No sudo, no login, no tracking.
 #
 #   curl -fsSL https://sam.shubhamrasal.com/install.sh | bash
@@ -10,10 +10,17 @@ set -euo pipefail
 
 MCP_URL="${SAM_MCP_URL:-https://sam.shubhamrasal.com/sam-mcp.tgz}"
 SAM_DIR="${SAM_HOME:-$HOME/.sam}"
+# Ready-made whisper.cpp for Linux without Homebrew. The same list is in packages/skills-mcp/src/platform.ts.
+WHISPER_URL="https://github.com/ggml-org/whisper.cpp/releases/download/b5907"
+WHISPER_X64="whisper-bin-ubuntu-x64.tar.gz"
+WHISPER_X64_SHA="a6199027fe5b4239c84171d2bca4c0ff44ec86a515494d5a39b237b212d429bd"
+WHISPER_ARM64="whisper-bin-ubuntu-arm64.tar.gz"
+WHISPER_ARM64_SHA="da2e86ac058e1db0281167355428665b82c0d92e4506d186a3894bec55ceefef"
 MODEL="ggml-large-v3-turbo-q5_0.bin"
 MODEL_URL="https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$MODEL"
 MODEL_SHA="394221709cd5ad1f40c46e6031ca61bce88931e6e088c188294c6d5a55ffa7e2"
 CHECK=""
+OS=""
 MISSING=0
 
 say() { printf '\n%s\n' "$1"; }
@@ -24,9 +31,22 @@ have() { command -v "$1" >/dev/null 2>&1; }
 
 node_ok() { node -e 'const [a, b] = process.versions.node.split(".").map(Number); process.exit(a > 22 || (a === 22 && b >= 19) ? 0 : 1)'; }
 
-# tool <command> <Homebrew formula>
+# The command that installs a package on Linux. It needs sudo, so it is shown and never run.
+by_hand() {
+  if have apt-get; then echo "sudo apt-get install -y $1"
+  elif have dnf; then
+    # Fedora's own ffmpeg-free cannot write H.264.
+    if [ "$1" = ffmpeg ]; then echo "sudo dnf install -y ffmpeg --allowerasing   (from RPM Fusion: https://rpmfusion.org/Configuration)"
+    else echo "sudo dnf install -y $1"; fi
+  elif have pacman; then echo "sudo pacman -S --needed $1"
+  else echo "install $1 with your package manager"; fi
+}
+
+# tool <command> <Homebrew formula> [Linux package]
 tool() {
   if have "$1"; then ok "$1"
+  elif ! have brew && [ "$OS" = Linux ]; then
+    missing "$1: $(by_hand "${3:-$2}")"
   elif [ -n "$CHECK" ]; then missing "$1 (brew install $2)"
   else
     printf '  adding   %s\n' "$2"
@@ -49,7 +69,29 @@ find_model() {
   done
 }
 
-whole() { [ -s "$1" ] && [ "$(shasum -a 256 "$1" | cut -d ' ' -f 1)" = "$MODEL_SHA" ]; }
+sha() { if have shasum; then shasum -a 256 "$1"; else sha256sum "$1"; fi | cut -d ' ' -f 1; }
+whole() { [ -s "$1" ] && [ "$(sha "$1")" = "$MODEL_SHA" ]; }
+
+# whisper.cpp on Linux without Homebrew: the project's own build, in Sam's folder.
+whisper_linux() {
+  local file want tmp
+  if have whisper-cli; then ok "whisper-cli"; return; fi
+  case "$(uname -m)" in
+    x86_64 | amd64) file="$WHISPER_X64" want="$WHISPER_X64_SHA" ;;
+    aarch64 | arm64) file="$WHISPER_ARM64" want="$WHISPER_ARM64_SHA" ;;
+    *) stop "There is no ready-made whisper.cpp for $(uname -m). Build it from https://github.com/ggml-org/whisper.cpp, put whisper-cli on your PATH and run this again." ;;
+  esac
+  if [ -n "$CHECK" ]; then missing "whisper-cli (about 10 MB download)"; return; fi
+  echo "  adding   whisper.cpp"
+  tmp="$(mktemp -d)"
+  curl -fsSL --retry 3 -o "$tmp/$file" "$WHISPER_URL/$file" || stop "whisper.cpp did not download. Check your connection and run this again."
+  [ "$(sha "$tmp/$file")" = "$want" ] || stop "The whisper.cpp download was damaged. Run this again."
+  mkdir -p "$SAM_DIR/bin"
+  tar -xzf "$tmp/$file" -C "$SAM_DIR/bin" --strip-components=1
+  rm -rf "$tmp"
+  "$SAM_DIR/bin/whisper-cli" --help >/dev/null 2>&1 || stop "The ready-made whisper.cpp does not run on this Linux. Build it from https://github.com/ggml-org/whisper.cpp, put whisper-cli on your PATH and run this again."
+  ok "$SAM_DIR/bin/whisper-cli"
+}
 
 speech_model() {
   local found part
@@ -77,7 +119,7 @@ graphics() {
   elif [ -n "$CHECK" ]; then missing "hyperframes (npm install -g hyperframes)"; return
   else
     echo "  adding   hyperframes"
-    npm install -g --silent hyperframes || stop "npm could not install hyperframes. If it says EACCES, your Node needs admin rights for global tools: install Node with 'brew install node' and run this again."
+    npm install -g --silent hyperframes || stop "npm could not install hyperframes. If it says EACCES, your Node needs admin rights for global tools: install Node with Homebrew or nvm (https://github.com/nvm-sh/nvm) and run this again."
     have hyperframes || stop "hyperframes was installed but is not on your PATH. Add $(npm prefix -g)/bin to it and run this again."
     ok "hyperframes"
   fi
@@ -108,28 +150,35 @@ main() {
     --check) CHECK=1 ;;
     *) stop "Unknown option $1. The only option is --check." ;;
   esac
-  [ "$(uname -s)" = "Darwin" ] || stop "This installer is for Macs. On other systems, see https://sam.shubhamrasal.com/#agent"
+  OS="$(uname -s)"
+  case "$OS" in
+    Darwin | Linux) ;;
+    *) stop "This installer is for Mac and Linux. On Windows, paste the message at https://sam.shubhamrasal.com/#agent into your agent." ;;
+  esac
 
-  # Homebrew's folder is not on the PATH of every shell.
-  for dir in /usr/local/bin /opt/homebrew/bin; do
+  # These folders are not on the PATH of every shell.
+  for dir in /usr/local/bin /opt/homebrew/bin /home/linuxbrew/.linuxbrew/bin "$SAM_DIR/bin"; do
     case ":$PATH:" in *":$dir:"*) ;; *) if [ -d "$dir" ]; then PATH="$PATH:$dir"; fi ;; esac
   done
   export PATH
 
   say "1/4 Video tools"
-  if ! have brew; then
+  if [ "$OS" = Darwin ] && ! have brew; then
     if [ -n "$CHECK" ]; then missing "Homebrew (https://brew.sh)"
     else stop "Homebrew is needed first. Get it at https://brew.sh and run this again."; fi
   fi
-  tool node node
+  if [ "$OS" = Linux ] && ! have brew && ! have node; then missing "node: get 22.19 or newer from https://nodejs.org/en/download"
+  else tool node node; fi
   if have node && ! node_ok; then
     if [ -n "$CHECK" ]; then missing "Node 22.19 or newer (you have $(node -v))"
     else stop "Sam needs Node 22.19 or newer and you have $(node -v). Update Node and run this again."; fi
   fi
   tool ffmpeg ffmpeg
   tool ffprobe ffmpeg
-  tool whisper-cli whisper-cpp
-  tool python3 python
+  tool python3 python python3
+  # Without Homebrew these need the person's password, so stop here with the commands instead of half a setup.
+  if [ -z "$CHECK" ] && [ "$MISSING" -gt 0 ]; then stop "Install what is missing above, then run this again."; fi
+  if [ "$OS" = Linux ] && ! have brew; then whisper_linux; else tool whisper-cli whisper-cpp; fi
 
   say "2/4 Speech model"
   speech_model

@@ -249,8 +249,8 @@ export async function cut(o: CutOptions) {
 
   // 3. Join, even out loudness, encode once.
   o.progress?.('joining');
-  const list = join(parts, 'list.txt');
-  writeFileSync(list, pieces.map((x) => `file '${x.file.replace(/'/g, "'\\''")}'`).join('\n') + '\n');
+  const list = join(parts, 'list.txt'); // names in it are relative to the list
+  writeFileSync(list, pieces.map((x) => `file '${basename(x.file)}'`).join('\n') + '\n');
   const loud = o.lufs === null || silent ? [] : ['-af', `loudnorm=I=${o.lufs ?? -14}:TP=-1.5:LRA=${o.compress === false ? 11 : 5},aresample=48000`];
   await run(ff, ['-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0:v:0', '-map', '0:a:0',
     '-c:v', 'libx264', '-preset', 'medium', '-crf', '18', '-pix_fmt', 'yuv420p', '-r', String(fps),
