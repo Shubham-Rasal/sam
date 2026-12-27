@@ -27,6 +27,7 @@ version quickly, show it, change what they say. Do not grade your own work in a 
 | Infographics, big numbers, lists, comparisons over a talking video; animated captions | `explainer-graphics` |
 | A motion-graphics film from scratch: product demo, launch, how it works | `motion-film` |
 | A cinematic launch film or feature reveal at 60 fps: kinetic type, motion blur, custom effects | `cinetic` |
+| Excalidraw-style hand-drawn slides or diagrams that a pencil draws on screen | `sketch-slides` |
 | A narrated 73 s reel about a famous person or company, from just a name: script, voice, photos, sound | `known-face-reel` |
 | Stock b-roll from the internet | `broll` |
 | Screenshots of an article, docs or a post with highlighted lines | `web-references` |
