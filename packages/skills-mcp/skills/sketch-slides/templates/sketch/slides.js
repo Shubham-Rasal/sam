@@ -1,27 +1,27 @@
 // Your slides. Replace both; they are here to show each helper once. Calls are drawn in the order you write them.
 slide(() => {
   title('A cache answers before the database has to');
-  person(200, 560);
-  text(200, 700, 'Visitor', { size: 32, bold: true });
-  region(560, 190, 1280, 740, 'Your servers');
-  box(640, 460, 300, 190, 'blue', 'App', 'looks in the\ncache first');
-  arrow([[270, 555], [638, 555]], { label: 'request', at: [410, 520] });
-  box(1400, 260, 340, 190, 'green', 'Cache', 'fast, may be\nout of date');
-  arrow([[790, 458], [790, 355], [1398, 355]], { label: '1. ask', at: [1090, 322] });
-  box(1400, 680, 340, 190, 'amber', 'Database', 'slow, always\ncorrect');
-  arrow([[790, 652], [790, 775], [1398, 775]], { color: C.red[0], dash: true, label: '2. only on a miss', at: [1090, 740] });
-  arrow([[1570, 678], [1570, 452]], { label: 'fill', at: [1590, 565], anchor: 'start' });
-  text(80, 1010, 'Most requests stop at step 1, so the database only sees the misses.', { size: 32, anchor: 'start', color: MUTE });
-}, { draw: 8, hold: 3.5 });
+  const you = person(130, 390);
+  text(130, 486, 'Visitor', { anchor: 'middle' });
+  region(400, 135, 900, 530, 'Your servers');
+  const app = box(465, 325, 200, 115, 'blue', 'App\nlooks in the\ncache first');
+  arrow([[you, 'right', .45], [app, 'left', .45]], { label: 'request' });
+  const cache = box(1010, 180, 215, 105, 'green', 'Cache\nfast, may be old');
+  arrow([[app, 'top', .7], [700, 235], [cache, 'left']], { label: '1. ask', at: .6 });
+  const db = box(1000, 505, 230, 110, 'yellow', 'Database\nslow, always correct');
+  arrow([[app, 'bottom', .7], [710, 545], [db, 'left', .55]], { color: 'red', dash: true, label: '2. only on a miss', at: .62 });
+  arrow([[db, 'top', .55], [cache, 'bottom', .5]], { label: 'fill' });
+  text(60, 715, 'most requests stop at step 1, so the database only sees the misses', { color: MUTE });
+}, { draw: 8, hold: 4 });
 
 slide(() => {
   title('Every entry needs a way to leave');
-  oval(420, 400, 360, 190, 'green', 'Fresh', 'serve it');
-  diamond(960, 400, 400, 250, 'amber', 'Too old?');
-  oval(1500, 400, 360, 190, 'red', 'Expired', 'fetch again');
-  arrow([[604, 400], [756, 400]]);
-  arrow([[1164, 400], [1316, 400]], { label: 'yes', at: [1236, 368] });
-  arrow([[960, 528], [690, 690], [450, 500]], { curve: true, label: 'no', at: [690, 634] });
-  line([80, 800], [1840, 800], { color: '#ced4da', dash: true });
-  text(80, 880, 'Pick the age limit from how wrong an old answer is allowed to be.', { size: 32, anchor: 'start', color: MUTE });
-}, { draw: 6, hold: 3.5 });
+  const fresh = oval(270, 290, 220, 120, 'green', 'Fresh\nserve it');
+  const old = diamond(690, 275, 240, 160, 'yellow', 'Too old?');
+  arrow([[fresh, 'right'], [old, 'left']]);
+  const gone = oval(1105, 292, 230, 120, 'red', 'Expired\nfetch again');
+  arrow([[old, 'right'], [gone, 'left']], { label: 'yes' });
+  arrow([[old, 'bottom'], [520, 465], [fresh, 'bottom', .6]], { label: 'no' });
+  line([60, 565], [1310, 560], { color: '#ced4da', dash: true });
+  text(60, 640, 'pick the age limit from how wrong\nan old answer is allowed to be', { size: 28, color: MUTE });
+}, { draw: 6, hold: 5.5 });

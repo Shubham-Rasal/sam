@@ -12,7 +12,7 @@ kit works out every stroke. For cards, screenshots or clips use `motion-film`.
 ## Set up
 
 `new_project` with `template: "sketch-slides"` and no `sources`. The kit lands in `work/sketch`, a HyperFrames
-project with two example slides. Edit `slides.js`; leave `sketch.js`, `draw.js` and `rough.js` alone.
+project with two example slides. Edit `slides.js`; leave the other files alone.
 
 ## Plan the pages
 
@@ -27,30 +27,46 @@ project with two example slides. Edit `slides.js`; leave `sketch.js`, `draw.js` 
 ```js
 slide(() => {
   title('What this page claims');
-  box(640, 460, 300, 190, 'blue', 'App', 'looks in the\ncache first');
-  arrow([[270, 555], [638, 555]], { label: 'request', at: [410, 520] });
-}, { draw: 8, hold: 3.5 });
+  const app = box(465, 325, 200, 115, 'blue', 'App\nlooks in the\ncache first');
+  const cache = box(1010, 180, 215, 105, 'green', 'Cache\nfast, may be old');
+  arrow([[app, 'top', .7], [700, 235], [cache, 'left']], { label: '1. ask' });
+}, { draw: 8, hold: 4 });
 ```
 
-A page is 1920x1080 with an 80 px margin; keep the drawing between y 170 and y 960. `\n` breaks a line.
+A page is 1371x771 units with a 60 unit margin; keep the drawing between y 130 and y 740. The units are Excalidraw's
+pixels, and the page is enlarged 1.4 times to fill 1920x1080. `\n` breaks a line.
 
 | Call | Draws |
 | --- | --- |
 | `title(words)` | the page's claim, top left, one line |
-| `box(x, y, w, h, colour, name, detail)` | a box from its top-left corner |
-| `oval(cx, cy, w, h, colour, name, detail)` | a state, from its centre |
-| `diamond(cx, cy, w, h, colour, question)` | a decision, from its centre |
-| `arrow(points, { label, at, anchor, dash, color, curve })` | an arrow through 2 or more points with rounded corners; with `curve: true`, exactly 3 points: start, bend, end. `at` is where the label goes |
-| `line(from, to, { color, dash, width })` | a plain line: a divider, an axis, a strike-through |
+| `box(x, y, w, h, colour, words)` | a rounded box from its top-left corner |
+| `oval(cx, cy, w, h, colour, words)` | a state, from its centre |
+| `diamond(cx, cy, w, h, colour, words)` | a decision, from its centre |
+| `arrow(points, { label, at, dash, color, head })` | two points make a straight arrow, three or more one loose curve through them. The label sits on the line and cuts it; `at` moves it along, from 0 to 1. `head: false` leaves off the arrowhead |
+| `line(from, to, { color, dash })` | a plain line: a divider or an axis |
+| `strike(text)` | crosses out what `text` returned |
 | `region(x, y, w, h, name)` | a dashed area around several shapes |
-| `person(cx, cy)` | a stick figure, about 210 px tall |
-| `text(x, y, words, { size, bold, anchor, color })` | free text; `anchor` is `'start'`, `'middle'` or `'end'` |
+| `person(cx, cy)` | a stick figure, about 146 units tall |
+| `text(x, y, words, { size, anchor, color })` | free text, centred on `y`; `anchor` is `'start'`, `'middle'` or `'end'` |
 
-Colours: `blue`, `violet`, `green`, `amber`, `red`, `gray`. For lines and text use `C.red[0]` or `MUTE`. A shape's last
-argument can be `{ fill: 'solid' }` for a flat fill or `{ nofill: true }` for an outline.
+Every shape returns itself, so an arrow's end can be `[shape, side, along]`: `side` is `'left'`, `'right'`, `'top'` or
+`'bottom'`, `along` is 0 to 1 (.5 is the middle). That leaves the gap Excalidraw leaves. A plain `[x, y]` works too.
 
-- Stop arrows 2 px short of a shape, and leave 100 px between shapes for an arrow, 200 px if it has a label.
-- Keep text at 28 px or more.
+Colours: `blue`, `violet`, `green`, `yellow`, `orange`, `red`, `pink`, `teal`, `gray`, `black`. `color` takes one of these or
+`MUTE`. A shape's last argument can be `{ fill: 'solid' }` for a flat fill or `{ fill: 'none' }` for an outline.
+
+## Keep it looking like Excalidraw
+
+- The kit fixes line width, hatching, corners, roughness and arrowheads together. Do not change one of them, or scale one
+  part of a page: the proportions are what make it look right.
+- One font, one weight, no bold. A heading is only larger. Sizes are 20 for almost everything, 28 for a sub-heading and
+  40 for the title.
+- Words in a shape are one block at one size: the name on the first line, a few words under it. Leave empty space around
+  them.
+- Put side notes in `MUTE`, straight on the page, in lower case.
+- Leave the layout a little loose: let boxes differ in size and sit a few units off each other's line. Curve an arrow that
+  has to turn; do not build right angles.
+- Leave 90 units between shapes for an arrow, and its label's width plus 90 if it has one.
 
 ## Time it
 
@@ -70,5 +86,5 @@ argument can be `{ fill: 'solid' }` for a flat fill or `{ nofill: true }` for an
 
 The film is silent. Add music or a voice with `sound` if the person wants it.
 
-The lettering is Chalkboard, which comes with macOS. On another system install Comic Neue first, or the words fall
-back to a different width. Shapes are drawn with rough.js (MIT, `rough.LICENSE.txt`), as in Excalidraw.
+The lettering is Excalifont (SIL Open Font License, `Excalifont.LICENSE.txt`) and the shapes are drawn with rough.js (MIT,
+`rough.LICENSE.txt`), both as in Excalidraw. The font covers Latin letters; other scripts fall back to a system font.

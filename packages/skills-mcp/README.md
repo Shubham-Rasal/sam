@@ -102,8 +102,8 @@ per project.
 ## Sketch slides
 
 The `sketch-slides` skill makes Excalidraw-style slides that a pencil draws stroke by stroke, rendered with HyperFrames.
-The kit is in `skills/sketch-slides/templates/sketch`; you write the pages in `slides.js`. Its lettering is Chalkboard,
-which comes with macOS.
+The kit is in `skills/sketch-slides/templates/sketch`; you write the pages in `slides.js`. It follows
+Excalidraw's own numbers for lines, hatching, corners and arrowheads, and bundles its font, Excalifont.
 
 ## Develop
 
@@ -130,5 +130,5 @@ cancel, unknown id) on a generated clip. `npx tsx scripts/call.ts <tool> '<json>
 ## Licence
 
 MIT. Skills and code are original, except Cinetic Studio (MIT, © 2026 Leonxlnx) and the Geist font (SIL Open Font License),
-whose licences are in `skills/cinetic/templates/cinetic`, and rough.js (MIT, © 2019 Preet Shihn), whose licence is in
-`skills/sketch-slides/templates/sketch`. Stock footage and recorded sound effects are not included; `make_sfx` synthesizes a basic effect kit.
+whose licences are in `skills/cinetic/templates/cinetic`, and rough.js (MIT, © 2019 Preet Shihn) and the Excalifont font
+(SIL Open Font License, © 2024 Excalidraw), whose licences are in `skills/sketch-slides/templates/sketch`. Stock footage and recorded sound effects are not included; `make_sfx` synthesizes a basic effect kit.
