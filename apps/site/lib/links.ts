@@ -3,7 +3,7 @@ export const SITE_URL = "https://samedits.dev";
 /** Built by `pnpm --filter @sam/skills-mcp pack:site`. */
 export const MCP_URL = `${SITE_URL}/sam-mcp.tgz`;
 
-/** Mac only: installs the tools and the speech model, then adds Sam to Claude Code and Codex (public/install.sh). */
+/** Mac and Linux: installs the tools and the speech model, then adds Sam to Claude Code and Codex (public/install.sh). */
 export const INSTALL_COMMAND = `curl -fsSL ${SITE_URL}/install.sh | bash`;
 
 /** Always the newest release; the file name must stay the same in every release. */

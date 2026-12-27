@@ -18,6 +18,7 @@ import { availableParallelism, constants } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { giveWay, SAM_HOME } from './media.js';
+import { childEnv, findProgram, launch, stop as stopProgram } from './platform.js';
 
 const DIR = join(SAM_HOME, 'heavy');
 const BEAT_MS = 5_000;
@@ -106,9 +107,10 @@ async function main([cmd, ...args]: string[]) {
   return heavy(
     () =>
       new Promise<number>((res) => {
-        const p = spawn(cmd, args, { stdio: 'inherit', env: { ...process.env, SAM_HEAVY_HELD: '1' } });
+        const how = launch(/[\\/]/.test(cmd) ? cmd : (findProgram(cmd) ?? cmd));
+        const p = spawn(how.cmd, [...how.args, ...args], { stdio: 'inherit', env: { ...childEnv(), SAM_HEAVY_HELD: '1' } });
         giveWay(p.pid);
-        stop = (s) => p.kill(s);
+        stop = (s) => stopProgram(p, s);
         p.on('error', (e) => {
           process.stderr.write(`sam-heavy: ${e.message}\n`);
           res(127);

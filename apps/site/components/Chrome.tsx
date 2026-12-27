@@ -11,7 +11,7 @@ export function DownloadButton() {
       <svg width="17" height="17" viewBox="0 0 17 17" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
         <path d="M8.500 1.500v9M4.500 7l4 4 4-4M2 15h13" />
       </svg>
-      Download for Mac
+      Download the Mac app
     </a>
   );
 }
@@ -37,7 +37,7 @@ export function Nav() {
       <nav className="nav-links" aria-label="Primary">
         <Link href="/#try">Try it</Link>
         <Link href="/#agent">For your agent</Link>
-        <Link href="/#mac">For Mac</Link>
+        <Link href="/#mac">Mac app</Link>
         <Link href="/blog">Guides</Link>
         <Link href="/#faq">FAQ</Link>
       </nav>
