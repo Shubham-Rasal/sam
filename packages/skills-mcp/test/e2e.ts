@@ -236,6 +236,10 @@ const cpr: any = await rpc('tools/call', { name: 'new_project', arguments: { nam
 const cinetic = join(OUT, 'cinetic', 'work', 'cinetic');
 ok(!cpr.result?.isError && ['film.py', 'fonts/Geist.ttf', 'studio/LICENSE.txt', 'studio/scripts/stage.py', 'studio/references/catalog.json'].every((f) => existsSync(join(cinetic, f))), 'new_project copies the Cinetic kit');
 ok(!/npm install/.test(cpr.result?.content?.[0]?.text ?? 'npm install'), 'the Cinetic kit is not set up with npm');
+const mpr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'manim', root: OUT, template: 'manim-film' } });
+const manim = join(OUT, 'manim', 'work', 'manim');
+ok(!mpr.result?.isError && ['film.py', 'engine.py', 'render.py', 'requirements.txt', 'examples/jepa.py'].every((f) => existsSync(join(manim, f))), 'new_project copies the Manim kit');
+ok(/usage: render\.py/.test(execFileSync(PYTHON, ['render.py', '-h'], { cwd: manim, encoding: 'utf8' })), 'the Manim kit renderer starts');
 const skr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'sketch', root: OUT, template: 'sketch-slides' } });
 ok(!skr.result?.isError && ['index.html', 'slides.js', 'sketch.js', 'draw.js', 'font.js', 'Excalifont.woff2', 'Excalifont.LICENSE.txt', 'rough.js', 'rough.LICENSE.txt'].every((f) => existsSync(join(OUT, 'sketch', 'work', 'sketch', f))), 'new_project copies the sketch slides kit');
 const rs: any = await rpc('tools/call', { name: 'read_skill', arguments: { name: 'known-face-reel' } });
