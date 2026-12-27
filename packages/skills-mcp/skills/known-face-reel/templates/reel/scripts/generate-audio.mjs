@@ -1,11 +1,11 @@
 // node scripts/generate-audio.mjs <subject> [--only main,quote,signoff,music] [--force] [--draft] [--dry-run]
 // Script + voices from the subject file -> ElevenLabs -> public/subjects/<id>/audio/raw/*.mp3   (needs ELEVENLABS_API_KEY; spends credits)
-//   --draft    free scratch voice from macOS `say`, to time a cut before paying for the real read
+//   --draft    free scratch voice from this computer, to time a cut before paying for the real read
 //   --dry-run  print exactly what would be sent
 // Existing files are kept unless you pass --force, so a re-run never charges you twice by accident.
-import { mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { audioDir, ff, loadSubject, sh, subjectId } from "./lib.mjs";
+import { audioDir, loadSubject, speak, subjectId } from "./lib.mjs";
 
 const id = subjectId(), S = await loadSubject(id), raw = `${audioDir(id)}/raw`, has = (f) => process.argv.includes(f);
 const only = process.argv.includes("--only") ? process.argv[process.argv.indexOf("--only") + 1].split(",") : null;
@@ -27,7 +27,7 @@ for (const [name, v] of Object.entries(S.voices)) {
   const text = lines.join(" "), body = { text: `${v.direction} ${text}`, model_id: v.model };
   if (dry) { console.log(`POST /v1/text-to-speech/${v.voiceId}`, JSON.stringify(body, null, 2)); continue; }
   if (draft) {
-    await sh("say", ["-r", "215", "-o", `${raw}/.say.aiff`, text]); await ff(["-i", `${raw}/.say.aiff`, "-b:a", "160k", out]); await rm(`${raw}/.say.aiff`);
+    await speak(text, out);
   } else await writeFile(out, await call(`text-to-speech/${v.voiceId}?output_format=mp3_44100_128`, body));
   console.log(`${draft ? "draft" : "voice"} ${out}  (${text.length} characters)`);
 }

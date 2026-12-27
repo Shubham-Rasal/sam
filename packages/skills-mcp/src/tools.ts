@@ -1,5 +1,5 @@
 /** Sam's tools. Everything runs on this computer; long work answers with an MCP task. */
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, mkdtempSync, rmSync, copyFileSync, cpSync } from 'node:fs';
+import { existsSync, linkSync, mkdirSync, readFileSync, readdirSync, statSync, symlinkSync, writeFileSync, mkdtempSync, rmSync, copyFileSync, cpSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, extname, join } from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/server';
@@ -12,18 +12,21 @@ import { makeSfx } from './sfx.js';
 import { EFFECTS, makeScore } from './score.js';
 import { analyze, stillsSheet } from './analyze.js';
 import { updateStatus } from './update.js';
-import { AUDIO_EXT, bins, expand, loudness, need, probe, run, SAM_HOME, SKILLS_DIR, TO_JPEG, VIDEO_EXT, whisperModel } from './media.js';
+import { AUDIO_EXT, bins, expand, loudness, need, probe, python, run, SAM_HOME, SKILLS_DIR, TO_JPEG, VIDEO_EXT, whisperModel } from './media.js';
+import { installCommands, videosDir } from './platform.js';
 import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
 import { loudestStretch } from './sync.js';
 import { errorResult, runJob, type CallToolResult } from './tasks.js';
 
 const OVERLAY_KIT = join(SKILLS_DIR, 'explainer-graphics', 'templates', 'overlay_kit.py');
 /** Whole starter projects that new_project can put in work/: template name -> folder it becomes. */
-const TEMPLATES = { 'known-face-reel': 'reel', cinetic: 'cinetic', 'sketch-slides': 'sketch' } as const;
+const TEMPLATES = { 'known-face-reel': 'reel', cinetic: 'cinetic', 'manim-film': 'manim', 'sketch-slides': 'sketch', 'comic-ink': 'comic-ink' } as const;
 const TEMPLATE_START = {
   'known-face-reel': 'Read its README.md, then npm install there.',
   cinetic: 'Set up its Python environment as the cinetic skill says.',
+  'manim-film': 'Set up its Python environment as the manim-film skill says.',
   'sketch-slides': 'Write your pages in slides.js as the sketch-slides skill says; there is nothing to install.',
+  'comic-ink': 'Edit film.py, then run it with Python to write hf/. There is nothing to install.',
 } as const;
 
 /** How far a music bed sits under a voice unless asked otherwise, dB. */
@@ -41,6 +44,20 @@ const exists = (p: string) => {
   if (!existsSync(f)) throw new Error(`Not found: ${f}`);
   return f;
 };
+
+/** Put a clip in the project without copying it. Windows allows symlinks only in Developer Mode, and hard links only on one drive. */
+function linkClip(clip: string, link: string): string {
+  if (existsSync(link)) return link;
+  for (const make of [symlinkSync, linkSync]) {
+    try {
+      make(clip, link);
+      return link;
+    } catch (e) {
+      if (process.platform !== 'win32') throw e;
+    }
+  }
+  return clip;
+}
 
 function readWords(p: string): Word[] {
   const j = JSON.parse(readFileSync(exists(p), 'utf8'));
@@ -80,7 +97,7 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Sam: what is installed',
       description:
-        'Which editing tools are installed on this computer (ffmpeg, whisper-cli and its model, hyperframes), where clips live, and the command to install anything missing. Call it first in a session, or when a tool says something is missing.',
+        'Which editing tools are installed on this computer (ffmpeg, whisper-cli and its model, hyperframes, Python and the command that runs it), where clips live, and the command to install anything missing. Call it first in a session, or when a tool says something is missing.',
       inputSchema: z.object({}),
       annotations: { readOnlyHint: true },
     },
@@ -92,27 +109,30 @@ export function registerTools(mcp: McpServer) {
       };
       const ff = bins.ffmpeg();
       const filters = ff ? (await run(ff, ['-hide_banner', '-filters'], { allowFail: true })).stdout : '';
+      const encoders = ff ? (await run(ff, ['-hide_banner', '-encoders'], { allowFail: true })).stdout : '';
       const s = {
         sam: updateStatus(),
-        ffmpeg: { path: ff, version: await ver(ff, ['-version'], /ffmpeg version (\S+)/), libass: / ass /.test(filters), drawtext: / drawtext /.test(filters) },
+        platform: process.platform,
+        ffmpeg: { path: ff, version: await ver(ff, ['-version'], /ffmpeg version (\S+)/), libass: / ass /.test(filters), drawtext: / drawtext /.test(filters), x264: / libx264 /.test(encoders) },
         ffprobe: { path: bins.ffprobe() },
         whisper: { path: bins.whisper(), model: whisperModel() },
+        python: await python(),
         hyperframes: { path: bins.hyperframes(), version: await ver(bins.hyperframes(), ['--version'], /(\d+\.\d+\.\d+)/) },
         clips: clipsFolder(),
         samHome: SAM_HOME,
-        heavy: { command: `node ${join(import.meta.dirname, 'heavy.js')}`, use: 'put before a long ffmpeg, whisper-cli, hyperframes or remotion command', atOnce: SLOTS },
+        heavy: { command: `node "${join(import.meta.dirname, 'heavy.js')}"`, use: 'put before a long ffmpeg, whisper-cli, hyperframes or remotion command', atOnce: SLOTS },
       };
       const fixes: string[] = [];
-      if (!s.ffmpeg.path || !s.ffprobe.path) fixes.push('brew install ffmpeg');
-      if (!s.whisper.path) fixes.push('brew install whisper-cpp');
-      if (!s.whisper.model)
-        fixes.push(
-          `mkdir -p ${SAM_HOME}/models && curl -L -o ${SAM_HOME}/models/ggml-large-v3-turbo-q5_0.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-large-v3-turbo-q5_0.bin   (or set SAM_WHISPER_MODEL)`,
-        );
-      if (!s.hyperframes.path) fixes.push('npm install -g hyperframes   (motion graphics, captions and overlays)');
+      const install = installCommands();
+      if (!s.ffmpeg.path || !s.ffprobe.path) fixes.push(install.ffmpeg);
+      else if (!s.ffmpeg.x264) fixes.push(`${install.ffmpeg}   (the ffmpeg here cannot write H.264, which every cut and export needs)`);
+      if (!s.whisper.path) fixes.push(install.whisper);
+      if (!s.whisper.model) fixes.push(`${install.model}   (574 MB; or set SAM_WHISPER_MODEL)`);
+      if (!s.python) fixes.push(`${install.python}   (the graphics and captions scripts)`);
+      if (!s.hyperframes.path) fixes.push(`${install.hyperframes}   (motion graphics, captions and overlays)`);
       if (!s.clips) fixes.push(`Ask where their clips are and pass it to set_clips_folder.`);
       return text(
-        JSON.stringify(s, null, 1) + (fixes.length ? `\n\nTo fix (show these to the person; do not run downloads without asking):\n- ${fixes.join('\n- ')}` : '\n\nEverything is installed.'),
+        JSON.stringify(s, null, 1) + (fixes.length ? `\n\nTo fix${process.platform === 'win32' ? ' (PowerShell commands)' : ''} (show these to the person; do not run downloads without asking):\n- ${fixes.join('\n- ')}` : '\n\nEverything is installed.'),
         { ...s, fixes },
       );
     },
@@ -202,24 +222,20 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Start a project folder',
       description:
-        'Create a project folder that keeps everything for one video together: source/ (links to the original clips, never copies), work/ (transcripts, cuts, composition), exports/ (finished renders). Keep this folder and the sources with every finished render.',
+        'Create a project folder that keeps everything for one video together: source/ (links to the original clips, never copies; on Windows a clip on another drive stays where it is), work/ (transcripts, cuts, composition), exports/ (finished renders). Keep this folder and the sources with every finished render.',
       inputSchema: z.object({
         name: z.string().regex(/^[\w .-]+$/).describe('Short folder name, e.g. "rsa-explainer"'),
         sources: z.array(z.string()).default([]).describe('The clips this video is made from. Leave out for a film made from scratch (motion-film).'),
-        root: z.string().optional().describe('Where to create it. Default: a sam/ folder next to the first source, or ~/Movies/sam when there is no source.'),
-        template: z.enum(Object.keys(TEMPLATES) as [keyof typeof TEMPLATES]).optional().describe('Start from a ready-made project: "known-face-reel" puts the Remotion reel in work/reel, "cinetic" puts the Cinetic film kit in work/cinetic, "sketch-slides" puts the hand-drawn slide kit in work/sketch (read that skill first). An existing copy is left alone.'),
+        root: z.string().optional().describe('Where to create it. Default: a sam/ folder next to the first source, or a sam/ folder in their Movies folder (Videos on Windows and Linux) when there is no source.'),
+        template: z.enum(Object.keys(TEMPLATES) as [keyof typeof TEMPLATES]).optional().describe('Start from a ready-made project: "known-face-reel" puts the Remotion reel in work/reel, "cinetic" puts the Cinetic film kit in work/cinetic, "manim-film" puts the Manim kit in work/manim, "sketch-slides" puts the hand-drawn slide kit in work/sketch, "comic-ink" puts the inked comic kit in work/comic-ink (read that skill first). An existing copy is left alone.'),
       }),
     },
     async ({ name, sources, root, template }) => {
       const srcs = sources.map(exists);
-      const base = root ? expand(root) : srcs.length ? join(dirname(srcs[0]), 'sam') : expand('~/Movies/sam');
+      const base = root ? expand(root) : srcs.length ? join(dirname(srcs[0]), 'sam') : join(videosDir(), 'sam');
       const dir = join(base, name);
       for (const d of ['source', 'work', 'exports']) mkdirSync(join(dir, d), { recursive: true });
-      const linked = srcs.map((s) => {
-        const l = join(dir, 'source', basename(s));
-        if (!existsSync(l)) symlinkSync(s, l);
-        return l;
-      });
+      const linked = srcs.map((s) => linkClip(s, join(dir, 'source', basename(s))));
       const pj = join(dir, 'project.json');
       const prev = existsSync(pj) ? JSON.parse(readFileSync(pj, 'utf8')) : {};
       writeFileSync(pj, JSON.stringify({ name, created: prev.created ?? new Date().toISOString(), sources: srcs, versions: prev.versions ?? [] }, null, 1));

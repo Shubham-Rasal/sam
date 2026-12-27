@@ -5,18 +5,24 @@
  *
  *   npm run build && npm test
  *
- * Needs ffmpeg, whisper-cli + a model, and macOS `say` to make a talking test clip.
+ * Needs ffmpeg, whisper-cli + a model, Python 3, HyperFrames, and a computer voice to make a talking test clip
+ * (built in on a Mac and Windows; espeak-ng on Linux).
  */
 import { spawn, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
+// @ts-expect-error plain JavaScript from the reel template; using it here tests it on every system
+import { speak } from '../skills/known-face-reel/templates/reel/scripts/lib.mjs';
+import { childEnv } from '../src/platform.js';
 
 const OUT = join(import.meta.dirname, 'out');
 const SERVER = ['dist/index.js'];
+// The test runs ffmpeg and Python by name, and finds them where Sam does.
+Object.assign(process.env, childEnv());
 let failures = 0;
 const ok = (cond: unknown, msg: string) => {
   console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`);
@@ -27,8 +33,8 @@ const ok = (cond: unknown, msg: string) => {
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 const clip = join(OUT, 'talk.mp4');
-execFileSync('say', ['-o', join(OUT, 'v.aiff'), 'The one thing that changes everything is frequency. You know why? Because you are providing value to the buyer.']);
-execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-i', join(OUT, 'v.aiff'),
+await speak('The one thing that changes everything is frequency. You know why? Because you are providing value to the buyer.', join(OUT, 'v.mp3'));
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-i', join(OUT, 'v.mp3'),
   '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', clip]);
 
 // ---------------------------------------------------------------- skills, via the SDK client
@@ -60,6 +66,8 @@ console.log('     tools:', tools.join(', '));
 ok(tools.includes('cut_video') && tools.includes('transcribe'), 'lists tools');
 const st: any = await c.callTool({ name: 'sam_status', arguments: {} });
 ok(!st.isError && st.structuredContent?.ffmpeg?.path, 'sam_status');
+const PYTHON = st.structuredContent?.python?.command;
+ok(PYTHON, `sam_status names the Python command (${PYTHON})`);
 await c.close();
 
 // ---------------------------------------------------------------- tasks, raw JSON-RPC like Claude Code
@@ -197,7 +205,20 @@ writeFileSync(join(OUT, 'mint.jpg'), Buffer.from(col.result.content.find((x: any
 const px = execFileSync('ffmpeg', ['-v', 'error', '-i', join(OUT, 'mint.jpg'), '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
 ok([0x7f, 0xe3, 0xbe].every((v, i) => Math.abs(px[i] - v) <= 6), `view_frames keeps HD colours (${[...px].join(',')})`);
 const np: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'p', root: OUT, sources: [clip] } });
+ok((np.result?.structuredContent?.sources ?? []).length === 1 && existsSync(np.result.structuredContent.sources[0]), 'new_project links the clip');
 ok(!np.result?.isError && existsSync(join(OUT, 'p', 'work', 'overlay_kit.py')), 'new_project includes the graphics kit');
+// The kit, on the cut made above, with text that an old Windows code page cannot hold.
+const edit = join(OUT, 'p', 'work', 'build.py');
+writeFileSync(edit, `from overlay_kit import Film
+f = Film(${JSON.stringify(cutOut.replace(/\.mp4$/, '.edit.json'))}, 'hf')
+f.title('t1', 0.2, '\u00e9l\u00e8ve \u2192 \u65e5\u672c')
+f.captions()
+f.write()
+print('\u2192 \u65e5\u672c')
+`, 'utf8');
+const built = execFileSync(PYTHON, ['build.py'], { cwd: join(OUT, 'p', 'work'), encoding: 'utf8' });
+const page = join(OUT, 'p', 'work', 'hf', 'index.html');
+ok(existsSync(page) && built.includes('\u2192 \u65e5\u672c') && readFileSync(join(OUT, 'p', 'work', 'hf', 'compositions', 't1.html'), 'utf8').includes('\u65e5'), 'the graphics kit builds a page with any text in it');
 const np0: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'scratch', root: OUT } });
 ok(!np0.result?.isError && existsSync(join(OUT, 'scratch', 'project.json')), 'new_project works with no sources');
 const reel = join(OUT, 'reel', 'work', 'reel');
@@ -215,11 +236,22 @@ const cpr: any = await rpc('tools/call', { name: 'new_project', arguments: { nam
 const cinetic = join(OUT, 'cinetic', 'work', 'cinetic');
 ok(!cpr.result?.isError && ['film.py', 'fonts/Geist.ttf', 'studio/LICENSE.txt', 'studio/scripts/stage.py', 'studio/references/catalog.json'].every((f) => existsSync(join(cinetic, f))), 'new_project copies the Cinetic kit');
 ok(!/npm install/.test(cpr.result?.content?.[0]?.text ?? 'npm install'), 'the Cinetic kit is not set up with npm');
+const mpr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'manim', root: OUT, template: 'manim-film' } });
+const manim = join(OUT, 'manim', 'work', 'manim');
+ok(!mpr.result?.isError && ['film.py', 'engine.py', 'render.py', 'requirements.txt', 'examples/jepa.py'].every((f) => existsSync(join(manim, f))), 'new_project copies the Manim kit');
+ok(/usage: render\.py/.test(execFileSync(PYTHON, ['render.py', '-h'], { cwd: manim, encoding: 'utf8' })), 'the Manim kit renderer starts');
 const skr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'sketch', root: OUT, template: 'sketch-slides' } });
 ok(!skr.result?.isError && ['index.html', 'slides.js', 'sketch.js', 'draw.js', 'font.js', 'Excalifont.woff2', 'Excalifont.LICENSE.txt', 'rough.js', 'rough.LICENSE.txt'].every((f) => existsSync(join(OUT, 'sketch', 'work', 'sketch', f))), 'new_project copies the sketch slides kit');
+const ipr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'ink', root: OUT, template: 'comic-ink' } });
+const ink = join(OUT, 'ink', 'work', 'comic-ink');
+ok(!ipr.result?.isError && ['film.py', 'ink_kit.py', 'ink_runtime.js', 'examples/snip.py'].every((f) => existsSync(join(ink, f))), 'new_project copies the comic-ink kit');
+for (const f of ['film.py', 'examples/snip.py', 'examples/gaps.py', 'examples/duck_edit.py']) execFileSync(PYTHON, [f], { cwd: ink, encoding: 'utf8' });
+ok(['hf', 'hf-snip', 'hf-gaps', 'hf-duck'].every((d) => JSON.parse(readFileSync(join(ink, d, 'cues.json'), 'utf8')).cues.length > 5), 'the comic-ink starter and examples write their films and cues');
+const inkCheck: any = await asTask('check_composition', { dir: join(ink, 'hf') });
+ok(/ok: true/.test(JSON.stringify(inkCheck.final ?? inkCheck.inline ?? '')), 'and the starter passes the layout check');
 const rs: any = await rpc('tools/call', { name: 'read_skill', arguments: { name: 'known-face-reel' } });
 const rt: string = rs.result?.content?.[0]?.text ?? '';
-ok(rt.includes('templates/reel/') && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
+ok(rt.includes(join('templates', 'reel') + sep) && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
 
 // cancel: start an export and cancel it at once
 const ex = await rpc('tools/call', { name: 'export_for', arguments: { path: cutOut, platform: 'youtube', out: join(OUT, 'yt.mp4') } });
@@ -233,9 +265,9 @@ const unk = await rpc('tasks/get', { taskId: 'nope' });
 ok(unk.error?.code === -32602, 'unknown task id -> -32602');
 
 // two sessions share one place: the second waits, says so, then runs
-const slow = spawn('node', ['dist/heavy.js', 'sleep', '3'], { env: { ...process.env, SAM_HEAVY_SLOTS: '1' }, stdio: 'ignore' });
+const slow = spawn('node', ['dist/heavy.js', 'node', '-e', 'setTimeout(() => {}, 3000)'], { env: { ...process.env, SAM_HEAVY_SLOTS: '1' }, stdio: 'ignore' });
 await new Promise((s) => setTimeout(s, 700));
-const second = spawn('node', ['dist/heavy.js', 'echo', 'my turn'], { env: { ...process.env, SAM_HEAVY_SLOTS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+const second = spawn('node', ['dist/heavy.js', 'node', '-e', 'console.log("my turn")'], { env: { ...process.env, SAM_HEAVY_SLOTS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
 let said = '';
 second.stdout.on('data', (d) => (said += d));
 second.stderr.on('data', (d) => (said += d));
@@ -246,7 +278,11 @@ ok(/waiting, 1 job\(s\) ahead[\s\S]*my turn/.test(said) && slow.exitCode === 0, 
 const long = join(OUT, 'long.mp4');
 const longOut = join(OUT, 'abandoned.mp4');
 execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-stream_loop', '60', '-i', clip, '-c', 'copy', long]);
-const encoding = () => execFileSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').some((l) => /^\S*ffmpeg /.test(l) && l.includes(longOut));
+const running = () =>
+  process.platform === 'win32'
+    ? execFileSync('powershell.exe', ['-NoProfile', '-Command', "(Get-CimInstance Win32_Process -Filter \"Name = 'ffmpeg.exe'\").CommandLine"], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n')
+    : execFileSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').filter((l) => /^\S*ffmpeg /.test(l));
+const encoding = () => running().some((l) => l.includes(longOut));
 const until = async (want: boolean, s: number) => {
   for (const end = Date.now() + s * 1000; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (encoding() === want) return true;
   return false;

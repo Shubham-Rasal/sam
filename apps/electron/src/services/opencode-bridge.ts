@@ -11,6 +11,7 @@ import { randomUUID } from 'node:crypto';
 import { ipcMain } from 'electron';
 import type { BrowserWindow } from 'electron';
 import { hybridSearch, getAssetByPath, getTranscriptsForAsset } from '../database';
+import { cachedMediaResult } from './media-result-cache';
 import { detectSilenceRegions, measureSilenceLevel, type SilenceRegion } from './silence-detection';
 import { transcribeMediaFileRange } from './transcribe-media-range';
 import { getMediaDurationSec } from './video-understanding-service';
@@ -379,13 +380,15 @@ async function handleFindSilentSections(
   if (!mediaPath) throw new Error('path required');
   if (!fs.existsSync(mediaPath)) throw new Error(`File not found: ${mediaPath}`);
   const d = opts?.minSilenceDurationSec ?? 0.5;
-  const noise = opts?.noiseDb ?? (await measureSilenceLevel('ffmpeg', mediaPath));
-  const sections = await detectSilenceRegions('ffmpeg', {
-    filePath: mediaPath,
-    minSilenceDuration: d,
-    noiseThresholdDb: noise,
+  return cachedMediaResult('silence', mediaPath, [d, opts?.noiseDb ?? 'measured'], async () => {
+    const noise = opts?.noiseDb ?? (await measureSilenceLevel('ffmpeg', mediaPath));
+    const sections = await detectSilenceRegions('ffmpeg', {
+      filePath: mediaPath,
+      minSilenceDuration: d,
+      noiseThresholdDb: noise,
+    });
+    return { path: mediaPath, minSilenceDurationSec: d, noiseDb: noise, sections };
   });
-  return { path: mediaPath, minSilenceDurationSec: d, noiseDb: noise, sections };
 }
 
 async function handleTranscribe(

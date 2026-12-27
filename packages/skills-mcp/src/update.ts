@@ -55,7 +55,7 @@ export function checkForUpdate(): void {
     if (existsSync(LOG) && Date.now() - statSync(LOG).mtimeMs < 3600_000) return;
     mkdirSync(APP, { recursive: true });
     writeFileSync(LOG, 'checking\n');
-    const child = spawn(process.execPath, [join(import.meta.dirname, 'fetch-update.js')], { detached: true, stdio: 'ignore' });
+    const child = spawn(process.execPath, [join(import.meta.dirname, 'fetch-update.js')], { detached: true, stdio: 'ignore', windowsHide: true });
     child.on('error', () => {});
     child.unref();
   } catch {

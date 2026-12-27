@@ -7,7 +7,8 @@ const [id, name] = process.argv.slice(2), from = process.argv.includes("--from")
 if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(id ?? "") || !name || name.startsWith("--")) { console.error('usage: npm run new -- <kebab-id> "<Full Name>" [--from <subject>]'); process.exit(1); }
 if (existsSync(`src/subjects/${id}.ts`)) { console.error(`src/subjects/${id}.ts already exists`); process.exit(1); }
 
-let ts = await readFile(`src/subjects/${from}.ts`, "utf8");
+// Windows line endings (a git checkout or an editor there adds them) would hide the preflight block from the match below.
+let ts = (await readFile(`src/subjects/${from}.ts`, "utf8")).replaceAll("\r\n", "\n");
 const srcName = ts.match(/^  name: "([^"]+)"/m)[1], q = JSON.stringify;
 ts = ts.replace(/^  id: "[^"]+"/m, `  id: ${q(id)}`).replace(/^  name: "[^"]+"/m, `  name: ${q(name)}`);
 // blank the editorial gate: `npm run check` stays red until a human has answered it

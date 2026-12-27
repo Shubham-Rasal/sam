@@ -31,9 +31,12 @@ The per-agent setup commands are in `lib/agents.ts`.
 - `public/media/work.mp4` and `work.webp`: the homepage demo film and its poster. It loops muted and plays from the start on "Watch with sound". The talking clip is from Alex Hormozi's [The Fastest Way to Build Confidence](https://www.youtube.com/watch?v=s-UogE5qbYw); it belongs to its owner and is not covered by this repo's MIT license.
 - `public/media/demo.mp4` and `demo.webp`: the earlier walkthrough. Nothing links to it.
 - `public/media/take.mp4`, `cut.mp4`, `trim.mp4`, `drip.mp4`, with `take.webp` and `cut.webp` posters: vertical example clips for "Try asking" and the before/after. Their caption timings are in `lib/captions.ts`.
+- `public/media/jepa-sam.mp4` and `jepa-plain.mp4`, with `.webp` posters: the pair in "Samples by skill". Same request and model, one try each, with and without Sam. 960x540, 10 s; the two must stay the same length because they play in step (`components/Versus.tsx`).
+- `public/media/ink-snip.mp4`, `ink-gaps.mp4` and `ink-duck.mp4`, with `.webp` posters: the comic-ink films in "Samples by skill" (`components/Films.tsx`). 540x960. Their scripts are in `packages/skills-mcp/skills/comic-ink/templates/comic-ink/examples`.
 - `public/images/editor.webp`: Mac app screenshot (from `editor.png`).
 - `public/images/og.png`: 1200x630 share image.
 
+- `public/sam-duck.svg`: the large duck on the demo film and in the closing panel. It blinks now and then. `public/sam-transition.svg` is the header version, which plays the reveal once.
 - `public/landscapes/`: photos behind the hero (`field`), "Sam works on your computer" (`night`) and the closing panel (`dusk`), each with a `-small` copy for phones. CC0, from Wikimedia Commons: [field](https://commons.wikimedia.org/wiki/File:Golden_meadow_in_the_mountains_(Unsplash).jpg) by Keghan Crossland, [night](https://commons.wikimedia.org/wiki/File:Stars_over_the_mountain_(Unsplash).jpg) by Aperture Vintage, [dusk](https://commons.wikimedia.org/wiki/File:Pink_sunset_over_a_river_town_(Unsplash).jpg) by MontyLov.
 - `app/fonts/AlloVariable.woff2`: Allo Variable by Josh Puckett, cut down for the web. SIL Open Font License, in `app/fonts/OFL.txt`.
 

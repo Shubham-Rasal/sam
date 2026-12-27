@@ -54,7 +54,7 @@ export function migrateTextClipToPreviewLayout(tc: TextClip): TextClip {
     Number.isFinite(tc.previewY);
   const sc = tc.previewScale != null && tc.previewScale > 0 ? tc.previewScale : 1;
   if (has) {
-    return { ...tc, previewScale: sc };
+    return tc.previewScale === sc ? tc : { ...tc, previewScale: sc };
   }
   const anchor = legacyTextClipAnchorPercent(tc);
   return { ...tc, previewX: anchor.x, previewY: anchor.y, previewScale: sc };

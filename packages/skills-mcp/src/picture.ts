@@ -7,7 +7,7 @@
  */
 import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
 import { tmpdir } from 'node:os';
 import { AUDIO_EXT, need, probe, run, SAM_HOME } from './media.js';
 
@@ -17,6 +17,12 @@ const CODE = /\.(html?|m?js|cjs|css|json|svg)$/i;
 const NOT_DRAWN = /\.(py|pyc|md|sh|log)$/i;
 /** Scripts that move volume or read sound: a 1 fps render would sample them too coarsely, or the picture follows the sound. */
 const SOUND_IN_CODE = /volume|AudioContext|createAnalyser|fx-chain|(querySelector|getElementsByTagName)\w*\(\s*["'`]audio/i;
+
+/** Between two Windows drives there is no relative path, only the full one. */
+const outside = (root: string, path: string) => {
+  const r = relative(root, path);
+  return r.startsWith('..') || isAbsolute(r);
+};
 
 /** A hash of what the film looks like, or undefined when sound and picture cannot be told apart for certain. */
 export async function pictureKey(dir: string, out: string, settings: unknown): Promise<string | undefined> {
@@ -45,10 +51,10 @@ export async function pictureKey(dir: string, out: string, settings: unknown): P
     // Libraries mention volume for their own reasons; only the composition's own code can automate it.
     if (!/gsap|\.min\.js$/i.test(basename(f)) && SOUND_IN_CODE.test(t)) return undefined;
     // Files outside the project are not hashed.
-    for (const m of t.matchAll(/["'(](?:file:\/\/)?(\/(?:Users|home|private|tmp|var|Volumes)\/[^"')\n]*)/g))
-      if (relative(root, m[1]).startsWith('..')) return undefined;
+    for (const m of t.matchAll(/["'(](?:file:\/\/\/?)?(\/(?:Users|home|private|tmp|var|Volumes)\/[^"')\n]*|[A-Za-z]:[\\/][^"')\n]*)/g))
+      if (outside(root, m[1])) return undefined;
     for (const m of t.matchAll(/["'(]((?:\.\.\/)+[^"')\s]*)/g))
-      if ([dirname(f), root].every((from) => relative(root, resolve(from, m[1])).startsWith('..'))) return undefined;
+      if ([dirname(f), root].every((from) => outside(root, resolve(from, m[1])))) return undefined;
   }
   const drawnText = [...code.values()].join('\n');
   const h = createHash('sha256').update(JSON.stringify(settings));

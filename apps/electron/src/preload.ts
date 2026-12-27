@@ -100,14 +100,9 @@ const agentChatApi: AgentChatApi = {
     getVideoDuration: (filePath: string) =>
       ipcRenderer.invoke('video:getDuration', filePath),
 
-    /** Downsampled waveform peaks (main process FFmpeg + disk cache). */
-    getWaveformPeaks: (payload: {
-      filePath: string;
-      trimStartSec: number;
-      trimEndSecExclusive: number;
-      timelineDurationSec: number;
-      barCount: number;
-    }) => ipcRenderer.invoke('audio:getWaveformPeaks', payload) as Promise<number[]>,
+    /** Loudness of one two-minute part of a file (main process FFmpeg + disk cache). */
+    getWaveformChunk: (payload: { filePath: string; index: number }) =>
+      ipcRenderer.invoke('audio:getWaveformChunk', payload) as Promise<Float32Array>,
 
     /** Detect silence regions in a media file using ffmpeg silencedetect. */
     detectSilence: (payload: {
@@ -324,6 +319,14 @@ const agentChatApi: AgentChatApi = {
         aspectRatio?: string;
         mediaPaths?: string[];
       }) => ipcRenderer.invoke('editor:spec:sync', payload),
+
+      /** Playhead and selection only: these change many times a second, the edit does not. */
+      syncPlayhead: (payload: {
+        currentTime: number;
+        selectedClipId?: string | null;
+        selectedTrackId?: string | null;
+        selectedClipIds?: string[];
+      }) => ipcRenderer.invoke('editor:playhead:sync', payload),
 
       selectOutputPath: (name?: string) =>
         ipcRenderer.invoke('editor:selectOutputPath', name),

@@ -7,6 +7,8 @@ import {
   Video,
   Audio,
   Img,
+  OffthreadVideo,
+  getRemotionEnvironment,
   interpolate,
 } from 'remotion';
 import { TransitionSeries, linearTiming, type TransitionPresentation } from '@remotion/transitions';
@@ -138,6 +140,23 @@ function presentationForType(type: TransitionType, width: number, height: number
 const transitionPresentationForType = (type: TransitionType, width: number, height: number) =>
   presentationForType(type, width, height) as TransitionPresentation<Record<string, unknown>>;
 
+/**
+ * The export takes each frame straight from the file, which is exact and much faster than waiting for
+ * a player in the page to seek. The preview plays the file.
+ */
+const ClipVideo: React.FC<{
+  src: string;
+  trimBefore: number;
+  playbackRate: number;
+  muted: boolean;
+  style: React.CSSProperties;
+}> = (props) =>
+  getRemotionEnvironment().isRendering ? (
+    <OffthreadVideo {...props} />
+  ) : (
+    <Video {...props} acceptableTimeShiftInSeconds={0.5} />
+  );
+
 interface ClipVideoInnerProps {
   clip: Clip;
   width: number;
@@ -153,12 +172,11 @@ const ClipVideoInner: React.FC<ClipVideoInnerProps> = ({ clip, width, height }) 
     // Never plays sound: all audio comes from `audioClips`, so muting or deleting it works.
     // The surrounding Sequence ends the clip; `trimAfter` counts source frames before speed is
     // applied and would cut a sped-up or slowed-down clip at the wrong place.
-    <Video
+    <ClipVideo
       src={src}
       trimBefore={Math.round(clip.start * FPS)}
       playbackRate={clip.speed != null && clip.speed > 0 ? clip.speed : 1}
       muted
-      acceptableTimeShiftInSeconds={0.5}
       style={{ width, height, objectFit: 'contain' }}
     />
   );
@@ -281,8 +299,8 @@ function renderVideoTrackClips(
   clips: Clip[],
   width: number,
   height: number
-): React.ReactNode[] {
-  const out: React.ReactNode[] = [];
+): TimedNode[] {
+  const out: TimedNode[] = [];
   let i = 0;
   while (i < clips.length) {
     const chain: Clip[] = [clips[i]!];
@@ -305,18 +323,27 @@ function renderVideoTrackClips(
 
     if (chain.length === 1) {
       const c = chain[0]!;
-      out.push(<SingleVideoClipSequence key={c.id} clip={c} width={width} height={height} endFade={endFade} />);
+      out.push({
+        ...clipFrameRange(c),
+        node: <SingleVideoClipSequence key={c.id} clip={c} width={width} height={height} endFade={endFade} />,
+      });
       i += 1;
     } else {
-      out.push(
-        <VideoClipChain
-          key={`chain-${chain[0]!.id}`}
-          clips={chain}
-          width={width}
-          height={height}
-          endFade={endFade}
-        />
-      );
+      const { from } = clipFrameRange(chain[0]!);
+      const end = clipFrameRange(last);
+      out.push({
+        from,
+        duration: end.from + end.duration - from,
+        node: (
+          <VideoClipChain
+            key={`chain-${chain[0]!.id}`}
+            clips={chain}
+            width={width}
+            height={height}
+            endFade={endFade}
+          />
+        ),
+      });
       i = j + 1;
     }
   }
@@ -615,46 +642,83 @@ interface MainCompositionProps {
   mediaBaseUrl?: string | null;
 }
 
+/**
+ * Only what plays near the current frame is mounted, a few seconds at a time. A long edit has more
+ * than a thousand clips and captions, and evaluating all of them on every frame made the export of a
+ * 15-minute video several times slower than the picture itself needs.
+ */
+const WINDOW_FRAMES = FPS * 3;
+
+/** Does [from, from + duration) play, or load ahead, during window number `index`? */
+export function isInFrameWindow(from: number, duration: number, index: number): boolean {
+  return from + duration > index * WINDOW_FRAMES && from - PREMOUNT_FRAMES < (index + 1) * WINDOW_FRAMES;
+}
+
+interface TimedNode {
+  from: number;
+  duration: number;
+  node: React.ReactNode;
+}
+
+const WindowedNodes = React.memo(function WindowedNodes({ items }: { items: TimedNode[] }) {
+  const index = Math.floor(useCurrentFrame() / WINDOW_FRAMES);
+  const visible = useMemo(
+    () => items.filter((it) => isInFrameWindow(it.from, it.duration, index)).map((it) => it.node),
+    [items, index]
+  );
+  return <>{visible}</>;
+});
+
 export const MainComposition: React.FC<MainCompositionProps> = ({ spec, workspaceFolder, exportAudioGain = 1, mediaBaseUrl }) => {
   const { width, height } = useVideoConfig();
-  const videoTracks = getVideoTracksCompositionOrder(spec).filter((t) => !t.hidden);
-  const audioClips = spec.audioClips ?? [];
 
-  const videoContent = (
-    <>
-      {videoTracks.flatMap((track) => {
-        const clips = getClipsForTrack(spec, track.id);
-        return renderVideoTrackClips(clips, width, height);
-      })}
-    </>
+  const videoItems = useMemo(
+    () =>
+      getVideoTracksCompositionOrder(spec)
+        .filter((t) => !t.hidden)
+        .flatMap((track) => renderVideoTrackClips(getClipsForTrack(spec, track.id), width, height)),
+    [spec, width, height]
+  );
+
+  const audioItems = useMemo(
+    () =>
+      (spec.audioClips ?? []).map((audioClip): TimedNode => ({
+        ...toFrameRange(audioClip.start, audioClip.end),
+        node: (
+          <AudioClipSequence key={audioClip.id} audioClip={audioClip} spec={spec} exportAudioGain={exportAudioGain} />
+        ),
+      })),
+    [spec, exportAudioGain]
+  );
+
+  const textItems = useMemo(
+    () =>
+      getTextTracks(spec)
+        .filter((t) => !t.hidden)
+        .flatMap((track) =>
+          getTextClipsForTrack(spec, track.id).map((tc): TimedNode => {
+            const { from, duration } = toFrameRange(tc.start, tc.end);
+            return {
+              from,
+              duration,
+              node: (
+                <Sequence key={`text-${tc.id}`} from={from} durationInFrames={duration} name={`TextClip ${tc.id}`}>
+                  <TextClipLayer tc={tc} durationInFrames={duration} spec={spec} />
+                </Sequence>
+              ),
+            };
+          })
+        ),
+    [spec]
   );
 
   return (
     <MediaBaseUrlContext.Provider value={mediaBaseUrl ?? null}>
     <AbsoluteFill style={{ backgroundColor: '#000' }}>
       <ProjectFontFaces workspaceFolder={workspaceFolder} spec={spec} />
-      {videoContent}
-
-      {audioClips.map((audioClip) => (
-        <AudioClipSequence key={audioClip.id} audioClip={audioClip} spec={spec} exportAudioGain={exportAudioGain} />
-      ))}
-
-      {getTextTracks(spec).filter((t) => !t.hidden).flatMap((track) =>
-        getTextClipsForTrack(spec, track.id).map((tc) => {
-          const { from: fromFrame, duration: durationInFrames } = toFrameRange(tc.start, tc.end);
-
-          return (
-            <Sequence
-              key={`text-${tc.id}`}
-              from={fromFrame}
-              durationInFrames={durationInFrames}
-              name={`TextClip ${tc.id}`}
-            >
-              <TextClipLayer tc={tc} durationInFrames={durationInFrames} spec={spec} />
-            </Sequence>
-          );
-        })
-      )}
+      <WindowedNodes items={videoItems} />
+      <WindowedNodes items={audioItems} />
+      <WindowedNodes items={textItems} />
     </AbsoluteFill>
     </MediaBaseUrlContext.Provider>
   );

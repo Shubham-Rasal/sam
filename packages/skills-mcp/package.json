@@ -7,7 +7,9 @@
     "build": "tsc -p .",
     "dev": "tsx src/index.ts",
     "start": "node dist/index.js",
-    "test": "tsx test/picture.ts && tsx test/update.ts && tsx test/e2e.ts",
+    "test": "tsx test/platform.ts && tsx test/picture.ts && tsx test/update.ts && tsx test/e2e.ts",
+    "test:platform": "tsx test/platform.ts",
+    "test:update": "tsx test/update.ts",
     "pack:site": "node scripts/pack.mjs",
     "typecheck": "tsc -p . --noEmit"
   },

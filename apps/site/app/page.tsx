@@ -2,19 +2,36 @@ import Image from "next/image";
 import { Closing, DownloadButton, InstallButton, Nav } from "@/components/Chrome";
 import { Connect } from "@/components/Connect";
 import { Demo } from "@/components/Demo";
+import { Films } from "@/components/Films";
 import { Headline } from "@/components/Headline";
 import { Landscape } from "@/components/Landscape";
 import { Playground } from "@/components/Playground";
 import { Reel } from "@/components/Reel";
 import { SamLogo } from "@/components/SamLogo";
 import { Samples } from "@/components/Samples";
+import { Versus } from "@/components/Versus";
 import { AGENTS, SETUP_PROMPT } from "@/lib/agents";
 import { ALL_SAMPLES } from "@/lib/samples";
 
+const JEPA_FILMS = [
+  { id: "jepa-sam", name: "With Sam", label: "Made with Sam: pixels form a sailboat at sunset, part of it is hidden, and two encoders turn both parts into points that a predictor matches. Ends on the word JEPA" },
+  { id: "jepa-plain", name: "Without Sam", label: "Made without Sam: a noisy pixel grid with a sun, planet and moon passes through an encoder and unfolds into a glowing mesh with two loops. Ends on the word JEPA" },
+];
+
+const INK_FILMS = [
+  { id: "ink-snip", name: "Keep the good bit", label: "A film camera spills two hours of film. Sam the duck snips off the boring frames, and the one good frame grows to fill the screen" },
+  { id: "ink-gaps", name: "Dead air", label: "A duck talks in a retro window, with a timeline full of gaps. Sam cuts the gaps and the same words play again without them" },
+  { id: "ink-duck", name: "Let the duck edit", label: "Paper stickers read: My first edit took all weekend. So now a duck does it. The picture glitches to a card that says let the duck edit" },
+];
+
 const FAQ = [
   [
-    "Which one should I get?",
-    "If you already use an agent like Claude Code or Codex, add Sam to it. If you want to see a timeline and move things by hand, get the Mac app. You can use both.",
+    "Do I need the Mac app?",
+    "No. Sam for your agent is an MCP server with its editing skills built in, and it works on its own. The Mac app is a separate download for people who want a timeline to edit by hand. You can use one or both.",
+  ],
+  [
+    "Does it work on Windows and Linux?",
+    "Sam for your agent supports Mac, Windows and Linux. Windows and Linux are new, and we have tested most on a Mac. The app with the timeline is only for Macs with Apple silicon.",
   ],
   [
     "Do I need an account?",
@@ -26,7 +43,7 @@ const FAQ = [
   ],
   [
     "What does Sam need to run in my agent?",
-    "Node 22.19 or newer, plus free tools for video, speech and graphics. Sam checks for the video, speech and graphics tools and tells your agent what is missing, so you can say yes to each install. On a Mac with Homebrew, one command can install them all.",
+    "Node 22.19 or newer, plus free tools for video, speech and graphics. Sam checks for the video, speech and graphics tools and tells your agent what is missing, so you can say yes to each install. On a Mac with Homebrew, one command can install them all. On Linux the same command installs most of them and tells you the rest.",
   ],
   [
     "What can Sam do to a video?",
@@ -52,7 +69,7 @@ export default function Home() {
             <InstallButton />
             <DownloadButton />
           </div>
-          <p className="proof"><span><b>Free</b> with the agent you have</span><span><b>No login</b></span></p>
+          <p className="proof"><span><b>Free</b> with the agent you have</span><span><b>No login</b></span><span>No Mac app needed</span></p>
           <Demo />
         </section>
 
@@ -69,11 +86,36 @@ export default function Home() {
           <p className="note">Edited with Sam from stock footage by Pexels creators. The words are examples, not what the people said.</p>
         </section>
 
+        <section className="skill-samples" id="skill-samples">
+          <h2>Samples by skill.</h2>
+          <p className="lead">Sam comes with skills, one for each kind of video. Name what you want and your agent picks the right one.</p>
+          <article>
+            <header>
+              <h3>Animated explainers</h3>
+              <span className="skill">Skill: <code>manim-film</code></span>
+              <p>Name an idea and get it explained in one moving 3D shot, drawn with Manim.</p>
+            </header>
+            <Versus films={JEPA_FILMS} />
+            <p className="note">We asked for the same thing twice: “Make a compelling 10-second Manim animation that is very complex. The topic is JEPA.” Same Claude model, one try each. Claude drew both. Sam added its film guides, the score and the checks. We made these before Sam had its Manim skill.</p>
+          </article>
+          <article>
+            <header>
+              <h3>Inked comic films</h3>
+              <span className="skill">Skill: <code>comic-ink</code></span>
+              <p>Bring one idea and get a short vertical film with drawings, stickers and big hand-lettered words.</p>
+            </header>
+            <Films films={INK_FILMS} />
+            <p className="note">Claude drew all three with Sam, from code. Sam also made the music and sound effects. The scripts come with the skill.</p>
+          </article>
+        </section>
+
         <section className="agent" id="agent">
           <div>
             <h2>Install it in your agent.</h2>
-            <p className="lead">Paste one message and start working. Sam brings its own editing skills and runs on your computer.</p>
+            <p className="lead">Paste one message and start working. It adds Sam’s MCP server, which brings its own editing skills and runs on your computer.</p>
             <ul className="ticks">
+              <li>No Mac app needed</li>
+              <li>For Mac, Windows and Linux</li>
               <li>No login</li>
               <li>Free to use with the agent you have</li>
               <li>Finished files land in your folder</li>
@@ -89,7 +131,7 @@ export default function Home() {
             <Image src="/images/editor.webp" alt="Sam for Mac, with the chat on the left and the timeline under the preview" width={2000} height={1256} />
           </div>
           <DownloadButton />
-          <p className="note">For Apple silicon, macOS 14 or later</p>
+          <p className="note">For Apple silicon, macOS 14 or later. The app is optional: <a href="#agent">Sam in your agent</a> works without it.</p>
           <details className="first-open">
             <summary>Opening it the first time</summary>
             <p>

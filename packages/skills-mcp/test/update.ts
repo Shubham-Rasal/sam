@@ -4,10 +4,10 @@ import { createHash } from 'node:crypto';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 
 // The true path: npx reinstalls every time when its cache is behind a link, and macOS's temp folder is.
-const T = realpathSync(mkdtempSync(join(tmpdir(), 'sam-update-')));
+const T = realpathSync.native(mkdtempSync(join(tmpdir(), 'sam-update-')));
 const site = join(T, 'site');
 mkdirSync(site);
 let failures = 0;
@@ -33,10 +33,13 @@ const app = join(home, 'app');
 const env = { ...Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^npm_/i.test(k))), SAM_HOME: home, SAM_UPDATE_URL: `${url}/sam-mcp.json`, npm_config_cache: join(T, 'npm') };
 delete (env as NodeJS.ProcessEnv).SAM_NO_UPDATE;
 
+// npx itself is a script on Windows, which needs a shell; the file it runs does not.
+const npx = [join(dirname(process.execPath), 'node_modules'), join(dirname(process.execPath), '..', 'lib', 'node_modules')].map((d) => join(d, 'npm', 'bin', 'npx-cli.js')).find((f) => existsSync(f))!;
+
 /** One session: start Sam the way an agent does and return the version that answers, and what sam_status says. */
 function session(extra: NodeJS.ProcessEnv = {}): Promise<{ version: string; sam: any }> {
   return new Promise((res, rej) => {
-    const p = spawn('npx', ['-y', `${url}/sam-mcp.tgz`], { cwd: T, env: { ...env, ...extra }, stdio: ['pipe', 'pipe', 'ignore'] });
+    const p = spawn(process.execPath, [npx, '-y', `${url}/sam-mcp.tgz`], { cwd: T, env: { ...env, ...extra }, stdio: ['pipe', 'pipe', 'ignore'] });
     const send = (m: object) => p.stdin.write(JSON.stringify({ jsonrpc: '2.0', ...m }) + '\n');
     let buf = '';
     let version = '';
@@ -92,9 +95,9 @@ try {
   const v3 = pack();
   const x = join(T, 'broken');
   mkdirSync(x);
-  execFileSync('tar', ['xzf', join(site, 'sam-mcp.tgz'), '-C', x]);
+  execFileSync('tar', ['xzf', '../site/sam-mcp.tgz'], { cwd: x }); // not a full path: tar on Windows may take C: for another computer
   writeFileSync(join(x, 'package', 'dist', 'server.js'), 'process.exit(1)\n');
-  execFileSync('tar', ['czf', join(site, 'sam-mcp.tgz'), '-C', x, 'package']);
+  execFileSync('tar', ['czf', '../site/sam-mcp.tgz', 'package'], { cwd: x });
   const sha = (f: string) => createHash('sha256').update(readFileSync(f)).digest('hex');
   writeFileSync(join(site, 'sam-mcp.json'), JSON.stringify({ version: v3, sha256: sha(join(site, 'sam-mcp.tgz')) }));
   again();
@@ -115,7 +118,7 @@ try {
   ok((await session({ SAM_NO_UPDATE: '1' })).version === v1, 'a broken update falls back to the copy npx has');
 } finally {
   web.close();
-  rmSync(T, { recursive: true, force: true });
+  rmSync(T, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
 }
 console.log(failures ? `\n${failures} failed` : '\nall passed');
 process.exit(failures ? 1 : 0);

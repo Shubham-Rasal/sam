@@ -13,10 +13,11 @@ const site = resolve(process.argv[2] ?? join(root, '../../apps/site/public'));
 const out = join(site, 'sam-mcp.tgz');
 const manifest = join(site, 'sam-mcp.json');
 const num = (v) => v.split('.').reduce((n, x) => n * 1e4 + Number(x), 0);
+const shell = process.platform === 'win32'; // npm and npx are scripts there, which need one
 const stage = mkdtempSync(join(tmpdir(), 'sam-mcp-'));
 try {
   rmSync(join(root, 'dist'), { recursive: true, force: true });
-  execFileSync('npx', ['tsc', '-p', '.'], { cwd: root, stdio: 'inherit' });
+  execFileSync('npx', ['tsc', '-p', '.'], { cwd: root, stdio: 'inherit', shell });
   for (const f of ['dist', 'skills', 'README.md']) {
     cpSync(join(root, f), join(stage, f), { recursive: true, filter: (p) => !/__pycache__|\.DS_Store/.test(p) });
   }
@@ -25,7 +26,7 @@ try {
   const version = num(p.version) > num(last) ? p.version : last.replace(/\d+$/, (n) => Number(n) + 1);
   const { description, license, type, main, bin, engines, dependencies } = p;
   writeFileSync(join(stage, 'package.json'), JSON.stringify({ name: 'sam-mcp', version, description, license, type, main, bin, engines, dependencies }, null, 2));
-  const [{ filename, size, entryCount }] = JSON.parse(execFileSync('npm', ['pack', '--json'], { cwd: stage, encoding: 'utf-8' }));
+  const [{ filename, size, entryCount }] = JSON.parse(execFileSync('npm', ['pack', '--json'], { cwd: stage, encoding: 'utf-8', shell }));
   cpSync(join(stage, filename), out);
   writeFileSync(manifest, JSON.stringify({ version, sha256: createHash('sha256').update(readFileSync(out)).digest('hex') }) + '\n');
   console.log(`${out}  ${Math.round(size / 1024)} KB, ${entryCount} files, v${version}`);

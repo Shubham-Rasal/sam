@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { Duck } from "./SamLogo";
 
 /** The demo film: loops muted while on screen, or plays from the start with sound on request. */
 export function Demo() {
@@ -25,6 +26,7 @@ export function Demo() {
 
   return (
     <div className="demo" id="demo">
+      <Duck className="demo-duck" />
       <video
         ref={video}
         src="/media/work.mp4"

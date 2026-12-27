@@ -10,6 +10,9 @@ import { join } from 'node:path';
 const OUT = mkdtempSync(join(tmpdir(), 'sam-picture-test-'));
 process.env.SAM_HOME = join(OUT, 'home');
 const { findPicture, pictureKey, rememberPicture, renderSoundOnly } = await import('../src/picture.js');
+const { bins, need, run } = await import('../src/media.js');
+const { childEnv } = await import('../src/platform.js');
+Object.assign(process.env, childEnv()); // the test runs ffmpeg by name, and finds it where Sam does
 
 let failures = 0;
 const ok = (cond: unknown, msg: string) => {
@@ -55,6 +58,7 @@ ok((await key(variant((h) => h.replace('Hello', 'Hullo')))) !== k, 'changed text
 ok((await key(variant((h) => h.replace('x:300', 'x:310')))) !== k, 'changed motion does not');
 ok((await key(variant((h) => h.replace('data-duration="4" data-width', 'data-duration="3" data-width')))) !== k, 'a changed length does not');
 ok((await key(base, 2)) !== k, 'other render settings do not');
+ok(!(await key(variant((h) => h.replace('<style>', '<style>/*url("C:/Users/me/bg.png")*/')))), 'a file on another drive gives no key');
 const gen = (name: string, text: string) => (d: string) => {
   mkdirSync(join(d, 'gen'), { recursive: true });
   writeFileSync(join(d, 'gen', name), text);
@@ -85,11 +89,11 @@ ok(findPicture(k!) === film, 'finds the earlier render');
 writeFileSync(film, 'another file');
 ok(findPicture(k!) === undefined, 'forgets a render that was replaced');
 
-if (spawnSync('hyperframes', ['--version']).status === 0) {
-  const render = (d: string, o: string) => execFileSync('hyperframes', ['render', d, '-o', o, '-q', 'draft', '--quiet'], { stdio: 'ignore' });
+if (bins.hyperframes()) {
+  const render = (d: string, o: string) => run(need('hyperframes'), ['render', d, '-o', o, '-q', 'draft', '--quiet']);
   const [before, fast, full] = ['before', 'fast', 'full'].map((x) => join(OUT, `${x}.mp4`));
-  render(base, before);
-  render(louder, full);
+  await render(base, before);
+  await render(louder, full);
   ok(await renderSoundOnly(louder, before, fast), 'mixes the new sound onto the earlier picture');
   const md5 = (f: string) => execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-map', '0:v', '-c', 'copy', '-f', 'md5', '-'], { encoding: 'utf8' });
   ok(md5(fast) === md5(before), 'the picture is the same stream');

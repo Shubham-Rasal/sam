@@ -17,7 +17,7 @@ Remotion instead of HyperFrames: `check_composition` and `render_composition` do
    - `npm install` and the first render download about 700 MB (Remotion and its browser).
    - Photos come from Wikimedia Commons, clips from Mixkit's free licence.
    - The real voice, the music and the first set of effects need an ElevenLabs key and spend credits. A free draft
-     with the Mac's voice comes first either way.
+     with the computer's own voice comes first either way.
    - Remotion is free for individuals and companies of up to three people; larger companies need its licence.
 3. `npm install`, `npm run sfx`, then `npm run new -- <id> "<Full Name>"`. Read the project's `README.md` for every
    command and `src/subjects/jeff-bezos.ts` as the worked example.
@@ -72,7 +72,7 @@ big hits; music that stops dead before the turn; nothing at all on the character
 ## 5. Draft, look, then pay
 
 ```
-npm run voice  -- <id> --draft     # free Mac voice
+npm run voice  -- <id> --draft     # free computer voice (Linux needs espeak-ng)
 npm run audio  -- <id>             # time the words, mix, write the cue sheet
 npm run check  -- <id> --draft
 npm run stills -- <id>             # contact sheets in out/stills

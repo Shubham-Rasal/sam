@@ -14,7 +14,7 @@ npm run new -- satya-nadella "Satya Nadella"
 
 1. **Story.** In `src/subjects/<id>.ts`, answer `preflight`, rewrite `segments`, and point each shot's `cue` (and any `on:`) at words in your new script.
 2. **Pictures.** In `src/subjects/<id>.assets.json`, set Wikimedia Commons file names and Mixkit clip slugs, then `npm run assets -- <id>`. Anything you changed is fetched again. Photos marked `"cutout": true` get their background removed on this computer.
-3. **Scratch read, free.** `npm run voice -- <id> --draft` uses the macOS voice, then `npm run audio -- <id>` and `npm run check -- <id> --draft`.
+3. **Scratch read, free.** `npm run voice -- <id> --draft` uses your computer's own voice (Linux needs `espeak-ng`), then `npm run audio -- <id>` and `npm run check -- <id> --draft`.
 4. **Look.** `npm run stills -- <id>` puts every shot on a contact sheet in `out/stills/`. `npm run studio` plays it.
 5. **Real read, paid.** `ELEVENLABS_API_KEY=... npm run voice -- <id> --force` makes the narrator, the character line, the sign-off and the music. `--dry-run` prints what would be sent. `--only main,quote` limits it.
 6. **Music.** A new track has its own structure: set `music.edit` so its drop lands on the name, and `src` points at the right second of the track.
