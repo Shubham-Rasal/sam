@@ -89,13 +89,9 @@ export function createEditStore(initialSpec: EditSpec) {
   const getCanUndo = () => historyIndex > 0;
   const getCanRedo = () => historyIndex < history.length - 1;
 
-  const cloneSpec = (s: EditSpec): EditSpec =>
-    typeof structuredClone === 'function'
-      ? structuredClone(s)
-      : (JSON.parse(JSON.stringify(s)) as EditSpec);
-
   const pushAgentSnapshot = () => {
-    agentUndoStack.push(cloneSpec(spec));
+    // Edits never change a spec in place, so the current one is its own snapshot.
+    agentUndoStack.push(spec);
     if (agentUndoStack.length > AGENT_UNDO_STACK_MAX) {
       agentUndoStack.shift();
     }

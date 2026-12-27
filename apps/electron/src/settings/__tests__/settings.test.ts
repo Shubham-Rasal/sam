@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../workspace-merge';
-import { CHAT_WIDTH_MAX, DEFAULT_EDITOR_LAYOUT } from '../types';
-import { clampPartialEditorLayout } from '../global-settings';
+import { CHAT_WIDTH_MAX, DEFAULT_EDITOR_LAYOUT, GLOBAL_SETTINGS_STORAGE_KEY } from '../types';
+import { clampPartialEditorLayout, readGlobalSettings } from '../global-settings';
 
 describe('mergeLayoutWithGlobal', () => {
   it('returns global clone when no override', () => {
@@ -46,5 +46,24 @@ describe('normalizeWorkspaceSettingsFile', () => {
 describe('clampPartialEditorLayout', () => {
   it('only includes defined keys', () => {
     expect(clampPartialEditorLayout({ chatWidth: 9999 })).toEqual({ chatWidth: CHAT_WIDTH_MAX });
+  });
+});
+
+describe('saved agent', () => {
+  const saved = (settings: object) => {
+    localStorage.setItem(GLOBAL_SETTINGS_STORAGE_KEY, JSON.stringify({ version: 1, ...settings }));
+    return readGlobalSettings();
+  };
+
+  it('starts over when SAM no longer has the agent that was picked', () => {
+    expect(saved({ agentProvider: 'opencode', agentChosen: true, agentsHidden: ['codex', 'opencode'] })).toMatchObject({
+      agentProvider: 'claude',
+      agentChosen: false,
+      agentsHidden: ['codex'],
+    });
+  });
+
+  it('keeps the agent that was picked', () => {
+    expect(saved({ agentProvider: 'codex', agentChosen: true })).toMatchObject({ agentProvider: 'codex', agentChosen: true });
   });
 });

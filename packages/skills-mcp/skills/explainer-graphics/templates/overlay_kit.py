@@ -24,6 +24,11 @@ import shutil
 import subprocess
 import sys
 
+# Windows writes to a pipe in an old code page, which has no emoji and few accents.
+for _out in (sys.stdout, sys.stderr):
+    if hasattr(_out, 'reconfigure'):
+        _out.reconfigure(encoding='utf-8', errors='replace')
+
 STYLES = {
     # Square-edged, high-contrast, moving grounds: the default for talking-head explainers.
     'edge': dict(bg='#CFE8F7', accent='#FFD400', ink='#111111', paper='#FFFFFF', alert='#FF3B30', good='#12B76A',
@@ -60,12 +65,12 @@ class Film:
         panels, titles and captions then keep clear of the speaker's head, and write() checks the pacing.
         brand: optional overrides {'accent','ink','paper','bg','dark','alert','good','display','body','font_css','logo'}."""
         self.sfx_kit = sfx_kit or {}
-        self.E = json.load(open(edit_json))
+        self.E = json.load(open(edit_json, encoding='utf-8'))
         self.dir = os.path.abspath(hf_dir)
         self.S = dict(STYLES[style])
         self.brand = brand or {}
         self.S.update({k: v for k, v in self.brand.items() if k in self.S})
-        self.A = json.load(open(analysis)) if analysis else {}
+        self.A = json.load(open(analysis, encoding='utf-8')) if analysis else {}
         self.punches, self.behinds = [], []
         self.style = style
         self.W = width or self.E.get('width', 1920)
@@ -139,9 +144,13 @@ class Film:
         d = f'{self.dir}/assets/{sub}' if sub else f'{self.dir}/assets'
         os.makedirs(d, exist_ok=True)
         dst = f'{d}/{os.path.basename(path)}'
-        if os.path.abspath(path) != dst:
+        if os.path.abspath(path) != os.path.abspath(dst):
             shutil.copy2(path, dst)
-        return os.path.relpath(dst, self.dir)
+        return self._rel(dst)
+
+    def _rel(self, path):
+        """A path as the HTML writes it: from the project folder, with forward slashes on every system."""
+        return os.path.relpath(path, self.dir).replace(os.sep, '/')
 
     # ------------------------------------------------------------ shared motion
     def slam(self, sel, t, frm='x', dist=120):
@@ -315,7 +324,7 @@ class Film:
         """A screenshot of a web page (from capture_page) on a ground, zooming to each highlighted line as it is
         said, with a highlighter sweeping across it. marks: [(mark_index_or_text, t_said)]."""
         S = self.S
-        man = json.load(open(manifest)) if isinstance(manifest, str) else manifest
+        man = json.load(open(manifest, encoding='utf-8')) if isinstance(manifest, str) else manifest
         m = man['sections'][image_key]
         img = self.asset(m['file'], 'refs')
         sc = min((self.W - 460) / m['w'], (self.H - 280) / m['h'])
@@ -427,12 +436,12 @@ class Film:
             subprocess.run(['ffmpeg', '-hide_banner', '-loglevel', 'error', '-y', '-ss', f'{n0 / fps:.4f}', '-i', self.base, '-frames:v', str(frames),
                             '-an', '-vf', sc, '-r', str(fps), '-c:v', 'libx264', '-crf', '16', '-pix_fmt', 'yuv420p', tmp], check=True)
             print(f'cutting out the speaker for {b["k"]} ({frames / fps:.1f} s) ...')
-            r = subprocess.run(['hyperframes', 'remove-background', tmp, '-o', out, '--quality', 'best'], capture_output=True, text=True)
+            r = subprocess.run([shutil.which('hyperframes') or 'hyperframes', 'remove-background', tmp, '-o', out, '--quality', 'best'], capture_output=True, text=True, encoding='utf-8', errors='replace')
             os.remove(tmp)
             if r.returncode != 0 or not os.path.exists(out):
                 sys.exit(f'behind {b["k"]}: the cut-out failed: {(r.stderr or r.stdout)[-400:]}')
         b['start'], b['d'] = round(n0 / fps, 3), round(frames / fps, 3)
-        return os.path.relpath(out, self.dir)
+        return self._rel(out)
 
     def effects(self):
         """Everything placed so far, in order: (start, end, kind, id)."""
@@ -508,9 +517,13 @@ class Film:
             if x['e'] - x['s'] < 1.0:
                 sys.exit(f'{x.get("id", x.get("k"))}: only {x["e"] - x["s"]:.2f} s after overlaps were trimmed; move it')
 
+    def _extras(self, comp):
+        """For kits built on this one (short_kit): write more compositions into comp and return their host elements."""
+        return ''
+
     def _dur(self, path):
         try:
-            out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path], capture_output=True, text=True).stdout
+            out = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', path], capture_output=True, text=True, encoding='utf-8', errors='replace').stdout
             return round(float(out.strip()), 2)
         except Exception:
             return 1.0
@@ -524,7 +537,7 @@ class Film:
             os.remove(f'{comp}/{f}')
         rad = '' if S['radius'] else ' #root * { border-radius: 0 !important; }'
         for sc in self.scenes:
-            open(f"{comp}/{sc['id']}.html", 'w').write(f"""<template>
+            open(f"{comp}/{sc['id']}.html", 'w', encoding='utf-8').write(f"""<template>
 <style>#root {{ position: absolute; inset: 0; overflow: hidden; }}{rad}</style>
 <div id="root" data-composition-id="{sc['id']}" data-width="{W}" data-height="{H}"><div id="{sc['id']}-all" style="position:absolute;inset:0">{sc['body']}
 </div></div>
@@ -535,6 +548,7 @@ class Film:
 </script>
 </template>
 """)
+        extras = self._extras(comp)
         cap_host = ''
         if self._captions:
             self._write_captions(comp)
@@ -587,7 +601,7 @@ class Film:
             lanes[lane] = t0 + d
             audio.append(f'  <audio id="sfx{n}" src="{src}" data-start="{t0}" data-duration="{d}" data-volume="{vol}" data-track-index="{10 + lane}"></audio>')
         base = self.asset(self.base)
-        open(f'{self.dir}/index.html', 'w').write(f"""<!doctype html>
+        open(f'{self.dir}/index.html', 'w', encoding='utf-8').write(f"""<!doctype html>
 <html lang="en">
 <head>
 <meta charset="UTF-8" />
@@ -614,6 +628,7 @@ class Film:
   <video id="base" class="clip" src="{base}" data-start="0" data-duration="{self.total}" data-track-index="0" data-has-audio="true"></video>
 {chr(10).join(bvid)}
 {chr(10).join(bh)}
+{extras}
 {hosts}
 {cap_host}
 {chr(10).join(audio)}
@@ -629,7 +644,7 @@ class Film:
 </html>
 """)
         timing = [dict(id=i_, s=s_, e=e_, kind=k_) for s_, e_, k_, i_ in self.effects()]
-        json.dump(sorted(timing, key=lambda x: x['s']), open(f'{self.dir}/timing.json', 'w'), indent=1)
+        json.dump(sorted(timing, key=lambda x: x['s']), open(f'{self.dir}/timing.json', 'w', encoding='utf-8'), indent=1)
         for x in sorted(timing, key=lambda x: x['s']):
             print(f"{x['s']:7.2f}-{x['e']:7.2f} ({x['e'] - x['s']:.1f}s) {x['kind']:<6} {x['id']}")
         cov = sum(x['e'] - x['s'] for x in timing)
@@ -716,7 +731,7 @@ class Film:
                 ctl.append(f'tl.set("#c{gi}-{k}", {{backgroundColor: "{S["accent"]}", color: "{S["ink"]}"}}, {ws:.3f}); '
                            f'tl.set("#c{gi}-{k}", {{backgroundColor: "rgba(0,0,0,0)", color: "#ffffff"}}, {we:.3f});')
         bottom = 74 if self.W >= self.H else int(self.H * 0.28)
-        open(f'{comp}/captions.html', 'w').write(f"""<template>
+        open(f'{comp}/captions.html', 'w', encoding='utf-8').write(f"""<template>
 <style>
   #root {{ position: absolute; inset: 0; pointer-events: none; }}
   .g {{ position: absolute; left: 6%; width: 88%; bottom: {bottom}px; text-align: center; opacity: 0; visibility: hidden; }}

@@ -1,6 +1,6 @@
 # SAM
 
-SAM is an **AI-assisted video editor and asset workspace** built with Electron, React, and Remotion. It combines a timeline-based editor with an OpenCode-driven agent, local SQLite storage, and FFmpeg-backed analysis.
+SAM is an **AI-assisted video editor and asset workspace** built with Electron, React, and Remotion. It combines a timeline-based editor with the Claude Code or Codex you already have, local SQLite storage, and FFmpeg-backed analysis.
 
 <img width="1510" height="948" alt="image" src="https://github.com/user-attachments/assets/43644e8f-aaa4-46aa-93b5-f7e5a031d688" />
 
@@ -12,7 +12,7 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 
 - Drop in footage, say what you want, and the agent makes the first cut
 - Press **M** while watching to comment on that moment, or **Shift**-drag the bar to comment on a stretch. The comments go to the agent with their times
-- **Edit by hand** opens the full timeline when you want it
+- **Edit by hand** (experimental) opens the full timeline. Turn it on in **Settings > General**
 - Light and dark mode: follow the Mac, or pick one in **Settings > General** or with the button under your videos
 
 ### Timeline Editor
@@ -59,9 +59,9 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 - Hardware acceleration (VideoToolbox on macOS)
 - Progress tracking
 
-### AI Agent (OpenCode Integration)
+### AI Agent (Claude Code or Codex)
 
-SAM embeds an OpenCode agent as a chat assistant in the sidebar. The agent can:
+The chat runs the Claude Code or Codex installed on your computer, with your own account. The agent can:
 
 **Story Planning (Explore Mode)**
 - Analyze scripts and break into visual segments by topic shifts
@@ -123,7 +123,7 @@ flowchart TB
   subgraph main [Main - Electron]
     IPC[IPC handlers]
     Bridge[HTTP bridge :7824]
-    Agent[OpenCode agent + SSE]
+    Agent[Claude Code or Codex]
     DB[(SQLite)]
     FFmpeg[FFmpeg / analysis queue]
   end
@@ -138,62 +138,26 @@ flowchart TB
 
 ---
 
-## How SAM "Hacks" OpenCode as a Video Editor Assistant
+## How the agent edits the video
 
-SAM repurposes [OpenCode](https://opencode.ai) — an AI coding agent — as a video editor assistant through a clever HTTP bridge architecture.
+Claude Code and Codex are made for code. SAM gives them editing tools instead.
 
-### The Problem
-
-OpenCode is designed for software engineering tasks with tools like file reading, writing, and running shell commands. Video editing requires entirely different capabilities: timeline manipulation, clip trimming, audio mixing, etc.
-
-### The Solution
-
-SAM runs a local HTTP bridge server (`localhost:7824`) that exposes video editor operations as REST endpoints:
+- **Bridge:** SAM runs a local HTTP server (`127.0.0.1:7824`) with the editor's actions: read the timeline, trim, split, add captions, set volume and so on. The same server offers them as MCP tools at `/mcp`, which is what the agent uses.
+- **Instructions:** every message also tells the agent what is on screen: the project, the playhead, the selection, the shape of the video and the files it can use.
+- **Plan and Edit:** in Plan the agent only gets the tools that look, plus one to propose a plan you can start. In Edit it gets the rest.
+- **Undo:** each change goes through the open editor, so you see it at once and can undo it.
 
 ```
-POST /api/add-clip         → Add video clip to timeline
-POST /api/trim-clip        → Trim source in/out points
-POST /api/add-caption      → Add caption at timestamp
-POST /api/generate-voiceover → TTS + place on timeline
-GET  /api/timeline         → Get current timeline state
-...50+ more endpoints
+You type in the chat
+       ↓
+SAM starts Claude Code or Codex with your message
+       ↓
+The agent calls a tool, e.g. "add a caption"
+       ↓
+The bridge passes it to the open editor and returns the result
+       ↓
+The agent carries on; the chat and the timeline update as it works
 ```
-
-The bridge validates requests, executes operations via Electron IPC, and returns JSON responses.
-
-### Instruction Engineering
-
-SAM ships a custom `instructions.md` file that tells OpenCode:
-1. **Role definition**: "You are SAM's built-in video editor assistant"
-2. **Mode routing**: Explore (story planning) vs Edit (timeline editing) vs Studio (AI generation)
-3. **Tool documentation**: Every available tool with parameters and examples
-4. **Workflow patterns**: When to use which tool, approval requirements, etc.
-
-### Agent Execution Flow
-
-```
-User types in chat
-       ↓
-Electron renderer → IPC → OpenCode agent (background process)
-       ↓
-OpenCode decides to call tool (e.g., "add a caption")
-       ↓
-Tool makes HTTP request to localhost:7824/api/add-caption
-       ↓
-Bridge validates, executes via IPC, returns JSON
-       ↓
-OpenCode sees result, continues conversation
-       ↓
-Renderer receives IPC update, UI refreshes
-```
-
-### Key Implementation Details
-
-1. **OpenCode SDK**: SAM spawns `opencode serve` with a custom `opencode.json` config pointing to the project directory
-2. **SSE Streaming**: Agent responses stream via Server-Sent Events for real-time UI updates
-3. **Session Management**: OpenCode sessions are filtered to the workspace folder for project isolation
-4. **Permission Flow**: Mutations require user approval — the bridge surfaces permission prompts through the renderer
-5. **Stateless Bridge**: The HTTP bridge reads state from Electron IPC, keeping the timeline as the single source of truth
 
 ### Tool Categories
 

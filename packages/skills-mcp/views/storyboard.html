@@ -1,0 +1,922 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sam storyboard</title>
+<!--
+  The storyboard Sam shows in the chat: an MCP Apps view (protocol 2026-01-26), served by src/storyboard.ts as
+  ui://sam/storyboard.html. One file, no dependencies and no network: pictures and previews come as base64 through
+  the server's own tools. Every edit is saved to the storyboard's JSON file, which is what Claude reads.
+-->
+<style>
+:root {
+  --bg: var(--color-background-primary, #fff);
+  --bg2: var(--color-background-secondary, #f4f3f0);
+  --bg3: var(--color-background-tertiary, #e8e6e1);
+  --text: var(--color-text-primary, #1c1b19);
+  --text2: var(--color-text-secondary, #5f5d57);
+  --line: var(--color-border-tertiary, #dddad3);
+  --line2: var(--color-border-secondary, #b9b5ab);
+  --strong: var(--color-background-inverse, #1c1b19);
+  --on-strong: var(--color-text-inverse, #fff);
+  --danger: var(--color-text-danger, #a3341f);
+  --ring: var(--color-ring-primary, #2f6fde);
+  --r: var(--border-radius-md, 8px);
+  --sans: var(--font-sans, system-ui, -apple-system, "Segoe UI", sans-serif);
+}
+:root[data-theme="dark"] {
+  --bg: var(--color-background-primary, #242321);
+  --bg2: var(--color-background-secondary, #2f2e2b);
+  --bg3: var(--color-background-tertiary, #3c3a36);
+  --text: var(--color-text-primary, #f3f1ec);
+  --text2: var(--color-text-secondary, #b3afa5);
+  --line: var(--color-border-tertiary, #43413c);
+  --line2: var(--color-border-secondary, #6a675f);
+  --strong: var(--color-background-inverse, #f3f1ec);
+  --on-strong: var(--color-text-inverse, #1c1b19);
+  --danger: var(--color-text-danger, #f0917d);
+}
+* { box-sizing: border-box; margin: 0; }
+[hidden] { display: none !important; }
+html, body { background: transparent; }
+body { font: 14px/1.45 var(--sans); color: var(--text); -webkit-font-smoothing: antialiased; }
+/* On the content, not the page: a page whose scheme differs from the app around it gets an opaque background. */
+#app { color-scheme: light; }
+:root[data-theme="dark"] #app { color-scheme: dark; }
+#app { padding: 16px; display: grid; gap: 14px; }
+button, input, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+header { display: flex; align-items: flex-start; gap: 12px; }
+header > div { flex: 1; min-width: 0; }
+h1 { font-size: 16px; line-height: 1.3; font-weight: 600; text-wrap: balance; }
+#meta { color: var(--text2); font-variant-numeric: tabular-nums; }
+
+.btn { min-height: 32px; padding: 0 12px; border: 1px solid var(--line2); border-radius: var(--r); background: transparent; white-space: nowrap; }
+.btn:hover:not(:disabled) { background: var(--bg2); }
+.btn:disabled { opacity: .45; cursor: default; }
+.btn.main { background: var(--strong); border-color: var(--strong); color: var(--on-strong); font-weight: 500; }
+.btn.main:hover:not(:disabled) { background: var(--strong); opacity: .88; }
+.btn.icon { width: 32px; padding: 0; display: grid; place-items: center; }
+
+/* How the time is spent: one bar per shot, as wide as it is long. */
+#pace { display: flex; gap: 2px; height: 14px; }
+#pace button { border: 0; padding: 0; min-width: 3px; border-radius: 3px; background: var(--bg3); }
+#pace button:hover { background: var(--line2); }
+#pace button[aria-current="true"] { background: var(--text); }
+
+#shots { list-style: none; padding: 0; display: grid; gap: 14px 12px; grid-template-columns: repeat(auto-fill, minmax(var(--card, 168px), 1fr)); grid-auto-flow: row dense; }
+.shot { min-width: 0; position: relative; }
+.shot > button { display: block; width: 100%; padding: 0; border: 0; background: none; text-align: left; touch-action: pan-y; }
+.frame { position: relative; aspect-ratio: var(--ratio, 16/9); border-radius: var(--r); overflow: hidden; background: var(--bg2); display: grid; place-items: center; }
+.frame img { width: 100%; height: 100%; object-fit: contain; display: block; -webkit-user-drag: none; user-select: none; }
+.frame .none { padding: 10px; color: var(--text2); font-size: 12px; text-align: center; overflow: hidden; max-height: 100%; }
+.shot[data-on="true"] .frame { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--text); }
+.tag { position: absolute; bottom: 6px; padding: 1px 6px; border-radius: 5px; background: rgb(0 0 0 / .68); color: #fff; font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+.tag.n { left: 6px; font-weight: 600; }
+.tag.t { right: 6px; }
+.tag.c { right: 6px; top: 6px; bottom: auto; background: #ffd43b; color: #1c1b19; font-weight: 600; }
+.cap { display: block; margin-top: 7px; }
+.cap b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cap span:not([hidden]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; color: var(--text2); overflow-wrap: anywhere; }
+.cap .do { color: var(--text) !important; margin-top: 3px; padding-left: 8px; border-left: 2px solid var(--line2); }
+.shot[data-dropped="true"] .frame > :not(.tag) { opacity: .3; }
+.shot[data-dropped="true"] .cap { opacity: .6; text-decoration: line-through; }
+.shot.lifted { z-index: 5; pointer-events: none; opacity: .92; }
+.shot.before::before, .shot.after::before { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; border-radius: 2px; background: var(--ring); }
+.shot.before::before { left: -8px; }
+.shot.after::before { right: -8px; }
+
+#panel { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, var(--stage, 1fr)) minmax(0, 1fr); grid-template-rows: auto 1fr; gap: 14px 16px; padding: 14px; border-radius: var(--r); background: var(--bg2); }
+#stage { position: relative; aspect-ratio: var(--ratio, 16/9); border-radius: 6px; overflow: hidden; background: #000; display: grid; place-items: center; }
+#stage img, #stage video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+#blank { color: #cfccc4; font-size: 13px; }
+#pins { position: absolute; cursor: crosshair; touch-action: none; }
+.pin, .area { position: absolute; border: 0; padding: 0; background: none; }
+.area { border: 2px solid #ffd43b; border-radius: 3px; box-shadow: 0 0 0 1px rgb(0 0 0 / .55); pointer-events: none; }
+.pin { width: 24px; height: 24px; margin: -12px 0 0 -12px; border-radius: 50%; background: #ffd43b; color: #1c1b19; font-size: 12px; font-weight: 700; line-height: 24px; text-align: center; box-shadow: 0 0 0 1.5px #1c1b19; }
+.pin.on, .area.on { outline: 2px solid #fff; outline-offset: 2px; }
+#controls { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+#seek { flex: 1; min-width: 0; accent-color: var(--text); }
+#time { font-size: 12px; color: var(--text2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#play .pause, #play[data-playing="true"] .go { display: none; }
+#play[data-playing="true"] .pause { display: block; }
+#play[data-busy="true"] svg { display: none; }
+#play[data-busy="true"]::after { content: ""; width: 14px; height: 14px; border: 2px solid var(--line2); border-top-color: var(--text); border-radius: 50%; animation: turn .8s linear infinite; }
+@keyframes turn { to { transform: rotate(1turn); } }
+#side { grid-row: 1 / span 2; grid-column: 2; }
+#talk { grid-column: var(--talk, 1); display: grid; gap: 10px; align-content: start; }
+#hint { font-size: 13px; color: var(--text2); }
+#on-moment, #on-words { justify-self: start; }
+#on-words { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+#composer { display: grid; gap: 8px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px; }
+#comments { list-style: none; padding: 0; display: grid; gap: 10px; }
+#comments li { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 2px 8px; }
+#comments .num { grid-row: 1 / span 2; width: 22px; height: 22px; border-radius: 50%; background: #ffd43b; color: #1c1b19; font-size: 12px; font-weight: 700; line-height: 22px; text-align: center; }
+#comments p { overflow-wrap: anywhere; white-space: pre-wrap; }
+#comments .about { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13px; color: var(--text2); }
+.link { border: 0; background: none; padding: 0; color: var(--text2); text-decoration: underline; text-underline-offset: 2px; text-align: left; font-size: 13px; overflow-wrap: anywhere; }
+.link:hover { color: var(--text); }
+#words mark { background: #ffd43b; color: #1c1b19; border-radius: 2px; }
+#words ::selection, #words::selection { background: #ffe89a; color: #1c1b19; }
+#side { display: grid; gap: 12px; align-content: start; }
+#side h2 { font-size: 14px; font-weight: 600; }
+#words { max-height: 88px; overflow: auto; overflow-wrap: anywhere; }
+label { display: grid; gap: 4px; font-size: 13px; color: var(--text2); }
+label textarea, label input { width: 100%; border: 1px solid var(--line2); border-radius: 6px; background: var(--bg); color: var(--text); padding: 6px 8px; font-size: 14px; }
+textarea { resize: vertical; min-height: 56px; }
+input { font-variant-numeric: tabular-nums; }
+#times { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+#acts { display: flex; flex-wrap: wrap; gap: 8px; }
+
+footer { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
+#status { flex: 1 1 180px; color: var(--text2); font-size: 13px; }
+#status[data-bad="true"] { color: var(--danger); }
+#wait { color: var(--text2); }
+@media (max-width: 520px) { #panel { grid-template-columns: minmax(0, 1fr); } #side, #talk { grid-row: auto; grid-column: 1; } }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: 2s !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<main id="app">
+  <p id="wait" role="status">Preparing the storyboard…</p>
+  <header hidden>
+    <div><h1 id="title"></h1><p id="meta"></p></div>
+    <button class="btn" id="big" hidden>Expand</button>
+  </header>
+  <div id="pace" hidden></div>
+  <ol id="shots" hidden></ol>
+  <footer hidden>
+    <p id="status" role="status"></p>
+    <button class="btn" id="reset">Undo all changes</button>
+    <button class="btn main" id="use">Use this storyboard</button>
+  </footer>
+</main>
+
+<template id="panel-template">
+  <li id="panel">
+    <div>
+      <div id="stage"><p id="blank">To be made</p><img id="still" alt=""><div id="pins"></div></div>
+      <div id="controls">
+        <button class="btn icon" id="play" aria-label="Play this shot"><svg class="go" width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M3 1.6v10.8a.5.5 0 0 0 .77.42l8.4-5.4a.5.5 0 0 0 0-.84l-8.4-5.4A.5.5 0 0 0 3 1.6Z"/></svg><svg class="pause" width="14" height="14" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M3 1.5h2.8v11H3zM8.2 1.5H11v11H8.2z"/></svg></button>
+        <input id="seek" type="range" min="0" step="0.01" aria-label="Position in the shot">
+        <span id="time"></span>
+      </div>
+    </div>
+    <div id="side">
+      <h2 id="name"></h2>
+      <p id="words"></p>
+      <button class="btn" id="on-words" hidden></button>
+      <div id="times">
+        <label>Starts at (s)<input id="from" type="number" step="0.1" min="0" inputmode="decimal"></label>
+        <label>Ends at (s)<input id="to" type="number" step="0.1" min="0" inputmode="decimal"></label>
+      </div>
+      <label>Treatment<textarea id="note" maxlength="600" placeholder="Graphic, b-roll, zoom, sound…"></textarea></label>
+      <div id="acts">
+        <button class="btn" id="left">Move earlier</button>
+        <button class="btn" id="right">Move later</button>
+        <button class="btn" id="drop">Drop shot</button>
+      </div>
+    </div>
+    <div id="talk">
+      <p id="hint"></p>
+      <button class="btn" id="on-moment"></button>
+      <div id="composer" hidden>
+        <label><span id="target"></span><textarea id="comment" maxlength="600" placeholder="What should change here?"></textarea></label>
+        <div class="row"><button class="btn main" id="add">Add comment</button><button class="btn" id="cancel">Cancel</button></div>
+      </div>
+      <ol id="comments"></ol>
+    </div>
+  </li>
+</template>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------ MCP Apps bridge: JSON-RPC over postMessage
+const waiting = new Map();
+let nextId = 1;
+const post = (m) => parent.postMessage({ jsonrpc: '2.0', ...m }, '*');
+const notify = (method, params = {}) => post({ method, params });
+const request = (method, params = {}, ms = 60000) => new Promise((res, rej) => {
+  const id = nextId++;
+  const timer = setTimeout(() => { waiting.delete(id); rej(new Error('No answer from the app.')); }, ms);
+  waiting.set(id, { res, rej, timer });
+  post({ id, method, params });
+});
+async function call(name, args) {
+  const r = await request('tools/call', { name, arguments: args }, 120000);
+  if (r.isError) throw new Error(r.content?.find((c) => c.type === 'text')?.text ?? 'That did not work.');
+  return r.structuredContent ?? {};
+}
+
+window.addEventListener('message', (ev) => {
+  if (ev.source !== parent) return;
+  const m = ev.data;
+  if (!m || m.jsonrpc !== '2.0') return;
+  if (m.method === undefined) {
+    const w = waiting.get(m.id);
+    if (!w) return;
+    waiting.delete(m.id);
+    clearTimeout(w.timer);
+    m.error ? w.rej(new Error(m.error.message)) : w.res(m.result ?? {});
+  } else if (m.method === 'ui/notifications/tool-result') {
+    onResult(m.params ?? {});
+  } else if (m.method === 'ui/notifications/tool-cancelled') {
+    $('wait').textContent = 'The storyboard was cancelled.';
+  } else if (m.method === 'ui/notifications/host-context-changed') {
+    look(m.params ?? {});
+  } else if (m.method === 'ui/resource-teardown') {
+    flush().catch(() => {}).then(() => post({ id: m.id, result: {} }));
+  } else if (m.id !== undefined) {
+    m.method === 'ping' ? post({ id: m.id, result: {} }) : post({ id: m.id, error: { code: -32601, message: 'Not supported' } });
+  }
+});
+
+let host = {}, mode = 'inline';
+function look(ctx) {
+  if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+  for (const [k, v] of Object.entries(ctx.styles?.variables ?? {})) if (v && k.startsWith('--')) document.documentElement.style.setProperty(k, v);
+  if (ctx.styles?.css?.fonts && !$('host-fonts')) {
+    const s = document.createElement('style');
+    s.id = 'host-fonts';
+    s.textContent = ctx.styles.css.fonts;
+    document.head.append(s);
+  }
+  if (ctx.availableDisplayModes) host.modes = ctx.availableDisplayModes;
+  if (ctx.displayMode) mode = ctx.displayMode;
+  $('big').hidden = !host.modes?.includes('fullscreen');
+  $('big').textContent = mode === 'fullscreen' ? 'Back to chat' : 'Expand';
+}
+
+// ------------------------------------------------------------ the board
+let path, board, changes = [];
+let selected, sending = false;
+let edits = 0, saved = 0;      // edit counters: anything between them is not on disk yet
+let offline = false;           // the app will not pass our calls on: edits live here and go out with the message
+const pictures = new Map();    // id -> { key, uri }
+const cards = new Map();       // id -> <li>
+let panel;
+
+/** Rebuild a list only when what it shows is different: a click on something that is replaced halfway is lost. */
+function fill(el, shows, make) {
+  const key = JSON.stringify(shows);
+  if (el.dataset.key === key) return;
+  el.dataset.key = key;
+  el.replaceChildren(...make());
+}
+
+const len = (s) => (s.from !== undefined ? s.to - s.from : s.duration ?? 0);
+const kept = () => board.shots.filter((s) => !s.dropped);
+const clock = (s) => `${Math.floor(Math.round(s) / 60)}:${String(Math.round(s) % 60).padStart(2, '0')}`;
+const secs = (s) => `${(Math.round(s * 10) / 10).toFixed(1)} s`;
+const pictureKey = (s) => `${s.from}|${s.to}`;
+
+function say(t, bad = false) { $('status').textContent = t; $('status').dataset.bad = bad; }
+
+async function onResult(r) {
+  if (r.isError || !r.structuredContent?.board) {
+    $('wait').textContent = r.content?.find((c) => c.type === 'text')?.text ?? 'There is no storyboard to show.';
+    return;
+  }
+  path = r.structuredContent.path;
+  adopt(r.structuredContent);
+  // A chat opened again replays the old result: the file has what happened since.
+  try { adopt(await call('read_storyboard', { path, pictures: false })); } catch { offline = true; draw(); }
+  loadPictures();
+}
+
+function adopt(x) {
+  board = x.board;
+  changes = x.changes ?? [];
+  if (selected && !board.shots.some((s) => s.id === selected)) selected = undefined;
+  draw();
+}
+
+function draw() {
+  $('wait').hidden = true;
+  for (const el of document.querySelectorAll('header, #pace, #shots, footer')) el.hidden = false;
+  const now = kept(), total = now.reduce((t, s) => t + len(s), 0);
+  const root = document.documentElement.style;
+  root.setProperty('--ratio', board.ratio);
+  root.setProperty('--card', board.ratio < 0.9 ? '112px' : '168px');
+  root.setProperty('--talk', board.ratio < 0.9 ? '1 / -1' : '1');
+  root.setProperty('--stage', board.ratio < 0.9 ? '180px' : '1fr');
+  $('title').textContent = board.title;
+  $('meta').textContent = [`${now.length} shot${now.length === 1 ? '' : 's'}`, clock(total), board.aspect].filter(Boolean).join(' · ');
+
+  const list = $('shots');
+  let n = 0;
+  const order = [];
+  for (const s of board.shots) {
+    const c = card(s);
+    const label = s.label || (s.text ? '' : 'Shot');
+    c.dataset.dropped = !!s.dropped;
+    c.dataset.on = s.id === selected;
+    c.querySelector('.n').textContent = s.dropped ? 'Dropped' : ++n;
+    c.querySelector('.t').textContent = secs(len(s));
+    const said = s.comments?.length ?? 0;
+    c.querySelector('.c').textContent = `${said} comment${said === 1 ? '' : 's'}`;
+    c.querySelector('.c').hidden = !said;
+    c.querySelector('b').textContent = label;
+    c.querySelector('b').hidden = !label;
+    for (const [sel, v] of [['.said', s.text], ['.do', s.note]]) {
+      c.querySelector(sel).textContent = v ?? '';
+      c.querySelector(sel).hidden = !v;
+    }
+    const b = c.firstElementChild;
+    b.setAttribute('aria-expanded', s.id === selected);
+    b.setAttribute('aria-label', `${s.dropped ? 'Dropped shot' : `Shot ${n}`}${s.label ? `, ${s.label}` : ''}, ${secs(len(s))}`);
+    frame(s, c);
+    order.push(c);
+    if (s.id === selected) order.push(drawPanel(s));
+  }
+  if (!selected) panel?.remove();
+  for (const [id, c] of cards) if (!board.shots.some((s) => s.id === id)) { c.remove(); cards.delete(id); }
+  // Move only what is out of place: moving an element drops its focus and stops its video.
+  const focus = document.activeElement;
+  order.forEach((el, i) => { if (list.children[i] !== el) list.insertBefore(el, list.children[i] ?? null); });
+  if (focus !== document.activeElement && focus?.isConnected) focus.focus({ preventScroll: true });
+  drawTime(); // measures the picture, so only once the panel is on the page
+
+  fill($('pace'), now.map((s) => [s.id, s.label, len(s), s.id === selected]), () => now.map((s, i) => {
+    const b = document.createElement('button');
+    b.style.flex = `${Math.max(len(s), 0.01)} 1 0`;
+    b.setAttribute('aria-current', s.id === selected);
+    b.title = `${i + 1}. ${s.label ?? ''} ${secs(len(s))}`;
+    b.setAttribute('aria-label', `Open shot ${i + 1}, ${secs(len(s))}`);
+    b.onclick = () => choose(s.id, true);
+    return b;
+  }));
+
+  const dirty = edits > saved;
+  $('reset').hidden = offline || !(changes.length || dirty);
+  $('reset').disabled = sending;
+  $('use').disabled = sending || !now.length || (board.status === 'approved' && !dirty);
+  $('use').textContent = board.status === 'approved' && !dirty ? 'Approved' : 'Use this storyboard';
+}
+
+function card(s) {
+  let c = cards.get(s.id);
+  if (c) return c;
+  c = document.createElement('li');
+  c.className = 'shot';
+  c.innerHTML = '<button><span class="frame"><span class="none"></span><img alt="" hidden draggable="false"><span class="tag n"></span><span class="tag t"></span><span class="tag c"></span></span><span class="cap"><b></b><span class="said"></span><span class="do"></span></span></button>';
+  c.firstElementChild.onclick = () => { if (!dragged) choose(selected === s.id ? undefined : s.id); };
+  c.firstElementChild.onpointerdown = (e) => grab(e, s.id, c);
+  cards.set(s.id, c);
+  return c;
+}
+
+function frame(s, c) {
+  const p = pictures.get(s.id), img = c.querySelector('img'), none = c.querySelector('.none');
+  img.hidden = !p?.uri;
+  none.hidden = !!p?.uri;
+  if (p?.uri) { if (img.src !== p.uri) img.src = p.uri; }
+  else none.textContent = s.source && !p ? (offline ? '' : 'Loading…') : s.source ? 'No picture' : 'To be made';
+}
+
+function choose(id, scroll) {
+  commitDraft();
+  active = undefined;
+  stopVideo();
+  selected = id;
+  draw();
+  if (id && scroll) cards.get(id).scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function drawPanel(s) {
+  if (!panel) {
+    panel = $('panel-template').content.firstElementChild.cloneNode(true);
+    const q = (id) => panel.querySelector('#' + id);
+    const cur = () => board.shots.find((x) => x.id === selected);
+    wirePlayer(q, cur);
+    wireComments(q, cur);
+    q('note').oninput = (e) => { cur().note = e.target.value; edited(700); };
+    const trim = () => {
+      const x = cur(), max = board.lengths[x.source] ?? Infinity;
+      let from = parseFloat(q('from').value), to = parseFloat(q('to').value);
+      if (!Number.isFinite(from)) from = x.from;
+      if (!Number.isFinite(to)) to = x.to;
+      from = Math.max(0, Math.min(from, max - 0.2));
+      to = Math.min(max, Math.max(to, from + 0.2));
+      x.from = Math.round(from * 1000) / 1000;
+      x.to = Math.round(to * 1000) / 1000;
+      stopVideo();
+      q('from').value = x.from;
+      q('to').value = x.to;
+      edited();
+    };
+    q('from').onchange = q('to').onchange = trim;
+    q('left').onclick = () => move(selected, -1);
+    q('right').onclick = () => move(selected, 1);
+    q('drop').onclick = () => { const x = cur(); x.dropped = !x.dropped; edited(); };
+  }
+  const q = (id) => panel.querySelector('#' + id);
+  const i = board.shots.indexOf(s);
+  q('name').textContent = s.label ?? '';
+  q('name').hidden = !s.label;
+  drawWords(q('words'), s);
+  q('times').hidden = s.from === undefined;
+  for (const [id, v] of [['from', s.from], ['to', s.to], ['note', s.note ?? '']]) if (document.activeElement !== q(id) || panel.dataset.id !== s.id) q(id).value = v ?? '';
+  q('left').disabled = i === 0;
+  q('right').disabled = i === board.shots.length - 1;
+  q('drop').textContent = s.dropped ? 'Keep shot' : 'Drop shot';
+  const pic = pictures.get(s.id)?.uri;
+  q('still').hidden = !pic;
+  if (pic && q('still').src !== pic) q('still').src = pic;
+  q('blank').hidden = !!pic || !!s.source;
+  q('controls').hidden = !s.source || offline;
+  panel.dataset.id = s.id;
+  drawTalk(q, s);
+  return panel;
+}
+
+// ------------------------------------------------------------ pictures and playback
+let loading = false;
+async function loadPictures() {
+  if (loading || offline) return;
+  loading = true;
+  try {
+    for (;;) {
+      const want = board.shots.filter((s) => (s.source || s.image) && pictures.get(s.id)?.key !== pictureKey(s)).slice(0, 6);
+      if (!want.length) break;
+      const keys = want.map(pictureKey);
+      let frames = {}, times = {};
+      try { ({ frames = {}, times = {} } = await call('storyboard_frames', { path, ids: want.map((s) => s.id) })); } catch { /* shown as no picture */ }
+      want.forEach((s, i) => pictures.set(s.id, { key: keys[i], uri: frames[s.id], at: times[s.id] }));
+      draw();
+    }
+  } finally { loading = false; }
+}
+
+let clip; // the preview that is loaded: { id, key, from, url, video }
+function stopVideo() {
+  if (!clip) return;
+  clip.video.remove();
+  URL.revokeObjectURL(clip.url);
+  clip = undefined;
+  if (panel) panel.querySelector('#play').dataset.playing = false;
+}
+
+/** The preview of a shot, made on the computer the first time. */
+let getting;
+function loadClip(s) {
+  if (clip?.id === s.id && clip.key === pictureKey(s)) return Promise.resolve(clip.video);
+  if (getting?.id === s.id) return getting.promise;
+  const b = panel.querySelector('#play');
+  b.dataset.busy = true;
+  const promise = (async () => {
+    await flush();
+    const key = pictureKey(board.shots.find((x) => x.id === s.id));
+    const c = await call('storyboard_clip', { path, id: s.id });
+    if (selected !== s.id) throw new Error('closed');
+    stopVideo();
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(c.data), (x) => x.charCodeAt(0))], { type: c.mimeType }));
+    const video = document.createElement('video');
+    video.playsInline = true;
+    video.preload = 'auto';
+    clip = { id: s.id, key, from: c.from, url, video };
+    const ready = new Promise((res, rej) => {
+      video.onloadeddata = () => res(video);
+      video.onerror = () => rej(new Error('this app cannot play the preview'));
+    });
+    video.src = url;
+    panel.querySelector('#still').after(video);
+    video.ontimeupdate = video.onseeked = video.onplay = video.onpause = video.onended = () => clip?.video === video && drawTime();
+    await ready;
+    if (!c.whole) say(`Previews play the first ${Math.round(c.seconds)} s of a shot.`);
+    return video;
+  })().catch((e) => {
+    stopVideo();
+    if (e.message !== 'closed') say(`Could not play this shot: ${e.message}.`, true);
+  }).finally(() => { if (getting?.promise === promise) { getting = undefined; b.dataset.busy = false; } drawTime(); });
+  getting = { id: s.id, promise };
+  return promise;
+}
+
+/** Where the picture on the stage is in the clip, s. Nothing for a still or a scene to be made. */
+const moment = (s) => (clip?.id === s.id ? clip.from + clip.video.currentTime : s.source ? pictures.get(s.id)?.at : undefined);
+
+function wirePlayer(q, cur) {
+  q('play').onclick = async () => {
+    if (clip && !clip.video.paused) return clip.video.pause();
+    const v = await loadClip(cur());
+    v?.play().catch(() => {});
+  };
+  q('seek').oninput = async (e) => {
+    const t = +e.target.value, v = await loadClip(cur());
+    if (v) { v.pause(); v.currentTime = Math.min(t, v.duration); }
+  };
+  q('still').onload = () => drawPins();
+}
+
+/** The player's clock, the button that comments on this moment, and the pins that belong to it. */
+function drawTime() {
+  const s = panel?.isConnected && board.shots.find((x) => x.id === selected);
+  if (!s) return;
+  const q = (id) => panel.querySelector('#' + id), t = moment(s), into = t === undefined ? 0 : Math.max(0, t - s.from);
+  q('play').dataset.playing = !!clip && !clip.video.paused;
+  q('play').setAttribute('aria-label', clip && !clip.video.paused ? 'Pause' : 'Play this shot');
+  q('seek').max = len(s);
+  if (document.activeElement !== q('seek') || (clip && !clip.video.paused)) q('seek').value = into;
+  q('time').textContent = `${into.toFixed(1)} / ${secs(len(s))}`;
+  q('on-moment').hidden = t === undefined || !!draft;
+  q('on-moment').textContent = `Comment at ${into.toFixed(1)} s`;
+  drawPins();
+}
+
+// ------------------------------------------------------------ comments pinned to a spot, a moment or some words
+let draft;   // being written: { shot, id?, at?, box?, words? }
+let active;  // the comment last opened
+const make = (tag, cls) => { const e = document.createElement(tag); e.className = cls; return e; };
+
+/** What a comment is on, in the person's words. */
+function about(c, s) {
+  const t = c.at ?? c.words?.from;
+  const out = c.words ? `On “${c.words.text}”` : c.box ? 'On the picture' : '';
+  const gone = t !== undefined && s.from !== undefined && (t < s.from - 0.05 || t > s.to + 0.05);
+  const when = c.at === undefined || s.from === undefined ? '' : gone ? '' : `${out ? ', ' : 'At '}${Math.max(0, c.at - s.from).toFixed(1)} s`;
+  return `${out}${when}${gone ? `${out ? ', ' : ''}now trimmed out` : ''}` || 'On this shot';
+}
+
+/** Lay the pin layer exactly over the picture, inside any black bars. */
+function fitPins() {
+  const layer = panel.querySelector('#pins'), stage = panel.querySelector('#stage'), img = panel.querySelector('#still');
+  const [w, h] = clip ? [clip.video.videoWidth, clip.video.videoHeight] : img.hidden ? [0, 0] : [img.naturalWidth, img.naturalHeight];
+  layer.hidden = !w;
+  if (!w) return;
+  const k = (w / h) / (stage.clientWidth / stage.clientHeight || 1);
+  const [x, y] = k >= 1 ? [1, 1 / k] : [k, 1];
+  Object.assign(layer.style, { width: `${x * 100}%`, height: `${y * 100}%`, left: `${(1 - x) * 50}%`, top: `${(1 - y) * 50}%` });
+}
+
+function drawPins() {
+  const s = panel?.isConnected && board.shots.find((x) => x.id === selected);
+  if (!s) return;
+  fitPins();
+  const t = moment(s), layer = panel.querySelector('#pins');
+  const here = (c) => c.box && (c.at === undefined || t === undefined || Math.abs(c.at - t) < 0.3);
+  const els = [];
+  const put = (c, n) => {
+    const [x, y, w, h] = c.box;
+    if (w || h) {
+      const a = make('span', 'area');
+      Object.assign(a.style, { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` });
+      a.classList.toggle('on', c.id !== undefined && c.id === active);
+      els.push(a);
+    }
+    const p = make(n ? 'button' : 'span', 'pin');
+    Object.assign(p.style, { left: `${x * 100}%`, top: `${y * 100}%` });
+    p.textContent = n || '+';
+    if (n) { p.setAttribute('aria-label', `Comment ${n}: ${c.text}`); p.dataset.id = c.id; p.title = c.text; }
+    p.classList.toggle('on', c.id !== undefined && c.id === active);
+    els.push(p);
+  };
+  (s.comments ?? []).forEach((c, i) => here(c) && put(c, i + 1));
+  if (draft?.shot === s.id && !draft.id && here(draft)) put(draft);
+  fill(layer, els.map((e) => e.outerHTML), () => els);
+}
+
+function drawWords(el, s) {
+  const marks = (s.comments ?? []).filter((c) => c.words?.index !== undefined).map((c) => [c.words.index, c.words.index + c.words.text.split(' ').length]);
+  if (draft?.shot === s.id && draft.words) marks.push([draft.words.index, draft.words.index + draft.words.text.split(' ').length]);
+  el.hidden = !s.text;
+  fill(el, [s.id, s.text, marks], () => (s.text ?? '').split(' ').flatMap((w, i) => { // rebuilding would also lose a selection
+    const e = document.createElement(marks.some(([a, b]) => i >= a && i < b) ? 'mark' : 'span');
+    e.dataset.i = i;
+    e.textContent = w;
+    return i ? [' ', e] : [e];
+  }));
+}
+
+/** The whole words the person has selected in the open shot. */
+function selectedWords() {
+  const sel = getSelection(), el = panel?.isConnected && panel.querySelector('#words');
+  if (!el || !sel.rangeCount || sel.isCollapsed) return;
+  const r = sel.getRangeAt(0);
+  const hit = [...el.querySelectorAll('[data-i]')].filter((w) => {
+    const o = document.createRange();
+    o.selectNodeContents(w);
+    return r.compareBoundaryPoints(Range.START_TO_END, o) > 0 && r.compareBoundaryPoints(Range.END_TO_START, o) < 0;
+  });
+  const text = () => hit.map((w) => w.textContent).join(' ');
+  while (hit.length > 1 && text().length > 2000) hit.pop(); // the server takes no more
+  if (hit.length) return { text: text(), index: +hit[0].dataset.i };
+}
+let picked;
+document.addEventListener('selectionchange', () => {
+  if (!panel?.isConnected) return;
+  picked = selectedWords();
+  const b = panel.querySelector('#on-words');
+  b.hidden = !picked;
+  if (picked) b.textContent = `Comment on “${picked.text}”`;
+});
+
+function drawTalk(q, s) {
+  q('hint').textContent = [
+    pictures.get(s.id)?.uri && 'Click the picture, or drag a box on it, to comment on that spot.',
+    s.text && 'Select words to comment on them.',
+  ].filter(Boolean).join(' ');
+  q('hint').hidden = !q('hint').textContent || !!draft;
+  q('composer').hidden = !draft;
+  if (draft) q('target').textContent = about(draft, s);
+  q('add').textContent = draft?.id ? 'Save comment' : 'Add comment';
+  fill(q('comments'), [s.id, s.from, s.to, (s.comments ?? []).map((c) => [c.id, c.text, about(c, s)])], () => (s.comments ?? []).map((c, i) => {
+    const li = document.createElement('li');
+    const link = (text, fn, label) => { const b = make('button', 'link'); b.textContent = text; b.onclick = fn; if (label) b.setAttribute('aria-label', label); return b; };
+    const num = make('span', 'num'), p = document.createElement('p'), row = make('div', 'about');
+    num.textContent = i + 1;
+    p.textContent = c.text;
+    row.append(
+      c.at !== undefined ? link(about(c, s), () => openComment(s, c), `Show comment ${i + 1}: ${about(c, s)}`) : about(c, s),
+      link('Edit', () => { commitDraft(); draft = { ...c, shot: s.id }; q('comment').value = c.text; draw(); q('comment').focus(); }, `Edit comment ${i + 1}`),
+      link('Delete', () => { const x = board.shots.find((y) => y.id === s.id); x.comments = x.comments.filter((y) => y.id !== c.id); if (draft?.id === c.id) draft = undefined; edited(); }, `Delete comment ${i + 1}`),
+    );
+    li.append(num, p, row);
+    return li;
+  }));
+}
+
+async function openComment(s, c) {
+  active = c.id;
+  if (c.at !== undefined && s.source && Math.abs(c.at - (moment(s) ?? -9)) > 0.02 && c.at >= s.from - 0.05 && c.at <= s.to + 0.05) {
+    const v = await loadClip(s);
+    if (v) { v.pause(); v.currentTime = Math.max(0, Math.min(c.at - clip.from, v.duration)); }
+  }
+  drawPins();
+}
+
+/** Start a comment, or point the one being written somewhere else. */
+function comment(target) {
+  // The server takes no more than this, and refuses the whole save otherwise.
+  if ((board.shots.find((s) => s.id === selected)?.comments?.length ?? 0) >= 30) return say('A shot holds up to 30 comments. Delete one to add another.', true);
+  clip?.video.pause();
+  const field = panel.querySelector('#comment');
+  if (draft?.id) commitDraft();
+  if (!draft) field.value = '';
+  draft = { ...target, shot: selected };
+  active = undefined;
+  draw();
+  field.focus({ preventScroll: true });
+  panel.querySelector('#composer').scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+/** Keep what is written, also when the person moves on without pressing the button. */
+function commitDraft() {
+  if (!draft) return;
+  const text = panel.querySelector('#comment').value.trim();
+  const { shot, id, at, box, words } = draft;
+  const s = board.shots.find((x) => x.id === shot), old = id && s?.comments?.find((c) => c.id === id);
+  draft = undefined;
+  if (!s || !text || old?.text === text) return;
+  if (old) old.text = text;
+  else (s.comments ??= []).push({ id: `c${Math.random().toString(36).slice(2, 10)}`, text, at, box, words });
+  edited();
+}
+
+function wireComments(q, cur) {
+  q('on-moment').onclick = () => comment({ at: round(moment(cur())) });
+  q('on-words').onpointerdown = (e) => e.preventDefault(); // keep the selection
+  q('on-words').onclick = () => { const words = picked; if (words) { getSelection().removeAllRanges(); comment({ words }); } };
+  q('add').onclick = () => { commitDraft(); draw(); };
+  q('cancel').onclick = () => { draft = undefined; draw(); };
+  q('comment').onkeydown = (e) => {
+    if (e.isComposing) return;
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); q('add').click(); }
+    if (e.key === 'Escape') { e.stopPropagation(); q('cancel').click(); }
+  };
+  const layer = q('pins');
+  layer.onpointerdown = (e) => {
+    if (e.button !== 0) return;
+    const s = cur(), pin = e.target.closest('button.pin');
+    if (pin) return; // its own click opens it
+    e.preventDefault();
+    clip?.video.pause();
+    const at = moment(s), r = layer.getBoundingClientRect();
+    const pos = (p) => [(p.clientX - r.left) / r.width, (p.clientY - r.top) / r.height].map((v) => Math.min(1, Math.max(0, v)));
+    const [x0, y0] = pos(e);
+    const ghost = make('span', 'area');
+    layer.setPointerCapture(e.pointerId);
+    const shape = (m) => {
+      const [x, y] = pos(m);
+      return Math.hypot(m.clientX - e.clientX, m.clientY - e.clientY) < 8 ? [x0, y0, 0, 0] : [Math.min(x, x0), Math.min(y, y0), Math.abs(x - x0), Math.abs(y - y0)];
+    };
+    layer.onpointermove = (m) => {
+      const [x, y, w, h] = shape(m);
+      if (!w && !h) return ghost.remove();
+      Object.assign(ghost.style, { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` });
+      layer.append(ghost);
+    };
+    const end = (u) => {
+      layer.onpointermove = layer.onpointerup = layer.onpointercancel = null;
+      ghost.remove();
+      if (u.type === 'pointerup') comment({ at: at === undefined ? undefined : round(at), box: shape(u).map((v) => Math.floor(v * 1e4) / 1e4) });
+    };
+    layer.onpointerup = layer.onpointercancel = end;
+  };
+  layer.onclick = (e) => {
+    const id = e.target.closest('button.pin')?.dataset.id, c = cur().comments?.find((x) => x.id === id);
+    if (c) { openComment(cur(), c); panel.querySelectorAll('#comments li')[cur().comments.indexOf(c)].scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+  };
+}
+const round = (x) => Math.round(x * 1000) / 1000;
+
+// ------------------------------------------------------------ editing
+let timer, saving;
+function edited(wait = 250) {
+  edits++;
+  board.status = 'draft';
+  draw();
+  if (offline) return say('Your changes go to Claude when you use the storyboard.');
+  say('Saving…');
+  clearTimeout(timer);
+  timer = setTimeout(() => flush().catch(() => {}), wait);
+}
+
+function move(id, by) {
+  const i = board.shots.findIndex((s) => s.id === id), j = i + by;
+  if (j < 0 || j >= board.shots.length) return;
+  const [s] = board.shots.splice(i, 1);
+  board.shots.splice(j, 0, s);
+  edited();
+}
+
+const payload = () => board.shots.map(({ id, from, to, note, dropped, comments }) => ({
+  id, from, to, note: note || undefined, dropped: dropped || undefined,
+  comments: (comments ?? []).map(({ id, text, at, box, words }) => ({ id, text, at, box, words: words && { text: words.text, index: words.index } })),
+}));
+
+/** Write what is not saved yet. One save at a time; edits made meanwhile go in the next one. True: a newer plan took their place. */
+function flush() {
+  clearTimeout(timer);
+  if (!saving && (offline || edits === saved)) return Promise.resolve();
+  saving ??= (async () => {
+    await null; // so that `saving` is set before the end of this clears it
+    try {
+      while (edits > saved && !offline) {
+        const at = edits;
+        const r = await call('storyboard_save', { path, rev: board.rev, shots: payload() });
+        if (r.conflict) {
+          saved = edits;
+          stopVideo();
+          adopt(r);
+          say('This storyboard was changed somewhere else. Showing the latest one; your last change was not saved.', true);
+          loadPictures();
+          return true;
+        }
+        saved = at;
+        if (edits === at) adopt(r);
+        else board.rev = r.board.rev; // still typing: keep what is on screen
+      }
+      if (!offline) { say(changes.length ? 'Changes saved.' : ''); loadPictures(); tellClaude(); }
+    } catch (e) {
+      say(`Not saved: ${e.message}`, true);
+      throw e;
+    } finally { saving = undefined; }
+  })();
+  return saving;
+}
+
+/** Quietly let Claude know, so that an answer typed in the chat instead of the button still works. */
+function tellClaude() {
+  if (!host.caps?.updateModelContext) return;
+  const text = `The person ${board.status === 'approved' ? 'approved' : 'is editing'} the storyboard ${path}.` +
+    (changes.length ? ` So far they: ${changes.join('; ')}.` : ' It is as proposed.') + ' Call read_storyboard before using it.';
+  request('ui/update-model-context', { content: [{ type: 'text', text }] }).catch(() => {});
+}
+
+let sure = false;
+$('reset').onclick = async () => {
+  const n = board.shots.reduce((t, s) => t + (s.comments?.length ?? 0), 0);
+  if (n && !sure) {
+    sure = true;
+    $('reset').textContent = `Undo and delete ${n} comment${n === 1 ? '' : 's'}?`;
+    setTimeout(() => { sure = false; $('reset').textContent = 'Undo all changes'; }, 4000);
+    return;
+  }
+  sure = false;
+  $('reset').textContent = 'Undo all changes';
+  draft = undefined;
+  clearTimeout(timer);
+  sending = true;
+  draw();
+  try {
+    await saving?.catch(() => {});
+    const r = await call('storyboard_save', { path, rev: board.rev, reset: true });
+    saved = edits;
+    stopVideo();
+    document.activeElement?.blur?.();
+    adopt(r);
+    say(r.conflict ? 'This storyboard was changed somewhere else. Showing the latest one.' : 'Back to the plan as proposed.');
+    loadPictures();
+    tellClaude();
+  } catch (e) { say(`Could not undo: ${e.message}`, true); }
+  sending = false;
+  draw();
+};
+
+$('use').onclick = async () => {
+  commitDraft();
+  sending = true;
+  draw();
+  try {
+    let text;
+    if (!offline) {
+      const changed = 'it was changed somewhere else. Check the latest one and try again';
+      if (await flush()) throw new Error(changed);
+      const r = await call('storyboard_save', { path, rev: board.rev, shots: payload(), approved: true });
+      adopt(r);
+      if (r.conflict) throw new Error(changed);
+      text = `Use this storyboard: ${kept().length} shots, ${clock(kept().reduce((t, s) => t + len(s), 0))}.` +
+        (changes.length ? ` My changes:\n${changes.map((c) => `- ${c}`).join('\n')}` : '') + `\n\nSaved in ${path}`;
+      tellClaude();
+    } else {
+      text = 'Use this storyboard, with exactly these shots in this order:\n' + kept().map((s, i) =>
+        `${i + 1}. ${s.label ? `${s.label}, ` : ''}${s.from !== undefined ? `${s.from}-${s.to} s` : `${s.duration} s`}${s.note ? `. ${s.note}` : ''}` +
+        (s.comments ?? []).map((c) => `\n   Comment. ${about(c, s)}: ${c.text}`).join('')).join('\n');
+    }
+    const sent = await request('ui/message', { role: 'user', content: [{ type: 'text', text }] });
+    if (sent.isError) throw new Error('the app did not pass on the message. Type "use the storyboard" in the chat instead');
+    if (offline) { board.status = 'approved'; saved = edits; }
+    say('Sent to Claude.');
+  } catch (e) { say(`Not sent: ${e.message}.`, true); }
+  sending = false;
+  draw();
+};
+
+$('big').onclick = async () => {
+  try { const r = await request('ui/request-display-mode', { mode: mode === 'fullscreen' ? 'inline' : 'fullscreen' }); look({ displayMode: r.mode }); }
+  catch { $('big').hidden = true; }
+};
+
+// ------------------------------------------------------------ drag to reorder (mouse; touch and keys use the buttons)
+let dragged = false;
+function grab(e, id, el) {
+  dragged = false;
+  if (e.button !== 0 || e.pointerType === 'touch') return;
+  const x0 = e.clientX, y0 = e.clientY;
+  let over, after;
+  const clear = () => document.querySelectorAll('.before, .after').forEach((c) => c.classList.remove('before', 'after'));
+  const onMove = (m) => {
+    if (!dragged && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
+    dragged = true;
+    el.classList.add('lifted');
+    el.style.transform = `translate(${m.clientX - x0}px, ${m.clientY - y0}px)`;
+    clear();
+    const t = document.elementFromPoint(m.clientX, m.clientY)?.closest('.shot');
+    over = t && t !== el ? t : undefined;
+    if (over) {
+      const r = over.getBoundingClientRect();
+      after = m.clientX > r.left + r.width / 2;
+      over.classList.add(after ? 'after' : 'before');
+    }
+  };
+  const end = (u) => {
+    removeEventListener('pointermove', onMove);
+    removeEventListener('pointerup', end);
+    removeEventListener('pointercancel', end);
+    clear();
+    el.classList.remove('lifted');
+    el.style.transform = '';
+    if (dragged && over && u.type === 'pointerup') {
+      const target = [...cards].find(([, c]) => c === over)[0];
+      const i = board.shots.findIndex((s) => s.id === id);
+      const was = board.shots.map((s) => s.id).join();
+      const [s] = board.shots.splice(i, 1);
+      board.shots.splice(board.shots.findIndex((x) => x.id === target) + (after ? 1 : 0), 0, s);
+      if (board.shots.map((x) => x.id).join() !== was) edited();
+    }
+    setTimeout(() => { dragged = false; }); // after the click that follows a drag
+  };
+  addEventListener('pointermove', onMove);
+  addEventListener('pointerup', end);
+  addEventListener('pointercancel', end);
+}
+
+// ------------------------------------------------------------ start
+let lastHeight = 0;
+new ResizeObserver(() => {
+  const height = Math.ceil($('app').getBoundingClientRect().height);
+  if (mode === 'fullscreen' || Math.abs(height - lastHeight) < 1) return;
+  lastHeight = height;
+  notify('ui/notifications/size-changed', { height });
+}).observe($('app'));
+
+document.documentElement.dataset.theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+request('ui/initialize', {
+  protocolVersion: '2026-01-26',
+  appInfo: { name: 'sam-storyboard', title: 'Sam storyboard', version: '1.0.0' },
+  appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
+}).then((r) => {
+  host.caps = r.hostCapabilities ?? {};
+  look(r.hostContext ?? {});
+  notify('ui/notifications/initialized');
+}).catch((e) => { $('wait').textContent = `The storyboard could not connect to this app: ${e.message}`; });
+</script>
+</body>
+</html>

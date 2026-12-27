@@ -6,19 +6,22 @@ import { Headline } from "@/components/Headline";
 import { Landscape } from "@/components/Landscape";
 import { Playground } from "@/components/Playground";
 import { Reel } from "@/components/Reel";
-import { SamLogo } from "@/components/SamLogo";
 import { Samples } from "@/components/Samples";
 import { AGENTS, SETUP_PROMPT } from "@/lib/agents";
 import { ALL_SAMPLES } from "@/lib/samples";
 
 const FAQ = [
   [
-    "Which one should I get?",
-    "If you already use an agent like Claude Code or Codex, add Sam to it. If you want to see a timeline and move things by hand, get the Mac app. You can use both.",
+    "Do I need the Mac app?",
+    "No. Sam for your agent is an MCP server with its editing skills built in, and it works on its own. The Mac app is a separate download for people who want to watch the cut, leave notes on it and chat with Sam in one window. You can use one or both.",
+  ],
+  [
+    "Does it work on Windows and Linux?",
+    "Sam for your agent supports Mac, Windows and Linux. Windows and Linux are new, and we have tested most on a Mac. The Mac app is only for Macs with Apple silicon.",
   ],
   [
     "Do I need an account?",
-    "Sam has no login. In your agent, Sam uses the agent you already have. The Mac app needs Claude Code, Codex or OpenCode on your Mac for its chat.",
+    "Sam has no login. In your agent, Sam uses the agent you already have. The Mac app needs Claude Code or Codex on your Mac for its chat.",
   ],
   [
     "Does my footage leave my computer?",
@@ -26,7 +29,7 @@ const FAQ = [
   ],
   [
     "What does Sam need to run in my agent?",
-    "Node 22.19 or newer, plus free tools for video, speech and graphics. Sam checks for the video, speech and graphics tools and tells your agent what is missing, so you can say yes to each install. On a Mac with Homebrew, one command can install them all.",
+    "Node 22.19 or newer, plus free tools for video, speech and graphics. Sam checks for the video, speech and graphics tools and tells your agent what is missing, so you can say yes to each install. On a Mac with Homebrew, one command can install them all. On Linux the same command installs most of them and tells you the rest.",
   ],
   [
     "What can Sam do to a video?",
@@ -38,21 +41,17 @@ export default function Home() {
   return (
     <>
       <Nav />
-      <main>
+      <main className="home-page">
         <section className="hero">
-          <Landscape name="field" eager />
-          <a className="announcement" href="#mac">
-            <SamLogo className="announcement-mark" />
-            There’s a Mac app too
-            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
-          </a>
-          <Headline />
-          <p className="lead">Say the edit and Sam makes it. <span>Paste one message to set it up.</span></p>
-          <div className="ctas">
-            <InstallButton />
-            <DownloadButton />
+          <div className="hero-copy">
+            <Headline />
+            <p className="lead">Describe the cut. Sam handles the pacing, captions and cutaways inside the agent you already use.</p>
+            <div className="ctas">
+              <InstallButton />
+              <DownloadButton />
+            </div>
+            <p className="proof">Free with your agent · No login · Mac app optional</p>
           </div>
-          <p className="proof"><span><b>Free</b> with the agent you have</span><span><b>No login</b></span></p>
           <Demo />
         </section>
 
@@ -72,8 +71,10 @@ export default function Home() {
         <section className="agent" id="agent">
           <div>
             <h2>Install it in your agent.</h2>
-            <p className="lead">Paste one message and start working. Sam brings its own editing skills and runs on your computer.</p>
+            <p className="lead">Paste one message and start working. It adds Sam’s MCP server, which brings its own editing skills and runs on your computer.</p>
             <ul className="ticks">
+              <li>No Mac app needed</li>
+              <li>For Mac, Windows and Linux</li>
               <li>No login</li>
               <li>Free to use with the agent you have</li>
               <li>Finished files land in your folder</li>
@@ -83,13 +84,13 @@ export default function Home() {
         </section>
 
         <section className="mac" id="mac">
-          <h2>Or edit by hand on your Mac.</h2>
-          <p className="lead">The same idea with a full timeline. Ask Sam for a change, or drag, trim and undo anything yourself.</p>
+          <h2>Or leave notes in the Mac app.</h2>
+          <p className="lead">The chat sits next to your cut. Stop where something looks off, say what should change, and Sam makes the edit. You can undo any of it.</p>
           <div className="tilt">
-            <Image src="/images/editor.webp" alt="Sam for Mac, with the chat on the left and the timeline under the preview" width={2000} height={1256} />
+            <Image src="/images/editor.webp" alt="Sam for Mac. On the left, a chat with three timed notes and the edits Sam made for them. On the right, the finished trailer with a gold title and a caption." width={2000} height={1185} />
           </div>
           <DownloadButton />
-          <p className="note">For Apple silicon, macOS 14 or later</p>
+          <p className="note">For Apple silicon, macOS 14 or later. The app is optional: <a href="#agent">Sam in your agent</a> works without it.</p>
           <details className="first-open">
             <summary>Opening it the first time</summary>
             <p>

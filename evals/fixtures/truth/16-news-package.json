@@ -1,0 +1,20 @@
+{
+ "phrases": [
+  {
+   "t": "The council voted eight to one last night.",
+   "s": 0.4,
+   "e": 2.624
+  },
+  {
+   "t": "Work on the new park starts in March.",
+   "s": 3.024,
+   "e": 5.109
+  },
+  {
+   "t": "Neighbours have waited nine years for this.",
+   "s": 5.509,
+   "e": 7.569
+  }
+ ],
+ "dur": 8.1689375
+}

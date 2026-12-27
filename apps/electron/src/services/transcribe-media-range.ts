@@ -1,6 +1,6 @@
 /**
  * Extract a time range from video/audio to 16 kHz mono WAV and run local Whisper.
- * Shared by main-process IPC and the OpenCode HTTP bridge.
+ * Shared by main-process IPC and the editor's HTTP bridge.
  */
 import path from 'node:path';
 import os from 'node:os';
@@ -13,6 +13,7 @@ import {
   ensureWhisperModel,
   DEFAULT_MODEL_NAME,
 } from './local-transcription-service';
+import { cachedMediaResult } from './media-result-cache';
 
 const ffmpegPath =
   ffmpegStaticPath &&
@@ -24,11 +25,25 @@ ffmpeg.setFfmpegPath(ffmpegPath);
 
 export type TranscribeSegmentRow = { text: string; start: number; end: number };
 
+/** Transcribes a file, or part of it. The same request on an unchanged file is answered from disk. */
 export async function transcribeMediaFileRange(
   mediaPath: string,
   clipStart: number,
   clipEnd: number | undefined,
   modelName: string | undefined,
+  onModelDownloadProgress?: (downloaded: number, total: number | null) => void
+): Promise<TranscribeSegmentRow[]> {
+  const model = modelName ?? DEFAULT_MODEL_NAME;
+  return cachedMediaResult('transcript', mediaPath, [model, clipStart, clipEnd ?? null], () =>
+    runTranscription(mediaPath, clipStart, clipEnd, model, onModelDownloadProgress)
+  );
+}
+
+async function runTranscription(
+  mediaPath: string,
+  clipStart: number,
+  clipEnd: number | undefined,
+  modelName: string,
   onModelDownloadProgress?: (downloaded: number, total: number | null) => void
 ): Promise<TranscribeSegmentRow[]> {
   const duration = (clipEnd ?? 0) > clipStart ? (clipEnd! - clipStart) : undefined;
@@ -46,9 +61,8 @@ export async function transcribeMediaFileRange(
         .run();
     });
 
-    const name = modelName ?? DEFAULT_MODEL_NAME;
-    await ensureWhisperModel(name, onModelDownloadProgress);
-    const result = await transcribeAudioLocal(wavPath, clipStart, { modelName: name });
+    await ensureWhisperModel(modelName, onModelDownloadProgress);
+    const result = await transcribeAudioLocal(wavPath, clipStart, { modelName });
 
     return result.segments.map((s) => ({
       text: s.text,

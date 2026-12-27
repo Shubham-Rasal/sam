@@ -18,6 +18,21 @@ export interface SilenceRegion {
   duration: number;
 }
 
+/** The silent stretches that fall inside a clip and are long enough to cut with this much padding. */
+export function silenceWithinClip(
+  regions: SilenceRegion[],
+  clip: { start: number; end: number },
+  paddingSec: number
+): SilenceRegion[] {
+  return regions
+    .map((r) => {
+      const start = Math.max(clip.start, r.start);
+      const end = Math.min(clip.end, r.end);
+      return { start, end, duration: end - start };
+    })
+    .filter((r) => r.duration - 2 * paddingSec >= 0.01);
+}
+
 /**
  * Detect silence regions in a media file using ffmpeg's silencedetect filter.
  * Returns regions expressed in source-file seconds (same coordinate system as Clip.start/end).

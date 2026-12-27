@@ -1,0 +1,20 @@
+{
+ "phrases": [
+  {
+   "t": "The best ideas arrive on a walk.",
+   "s": 0.4,
+   "e": 2.294
+  },
+  {
+   "t": "Your desk is where you write them down.",
+   "s": 3.494,
+   "e": 5.442
+  },
+  {
+   "t": "So leave the phone, and go outside.",
+   "s": 6.642,
+   "e": 9.033
+  }
+ ],
+ "dur": 9.632625
+}

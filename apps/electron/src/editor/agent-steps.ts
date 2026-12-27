@@ -1,4 +1,6 @@
-/** Plain words for what an agent is doing. */
+/** Plain words for what an agent is doing, and what there is to show for it. */
+import { isPicture, type ChatItem } from '../shared/agent-chat';
+
 type Input = Record<string, unknown>;
 
 const at = (value: unknown) => {
@@ -18,6 +20,7 @@ const add = (words: string, link: string, detail: string) => (detail ? [words, l
 type Label = [running: string, done: string];
 
 const LABELS: Record<string, Label | ((i: Input) => Label)> = {
+  propose_plan: ['Writing a plan', 'Wrote a plan'],
   get_timeline: ['Looking at the timeline', 'Looked at the timeline'],
   get_editor_context: ['Checking what is selected', 'Checked what is selected'],
   get_clip_details: ['Looking at a clip', 'Looked at a clip'],
@@ -55,7 +58,10 @@ const LABELS: Record<string, Label | ((i: Input) => Label)> = {
   trim_audio_clip: ['Trimming the sound', 'Trimmed the sound'],
   remove_silence: ['Removing silences', 'Removed silences'],
   transcribe_clip: ['Transcribing speech', 'Transcribed speech'],
-  extract_frame: (i) => [add('Looking at the picture', 'at', at(i.time)), add('Looked at the picture', 'at', at(i.time))],
+  extract_frame: (i) => {
+    const what = [at(i.timeSeconds), file(i.path)].filter(Boolean).join(' of ') || 'a picture';
+    return [`Looking at ${what}`, `Looked at ${what}`];
+  },
   extract_video_clip: ['Cutting out a piece of video', 'Cut out a piece of video'],
   apply_color_grade: ['Adjusting the color', 'Adjusted the color'],
   set_transition: ['Setting a transition', 'Set a transition'],
@@ -76,7 +82,12 @@ const LABELS: Record<string, Label | ((i: Input) => Label)> = {
   // The agents' own tools, in lower case
   shell: ['Running a command', 'Ran a command'],
   bash: ['Running a command', 'Ran a command'],
-  read: (i) => [`Reading ${file(i.file_path ?? i.filePath) || 'a file'}`, `Read ${file(i.file_path ?? i.filePath) || 'a file'}`],
+  read: (i) => {
+    const name = file(i.file_path ?? i.filePath);
+    return isPicture(name) ? [`Looking at ${name}`, `Looked at ${name}`] : [`Reading ${name || 'a file'}`, `Read ${name || 'a file'}`];
+  },
+  view_image: (i) => [`Looking at ${file(i.path) || 'a picture'}`, `Looked at ${file(i.path) || 'a picture'}`],
+  generate_image: ['Making a picture', 'Made a picture'],
   edit: ['Editing a file', 'Edited a file'],
   write: ['Writing a file', 'Wrote a file'],
   edit_files: ['Editing files', 'Edited files'],
@@ -94,4 +105,150 @@ export function describeStep(name: string, input: Input | undefined, done: boole
   if (label) return (typeof label === 'function' ? label(input ?? {}) : label)[done ? 1 : 0];
   const words = name.replace(/^mcp__/, '').replace(/[_-]+/g, ' ').trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+export type StepItem = Extract<ChatItem, { kind: 'tool' }>;
+
+/** For several steps of one sort. Tools with the same words are counted together. */
+const MANY: Record<string, string> = {
+  get_clip_details: 'Looked at # clips',
+  get_media_info: 'Checked # files',
+  add_clip: 'Added # clips',
+  add_audio_clip: 'Added # sounds',
+  delete_clip: 'Deleted # clips',
+  trim_clip: 'Trimmed # clips',
+  move_clip: 'Moved # clips',
+  split_at_time: 'Split # times',
+  replace_clip: 'Replaced # clips',
+  update_clip: 'Changed # clips',
+  update_audio_clip: 'Changed # sounds',
+  add_text_clip: 'Added # texts',
+  update_text_clip: 'Changed # texts',
+  delete_text_clip: 'Deleted # texts',
+  add_caption: 'Added # captions',
+  add_overlay: 'Added # overlays',
+  set_clip_speed: 'Changed # speeds',
+  set_audio_fade: 'Faded # sounds',
+  trim_audio_clip: 'Trimmed # sounds',
+  extract_frame: 'Looked at # pictures',
+  view_image: 'Looked at # pictures',
+  generate_image: 'Made # pictures',
+  extract_video_clip: 'Cut out # pieces of video',
+  apply_color_grade: 'Adjusted the color of # clips',
+  set_transition: 'Set # transitions',
+  add_track: 'Added # tracks',
+  delete_track: 'Deleted # tracks',
+  update_track: 'Changed # tracks',
+  undo: 'Undid # changes',
+  shell: 'Ran # commands',
+  bash: 'Ran # commands',
+  read: 'Read # files',
+  edit: 'Edited # files',
+  write: 'Wrote # files',
+  fetch_url: 'Downloaded # files',
+  webfetch: 'Read # web pages',
+};
+
+/** "Looked at 6 pictures, ran a command, moved 6 clips" */
+export function summarizeSteps(steps: StepItem[]): string {
+  const groups = new Map<string, { count: number; one: string }>();
+  for (const { name, input } of steps) {
+    const tool = name.toLowerCase() === 'read' && isPicture(input?.file_path) ? 'view_image' : name.toLowerCase();
+    const one = describeStep(tool, undefined, true);
+    const key = MANY[tool] ?? one;
+    const group = groups.get(key);
+    if (group) group.count += 1;
+    else groups.set(key, { count: 1, one });
+  }
+  return [...groups]
+    .map(([many, { count, one }]) => (count > 1 ? many.replace('#', String(count)) : one))
+    .map((text, i) => (i ? text.charAt(0).toLowerCase() + text.slice(1) : text))
+    .join(', ');
+}
+
+export interface StepMedia {
+  path: string;
+  kind: 'image' | 'video' | 'audio';
+  /** The step it belongs to. A file that was made again under the same name must not show the old picture. */
+  step: string;
+}
+
+const isFullPath = (path: string) => /^(\/|[A-Za-z]:[\\/])/.test(path);
+const mediaKind = (path: string): StepMedia['kind'] | null =>
+  isPicture(path) ? 'image' : /\.(mp4|webm|mov|m4v)$/i.test(path) ? 'video' : /\.(mp3|wav|m4a|aac|flac|ogg)$/i.test(path) ? 'audio' : null;
+
+function parseObject(text: string | undefined): Input | null {
+  if (!text?.trimStart().startsWith('{')) return null;
+  try {
+    return JSON.parse(text) as Input;
+  } catch {
+    return null;
+  }
+}
+
+/** Pictures the agent looked at, and pictures, video and sound its tools made. */
+export function stepMedia({ id, name, status, input, output, images }: StepItem): StepMedia[] {
+  if (status !== 'completed') return [];
+  const tool = name.toLowerCase();
+  const seen = tool === 'read' ? input?.file_path : tool === 'view_image' ? input?.path : undefined;
+  const paths = [...(images ?? []), ...(isPicture(seen) ? [seen] : []), parseObject(output)?.path];
+  return [...new Set(paths)].flatMap((path) => {
+    const kind = typeof path === 'string' && isFullPath(path) ? mediaKind(path) : null;
+    return kind ? [{ path: path as string, kind, step: id }] : [];
+  });
+}
+
+/** The picture a step put into the video. It is shown with the details only: it is in the video too. */
+export function stepInputPicture({ id, input }: StepItem): StepMedia[] {
+  const path = input?.path ?? input?.videoPath;
+  return isPicture(path) && isFullPath(path) ? [{ path, kind: 'image', step: id }] : [];
+}
+
+export interface StepField {
+  label: string;
+  value: string;
+  /** The full path behind a file name. */
+  title?: string;
+}
+
+/** Bookkeeping that means nothing to a person. */
+const HIDDEN = new Set(['ok', 'success', 'specHash']);
+
+/** An object as rows to read. Null when there is nothing in it to show. */
+export function readFields(value: Input | undefined): StepField[] | null {
+  const fields = Object.entries(value ?? {}).flatMap(([key, v]): StepField[] => {
+    if (v === null || v === undefined || v === '' || HIDDEN.has(key)) return [];
+    const words = key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
+    const label = words.charAt(0).toUpperCase() + words.slice(1);
+    if (typeof v === 'string' && isFullPath(v) && !v.includes('\n')) return [{ label, value: file(v) || v, title: v }];
+    return [{ label, value: typeof v === 'object' ? JSON.stringify(v, null, 2) : String(v) }];
+  });
+  return fields.length ? fields : null;
+}
+
+/** What a tool answered: rows when it is an object, otherwise its text. */
+export function readOutput(output: string | undefined): { fields: StepField[] | null; text: string } {
+  const object = parseObject(output);
+  return object ? { fields: readFields(object), text: '' } : { fields: null, text: output?.trim() ?? '' };
+}
+
+export type StepEntry = { item: Extract<ChatItem, { kind: 'tool' | 'reasoning' }>; index: number };
+export type ChatBlock = { steps: StepEntry[] } | { item: ChatItem; index: number };
+
+export const isPlan = (item: ChatItem) =>
+  item.kind === 'tool' && item.name === 'propose_plan' && item.status !== 'error' && Array.isArray(item.input?.steps);
+
+/** Puts tool calls and thoughts that follow each other together. */
+export function groupSteps(items: ChatItem[]): ChatBlock[] {
+  const blocks: ChatBlock[] = [];
+  items.forEach((item, index) => {
+    if ((item.kind !== 'tool' && item.kind !== 'reasoning') || isPlan(item)) {
+      blocks.push({ item, index });
+      return;
+    }
+    const last = blocks[blocks.length - 1];
+    if (last && 'steps' in last) last.steps.push({ item, index });
+    else blocks.push({ steps: [{ item, index }] });
+  });
+  return blocks;
 }

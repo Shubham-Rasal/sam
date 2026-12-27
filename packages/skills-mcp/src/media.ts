@@ -1,14 +1,13 @@
 /** Thin wrappers over the local tools Sam edits with: ffmpeg, ffprobe, whisper-cli, hyperframes. */
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { childEnv, findProgram, HOST, launch, stop } from './platform.js';
 
-export const HOME = homedir();
-export const SAM_HOME = process.env.SAM_HOME ?? join(HOME, '.sam');
+export const SAM_HOME = HOST.samHome;
 
 export function expand(p: string): string {
-  return resolve(p.startsWith('~/') ? join(HOME, p.slice(2)) : p);
+  return resolve(/^~(?=$|[/\\])/.test(p) ? join(HOST.home, p.slice(1)) : p);
 }
 
 export interface RunResult {
@@ -25,7 +24,8 @@ export function run(
 ): Promise<RunResult> {
   return new Promise((res, rej) => {
     if (opts.signal?.aborted) return rej(new Error(`${cmd}: cancelled`));
-    const p = spawn(cmd, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+    const how = launch(cmd);
+    const p = spawn(how.cmd, [...how.args, ...args], { cwd: opts.cwd, env: opts.env ?? childEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
     let stdout = '';
     let stderr = '';
     p.stdout.on('data', (d) => (stdout += d));
@@ -35,7 +35,7 @@ export function run(
       if (stderr.length > 200_000) stderr = stderr.slice(-100_000);
       opts.onStderr?.(s);
     });
-    const kill = () => p.kill('SIGTERM');
+    const kill = () => stop(p);
     opts.signal?.addEventListener('abort', kill, { once: true });
     p.on('error', (e) => rej(new Error(`${cmd}: ${e.message}`)));
     p.on('close', (code) => {
@@ -47,20 +47,11 @@ export function run(
   });
 }
 
-function which(bin: string): string | undefined {
-  for (const dir of (process.env.PATH ?? '').split(':')) {
-    const f = join(dir, bin);
-    if (dir && existsSync(f)) return f;
-  }
-  for (const dir of ['/opt/homebrew/bin', '/usr/local/bin']) if (existsSync(join(dir, bin))) return join(dir, bin);
-  return undefined;
-}
-
 export const bins = {
-  ffmpeg: () => process.env.SAM_FFMPEG ?? which('ffmpeg'),
-  ffprobe: () => process.env.SAM_FFPROBE ?? which('ffprobe'),
-  whisper: () => process.env.SAM_WHISPER ?? which('whisper-cli'),
-  hyperframes: () => process.env.SAM_HYPERFRAMES ?? which('hyperframes'),
+  ffmpeg: () => process.env.SAM_FFMPEG ?? findProgram('ffmpeg'),
+  ffprobe: () => process.env.SAM_FFPROBE ?? findProgram('ffprobe'),
+  whisper: () => process.env.SAM_WHISPER ?? findProgram('whisper-cli'),
+  hyperframes: () => process.env.SAM_HYPERFRAMES ?? findProgram('hyperframes'),
 };
 
 export function need(name: keyof typeof bins): string {
@@ -79,6 +70,17 @@ export function whisperModel(): string | undefined {
     .map((f) => join(dir, f))
     .sort((a, b) => statSync(b).size - statSync(a).size);
   return models[0];
+}
+
+/** Python 3, for the graphics kits: python3 on a Mac or Linux, usually python on Windows, where python3 may only open the Store. */
+export async function python(): Promise<{ command: string; version: string } | undefined> {
+  for (const command of process.platform === 'win32' ? ['python', 'py', 'python3'] : ['python3', 'python']) {
+    const f = findProgram(command);
+    const r = f && (await run(f, ['--version'], { allowFail: true }).catch(() => undefined));
+    const version = r && (r.stdout + r.stderr).match(/Python (3\.\d+\S*)/)?.[1];
+    if (version) return { command, version };
+  }
+  return undefined;
 }
 
 export interface Probe {

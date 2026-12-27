@@ -15,6 +15,9 @@ numbers, the timings. Every figure and result on screen comes from that list. Wr
 pick **one thing that stays on screen** (the clip, a timeline, a card) so beats hand over to each other instead of
 cutting between title cards.
 
+Show the beats with `show_storyboard` (one shot per beat: `duration`, `text` for the words on screen, `note` for the move;
+`path` in the project's `work/`) and build once the person answers. Changing a beat there costs nothing; after a render it does.
+
 ## Build
 
 `new_project` with no `sources` makes the folder for a film drawn from scratch.

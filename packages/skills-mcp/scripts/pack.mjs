@@ -12,7 +12,7 @@ const stage = mkdtempSync(join(tmpdir(), 'sam-mcp-'));
 try {
   rmSync(join(root, 'dist'), { recursive: true, force: true });
   execFileSync('npx', ['tsc', '-p', '.'], { cwd: root, stdio: 'inherit' });
-  for (const f of ['dist', 'skills', 'README.md']) {
+  for (const f of ['dist', 'skills', 'views', 'README.md']) {
     cpSync(join(root, f), join(stage, f), { recursive: true, filter: (p) => !/__pycache__|\.DS_Store/.test(p) });
   }
   const p = JSON.parse(readFileSync(join(root, 'package.json'), 'utf-8'));

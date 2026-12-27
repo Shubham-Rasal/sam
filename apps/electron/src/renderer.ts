@@ -1,5 +1,6 @@
 import './index.css';
 import './simple.css';
+import './shell/welcome.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Agentation } from 'agentation';
@@ -10,7 +11,7 @@ import type { Theme } from './shared/theme';
 import { readGlobalSettings } from './settings/global-settings';
 import { relativePathFromWorkspace } from './editor/workspace-path-utils';
 import { navIcons } from './nav-icons';
-import { StartScreen } from './shell/StartScreen';
+import { Home, welcomeAgain } from './shell/Home';
 import { nameFor, type FirstRun, type NewProject, type ProjectsApi } from './shell/projects';
 
 console.log('Renderer script loaded!');
@@ -20,6 +21,8 @@ declare global {
   interface Window {
     electronAPI: {
       selectFolder: () => Promise<string | null>;
+      /** Mac only; does nothing elsewhere. */
+      openTerminal?: () => Promise<void>;
       readDirectory: (folderPath: string) => Promise<Array<{
         name: string;
         path: string;
@@ -41,13 +44,7 @@ declare global {
       } | null>;
       getFileUrl: (filePath: string) => string;
       getVideoDuration: (filePath: string) => Promise<number | null>;
-      getWaveformPeaks?: (payload: {
-        filePath: string;
-        trimStartSec: number;
-        trimEndSecExclusive: number;
-        timelineDurationSec: number;
-        barCount: number;
-      }) => Promise<number[]>;
+      getWaveformChunk?: (payload: { filePath: string; index: number }) => Promise<Float32Array>;
       detectSilence?: (payload: {
         filePath: string;
         noiseThresholdDb?: number;
@@ -162,6 +159,12 @@ declare global {
           selectedClipIds?: string[];
           aspectRatio?: string;
           mediaPaths?: string[];
+        }) => Promise<void>;
+        syncPlayhead?: (payload: {
+          currentTime: number;
+          selectedClipId?: string | null;
+          selectedTrackId?: string | null;
+          selectedClipIds?: string[];
         }) => Promise<void>;
         render: (
           spec: import('./editor/types').EditSpec,
@@ -1011,6 +1014,12 @@ class SamApp {
     });
 
     // Help menu
+    window.electronAPI.on?.('menu:showWelcome', () => {
+      welcomeAgain();
+      this.closeStartScreen();
+      void this.goToStart();
+    });
+
     window.electronAPI.on?.('menu:showShortcuts', () => {
       alert(`Keyboard Shortcuts:
 
@@ -1086,7 +1095,7 @@ View:
       app.innerHTML = '<div id="start-root"></div>';
       this.startRoot = createRoot(document.getElementById('start-root')!);
     }
-    this.startRoot.render(React.createElement(StartScreen, { projects: this.projectsApi() }));
+    this.startRoot.render(React.createElement(Home, { projects: this.projectsApi() }));
   }
 
   private closeStartScreen(): void {

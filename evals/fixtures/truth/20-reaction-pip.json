@@ -1,0 +1,20 @@
+{
+ "phrases": [
+  {
+   "t": "Okay, watch this next jump.",
+   "s": 0.4,
+   "e": 2.447
+  },
+  {
+   "t": "No way. He actually made it!",
+   "s": 3.247,
+   "e": 5.22
+  },
+  {
+   "t": "That is the best run I have seen all year.",
+   "s": 6.02,
+   "e": 8.107
+  }
+ ],
+ "dur": 8.707145833333334
+}

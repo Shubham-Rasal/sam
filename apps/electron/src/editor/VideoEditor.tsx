@@ -1,13 +1,12 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { DockviewApi } from 'dockview';
-import { createPortal } from 'react-dom';
 import type { PlayerRef } from '@remotion/player';
 import { ClipBin, type TextTemplateInsertPayload, type VideoAsset } from './ClipBin';
 import { AgentChat } from './AgentChat';
-import { AgentChatProvider, type ChatReview } from './useAgentChat';
+import { AgentChatProvider, type ChatReview, type ChatTimeline } from './useAgentChat';
 import { CommentEditor } from './CommentEditor';
-import { ReviewBar } from './ReviewBar';
-import { SimpleView } from './SimpleView';
+import { ReviewBar, ShapePicker } from './ReviewBar';
+import { EditorShell, EmptyStage } from './EditorShell';
 import { useTimedComments } from './useTimedComments';
 import type { FirstRun, ProjectsApi } from '../shell/projects';
 import { fileName } from '../shell/Footage';
@@ -15,7 +14,7 @@ import type { TimedComment } from '../shared/timed-comments';
 import { PlayerPanel } from './PlayerPanel';
 import { EditorTimelineThrottled } from './EditorTimelineThrottled';
 import { PlaybackSync } from './PlaybackSync';
-import { clearWaveformRendererCache } from './AudioWaveform';
+import { clearWaveformRendererCache, preloadPeaks } from './waveform-store';
 import { perfMark } from './perf-hooks';
 import { SpecPanel } from './SpecPanel';
 import { RenderPanel } from './RenderPanel';
@@ -25,14 +24,10 @@ import { SilenceRemovalDialog } from './SilenceRemovalDialog';
 import { PerformanceOverlay, shouldShowPerformanceOverlay } from './PerformanceOverlay';
 import { SettingsModal, SETTINGS_OPEN_EVENT } from './SettingsModal';
 import {
-  IconExport,
   IconClose,
   IconLoader,
   IconLayers,
-  IconRedo,
   IconSave,
-  IconSettings,
-  IconUndo,
 } from './EditorIcons';
 import { LayoutModifiersMenu } from './LayoutModifiersMenu';
 import { loadEditorLayoutPanelVisibility, saveEditorLayoutPanelVisibility } from './editor-layout-visibility';
@@ -121,8 +116,8 @@ import type {
   TransitionType,
   ColorGrade,
 } from './types';
-import { ASPECT_RATIO_PRESETS } from './types';
 import {
+  getAudioClipWaveformTrimSeconds,
   isImageClip,
   isImageMediaPath,
   isAudioMediaPath,
@@ -131,15 +126,7 @@ import {
   mediaPathsEqual,
   TIMELINE_FPS,
 } from './media-utils';
-import {
-  CHAT_WIDTH_MAX,
-  CHAT_WIDTH_MIN,
-  LEFT_PANEL_WIDTH_MAX,
-  LEFT_PANEL_WIDTH_MIN,
-  TIMELINE_HEIGHT_MAX,
-  TIMELINE_HEIGHT_MIN,
-} from '../settings/types';
-import { loadEditorLayoutFromGlobal, patchGlobalSettings } from '../settings/global-settings';
+import { loadEditorLayoutFromGlobal, patchGlobalSettings, readGlobalSettings } from '../settings/global-settings';
 import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../settings/workspace-merge';
 
 const FPS = 30;
@@ -150,6 +137,8 @@ const DEFAULT_STATIC_TIMELINE_DURATION_SEC = 5;
 
 /** Wait this long after the last edit before saving. */
 const AUTOSAVE_DELAY_MS = 1500;
+/** Lets an edit appear on screen before the copy for the agent's tools is made. */
+const SYNC_DELAY_MS = 30;
 const NO_IDS: Set<string> = new Set();
 
 /** An editing preference that is remembered between sessions. */
@@ -263,37 +252,33 @@ interface SavedProjectState {
   outputAudioGain?: number;
 }
 
-/** Stable JSON for dirty detection (excludes playhead `currentTime` so playback does not flash Save). */
-function computeProjectDigest(input: {
+/** What the project file holds, apart from the library list and the playhead. */
+interface EditState {
   spec: EditSpec;
   playgroundSpec: EditSpec;
-  videoAssets: VideoAsset[];
   timelineZoom: number;
   activeTab: 'timeline' | 'studio';
   inPoint: number | null;
   outPoint: number | null;
   aspectRatio: AspectRatioId;
   outputAudioGain: number;
-}): string {
-  const assets = [...input.videoAssets]
-    .map((a) => ({
-      path: a.path,
-      name: a.name,
-      size: a.size ?? null,
-      displayName: a.displayName ?? null,
-    }))
-    .sort((a, b) => a.path.localeCompare(b.path));
-  return JSON.stringify({
-    spec: input.spec,
-    playgroundSpec: input.playgroundSpec,
-    videoAssets: assets,
-    timelineZoom: input.timelineZoom,
-    activeTab: input.activeTab,
-    inPoint: input.inPoint,
-    outPoint: input.outPoint,
-    aspectRatio: input.aspectRatio,
-    outputAudioGain: input.outputAudioGain,
-  });
+}
+
+/**
+ * Has nothing changed since `b`? A spec is never edited in place and undo brings back the same
+ * object, so comparing references is enough. Writing both out as text took longer than the edit.
+ */
+function sameEditState(a: EditState, b: EditState): boolean {
+  return (
+    a.spec === b.spec &&
+    a.playgroundSpec === b.playgroundSpec &&
+    a.timelineZoom === b.timelineZoom &&
+    a.activeTab === b.activeTab &&
+    a.inPoint === b.inPoint &&
+    a.outPoint === b.outPoint &&
+    a.aspectRatio === b.aspectRatio &&
+    a.outputAudioGain === b.outputAudioGain
+  );
 }
 
 /** Stable digest for project library list only (autosave assets without touching timeline). */
@@ -309,29 +294,6 @@ function computeAssetsDigest(videoAssets: VideoAsset[]): string {
   return JSON.stringify(assets);
 }
 
-/** Timeline + UI dirty detection (excludes library list so asset-only edits don't require Save). */
-function computeRestDigest(input: {
-  spec: EditSpec;
-  playgroundSpec: EditSpec;
-  timelineZoom: number;
-  activeTab: 'timeline' | 'studio';
-  inPoint: number | null;
-  outPoint: number | null;
-  aspectRatio: AspectRatioId;
-  outputAudioGain: number;
-}): string {
-  return JSON.stringify({
-    spec: input.spec,
-    playgroundSpec: input.playgroundSpec,
-    timelineZoom: input.timelineZoom,
-    activeTab: input.activeTab,
-    inPoint: input.inPoint,
-    outPoint: input.outPoint,
-    aspectRatio: input.aspectRatio,
-    outputAudioGain: input.outputAudioGain,
-  });
-}
-
 export const VideoEditor: React.FC<VideoEditorProps> = ({
   videoAssets: initialVideoAssets,
   assetTags = {},
@@ -343,6 +305,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 }) => {
   /** `simple` is the chat and the video; `hand` adds the timeline, the library and the inspector. */
   const [view, setView] = useState<'simple' | 'hand'>('simple');
+  const [handEditing, setHandEditing] = useState(() => readGlobalSettings().handEditingEnabled);
   const [videoAssets, setVideoAssets] = useState<VideoAsset[]>(initialVideoAssets);
   const [isLoadingAssets, setIsLoadingAssets] = useState(false);
   const {
@@ -419,9 +382,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [projectHydrationVersion, setProjectHydrationVersion] = useState(0);
   /** Increment when workspace asset list has settled (or no scanner). */
   const [assetHydrationVersion, setAssetHydrationVersion] = useState(0);
-  const [lastSavedDigest, setLastSavedDigest] = useState<string | null>(null);
   /** Baseline for Save / dirty UI: timeline + layout, not library list. */
-  const [lastSavedRestDigest, setLastSavedRestDigest] = useState<string | null>(null);
+  const [lastSavedEdit, setLastSavedEdit] = useState<EditState | null>(null);
   /** Baseline for library-only autosave (does not include timeline/spec). */
   const [lastSavedAssetsDigest, setLastSavedAssetsDigest] = useState<string | null>(null);
 
@@ -468,17 +430,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const [aspectRatio, setAspectRatio] = useState<AspectRatioId>('16:9');
   /** Master output volume for preview and export (1 = 100%, same as Remotion gain multiplier). */
   const [outputAudioGain, setOutputAudioGain] = useState(1);
-  const projectDigestInputsRef = useRef<{
-    spec: EditSpec;
-    playgroundSpec: EditSpec;
-    videoAssets: VideoAsset[];
-    timelineZoom: number;
-    activeTab: 'timeline' | 'studio';
-    inPoint: number | null;
-    outPoint: number | null;
-    aspectRatio: AspectRatioId;
-    outputAudioGain: number;
-  }>({
+  const editStateRef = useRef<EditState & { videoAssets: VideoAsset[] }>({
     spec: initialSpec,
     playgroundSpec: initialSpec,
     videoAssets: initialVideoAssets,
@@ -513,12 +465,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     saveEditorLayoutPanelVisibility(panelVisibility);
   }, [panelVisibility]);
 
-  /** Bumped to restore DockView panels (Clips, Player, Agent, Timeline) after a tab close or drag-away. */
+  /** Bumped when the editor panels are reset. */
   const [editorLayoutResetSeq, setEditorLayoutResetSeq] = useState(0);
 
   useEffect(() => {
-    setLastSavedDigest(null);
-    setLastSavedRestDigest(null);
+    setLastSavedEdit(null);
     setLastSavedAssetsDigest(null);
     setProjectHydrationVersion(0);
     setAssetHydrationVersion(0);
@@ -605,76 +556,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     return () => window.removeEventListener(SETTINGS_OPEN_EVENT, onOpen);
   }, []);
 
-  const handleLeftPanelResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = leftPanelWidth;
-    const onMove = (ev: MouseEvent) => {
-      const delta = ev.clientX - startX;
-      setLeftPanelWidth((w) =>
-        Math.max(LEFT_PANEL_WIDTH_MIN, Math.min(LEFT_PANEL_WIDTH_MAX, startWidth + delta))
-      );
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.body.style.cursor = 'ew-resize';
-    document.body.style.userSelect = 'none';
-  }, [leftPanelWidth]);
-
-  /** Chat column on the left (timeline): drag the handle right to widen. */
-  const handleChatResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startX = e.clientX;
-    const startWidth = chatWidth;
-    const onMove = (ev: MouseEvent) => {
-      const delta = ev.clientX - startX;
-      setChatWidth((w) =>
-        Math.max(CHAT_WIDTH_MIN, Math.min(CHAT_WIDTH_MAX, startWidth + delta))
-      );
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.body.style.cursor = 'ew-resize';
-    document.body.style.userSelect = 'none';
-  }, [chatWidth]);
-
-  const handleTimelineResizeStart = useCallback((e: React.MouseEvent) => {
-    e.preventDefault();
-    const startY = e.clientY;
-    const startHeight = timelineHeight;
-    const onMove = (ev: MouseEvent) => {
-      const delta = ev.clientY - startY;
-      setTimelineHeight((h) =>
-        Math.max(TIMELINE_HEIGHT_MIN, Math.min(TIMELINE_HEIGHT_MAX, startHeight - delta))
-      );
-    };
-    const onUp = () => {
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
-      document.body.style.cursor = '';
-      document.body.style.userSelect = '';
-    };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
-    document.body.style.cursor = 'ns-resize';
-    document.body.style.userSelect = 'none';
-  }, [timelineHeight]);
-
   const viewRef = useRef(view);
   viewRef.current = view;
-  // The colours follow the Mac, except beside the timeline, which is dark like any editing room.
   useLayoutEffect(() => {
     document.documentElement.dataset.view = view;
   }, [view]);
@@ -782,41 +665,21 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   const chatPlayheadTime = previewTimeline === 'playground' ? currentTimeState : currentTime;
 
-  useLayoutEffect(() => {
-    projectDigestInputsRef.current = {
-      spec,
-      playgroundSpec,
-      videoAssets,
-      timelineZoom,
-      activeTab: 'timeline',
-      inPoint,
-      outPoint,
-      aspectRatio,
-      outputAudioGain,
-    };
-  }, [spec, playgroundSpec, videoAssets, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain]);
-
-  const currentRestDigest = useMemo(
-    () =>
-      computeRestDigest({
-        spec,
-        playgroundSpec,
-        timelineZoom,
-        activeTab: 'timeline',
-        inPoint,
-        outPoint,
-        aspectRatio,
-        outputAudioGain,
-      }),
+  const editState = useMemo<EditState>(
+    () => ({ spec, playgroundSpec, timelineZoom, activeTab: 'timeline', inPoint, outPoint, aspectRatio, outputAudioGain }),
     [spec, playgroundSpec, timelineZoom, inPoint, outPoint, aspectRatio, outputAudioGain]
   );
 
+  useLayoutEffect(() => {
+    editStateRef.current = { ...editState, videoAssets };
+  }, [editState, videoAssets]);
+
   const hasUnsavedChanges =
     workspaceFolder != null &&
-    lastSavedRestDigest !== null &&
+    lastSavedEdit !== null &&
     projectHydrationVersion > 0 &&
     assetHydrationVersion > 0 &&
-    currentRestDigest !== lastSavedRestDigest;
+    !sameEditState(editState, lastSavedEdit);
 
   const currentAssetsDigest = useMemo(() => computeAssetsDigest(videoAssets), [videoAssets]);
 
@@ -829,27 +692,15 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   useLayoutEffect(() => {
     if (!workspaceFolder || projectHydrationVersion === 0 || assetHydrationVersion === 0) return;
-    const inputs = projectDigestInputsRef.current;
-    setLastSavedDigest(computeProjectDigest(inputs));
-    setLastSavedRestDigest(
-      computeRestDigest({
-        spec: inputs.spec,
-        playgroundSpec: inputs.playgroundSpec,
-        timelineZoom: inputs.timelineZoom,
-        activeTab: inputs.activeTab,
-        inPoint: inputs.inPoint,
-        outPoint: inputs.outPoint,
-        aspectRatio: inputs.aspectRatio,
-        outputAudioGain: inputs.outputAudioGain,
-      })
-    );
+    const inputs = editStateRef.current;
+    setLastSavedEdit(inputs);
     setLastSavedAssetsDigest(computeAssetsDigest(inputs.videoAssets));
   }, [workspaceFolder, projectHydrationVersion, assetHydrationVersion]);
 
   const writeProject = useCallback(async () => {
     if (!workspaceFolder || !window.electronAPI?.editor?.saveProject) return;
     // Remember what is being written: edits made while it is written are still unsaved afterwards.
-    const inputs = projectDigestInputsRef.current;
+    const inputs = editStateRef.current;
     const state: SavedProjectState = {
       version: SAVED_STATE_VERSION,
       savedAt: new Date().toISOString(),
@@ -858,14 +709,14 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     };
     const result = await window.electronAPI.editor.saveProject(workspaceFolder, state);
     if (!result?.success) throw new Error(result?.error ?? 'The project could not be written');
-    setLastSavedDigest(computeProjectDigest(inputs));
-    setLastSavedRestDigest(computeRestDigest(inputs));
+    setLastSavedEdit(inputs);
     setLastSavedAssetsDigest(computeAssetsDigest(inputs.videoAssets));
   }, [workspaceFolder]);
 
   const handleSave = useCallback(async () => {
-    if (lastSavedDigest === null) return;
-    if (computeProjectDigest(projectDigestInputsRef.current) === lastSavedDigest) return;
+    if (lastSavedEdit === null) return;
+    const now = editStateRef.current;
+    if (sameEditState(now, lastSavedEdit) && computeAssetsDigest(now.videoAssets) === lastSavedAssetsDigest) return;
     setIsSaving(true);
     try {
       await writeProject();
@@ -878,7 +729,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     } finally {
       setIsSaving(false);
     }
-  }, [lastSavedDigest, writeProject]);
+  }, [lastSavedEdit, lastSavedAssetsDigest, writeProject]);
 
   const handleSaveRef = useRef(handleSave);
   handleSaveRef.current = handleSave;
@@ -889,7 +740,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       void handleSaveRef.current();
     }, AUTOSAVE_DELAY_MS);
     return () => clearTimeout(t);
-  }, [hasUnsavedChanges, currentRestDigest]);
+  }, [hasUnsavedChanges, editState]);
 
   // Do not wait for the timer when the app loses focus, closes, or leaves this project.
   const hasUnsavedChangesRef = useRef(false);
@@ -1027,14 +878,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   const specRef = useRef(spec);
   specRef.current = spec;
   const agentSyncRef = useRef({
-    workspaceFolder: null as string | null,
     currentTime: 0,
     selectedClipId: null as string | null,
     selectedTrackId: null as string | null,
     selectedClipIds: new Set<string>(),
   });
   agentSyncRef.current = {
-    workspaceFolder,
     currentTime,
     selectedClipId,
     selectedTrackId,
@@ -1092,6 +941,20 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       for (const a of s.audioClips ?? []) void probeDuration(a.audioPath);
     }
   }, [spec, playgroundSpec]);
+
+  // Have the waveforms ready before someone zooms or scrolls to them.
+  useEffect(() => {
+    if (!loaded || !handEditing) return;
+    const t = setTimeout(() => {
+      void preloadPeaks(
+        (spec.audioClips ?? []).map((a) => {
+          const { trimStartSec, trimEndSecExclusive } = getAudioClipWaveformTrimSeconds(a);
+          return { filePath: a.audioPath, from: trimStartSec, to: trimEndSecExclusive };
+        })
+      );
+    }, 500);
+    return () => clearTimeout(t);
+  }, [loaded, handEditing, spec.audioClips]);
 
   const handleSeek = useCallback(
     (time: number) => {
@@ -2211,33 +2074,66 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     })();
   }, [firstRun, readyForFirstRun, appendToCut]);
 
-  // Sync spec to OpenCode bridge for tool access (retry on "No handler" race at startup)
+  // Keep the editor bridge (what the agent's tools read) up to date. The whole edit is only sent when
+  // it changed, and just after the change is on screen; the playhead alone is a few bytes.
+  const bridgeContext = useMemo(
+    () => ({ workspaceFolder, aspectRatio, mediaPaths }),
+    [workspaceFolder, aspectRatio, mediaPaths]
+  );
+  const bridgeContextRef = useRef(bridgeContext);
+  bridgeContextRef.current = bridgeContext;
+  const syncedRef = useRef<{ spec: EditSpec; context: typeof bridgeContext } | null>(null);
+  const syncToBridge = useCallback(async () => {
+    const api = window.electronAPI?.editor?.syncSpec;
+    if (!api) return;
+    const now = agentSyncRef.current;
+    const current = store.getSpec();
+    const context = bridgeContextRef.current;
+    if (syncedRef.current?.spec === current && syncedRef.current.context === context) return;
+    const sent = { spec: current, context };
+    syncedRef.current = sent;
+    const payload = {
+      spec: current,
+      currentTime: now.currentTime,
+      selectedClipId: now.selectedClipId,
+      selectedTrackId: now.selectedTrackId,
+      selectedClipIds: Array.from(now.selectedClipIds),
+      ...context,
+    };
+    for (let tries = 3; ; tries--) {
+      try {
+        await api(payload);
+        return;
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        // The handler may not be registered yet right after the app starts.
+        if (tries > 0 && msg.includes('No handler registered')) {
+          await new Promise((resolve) => setTimeout(resolve, 200));
+          continue;
+        }
+        if (syncedRef.current === sent) syncedRef.current = null;
+        throw err;
+      }
+    }
+  }, [store]);
   useEffect(() => {
-    const sync = (retries = 3) => {
-      const api = window.electronAPI?.editor?.syncSpec;
-      if (!api) return;
-      api({
-        spec,
+    const t = setTimeout(() => {
+      syncToBridge().catch((err) => console.warn('[VideoEditor] syncSpec failed:', err));
+    }, SYNC_DELAY_MS);
+    return () => clearTimeout(t);
+  }, [spec, bridgeContext, syncToBridge]);
+  useEffect(() => {
+    void window.electronAPI?.editor
+      ?.syncPlayhead?.({
         currentTime,
-        workspaceFolder,
         selectedClipId,
         selectedTrackId,
         selectedClipIds: Array.from(selectedClipIds),
-        aspectRatio,
-        mediaPaths,
-      }).catch((err: unknown) => {
-        const msg = err instanceof Error ? err.message : String(err);
-        if (retries > 0 && msg.includes('No handler registered')) {
-          setTimeout(() => sync(retries - 1), 200);
-        } else {
-          console.warn('[VideoEditor] syncSpec failed:', msg);
-        }
-      });
-    };
-    sync();
-  }, [spec, currentTime, workspaceFolder, selectedClipId, selectedTrackId, selectedClipIds, aspectRatio, mediaPaths]);
+      })
+      .catch(() => undefined);
+  }, [currentTime, selectedClipId, selectedTrackId, selectedClipIds]);
 
-  // Apply edits from OpenCode tools (agent:apply_edit); optional requestId → sync + metrics ack to main
+  // Apply edits from the agent's tools (agent:apply_edit); optional requestId → sync + metrics ack to main
   useEffect(() => {
     const unsub = window.electronAPI?.agent?.onApplyEdit?.(
       async (data: { requestId?: string; type: string; params: unknown }) => {
@@ -2262,15 +2158,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             await api.agent.reportApplyEditResult({ requestId, ok: false, error: err ?? 'Edit failed' });
             return;
           }
-          const sync = agentSyncRef.current;
-          await api.editor.syncSpec({
-            spec: store.getSpec(),
-            currentTime: sync.currentTime,
-            workspaceFolder: sync.workspaceFolder,
-            selectedClipId: sync.selectedClipId,
-            selectedTrackId: sync.selectedTrackId,
-            selectedClipIds: Array.from(sync.selectedClipIds),
-          });
+          await syncToBridge();
           const metrics = computeSpecMetrics(store.getSpec());
           await api.agent.reportApplyEditResult({ requestId, ok: true, ...metrics, ...extras });
         };
@@ -2652,6 +2540,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     pushAgentSnapshot,
     agentUndo,
     commit,
+    syncToBridge,
   ]);
 
   // Surface intermediate assets produced by agent tools (extract_frame, extract_video_clip)
@@ -2899,13 +2788,18 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
       comments: comments.comments,
       remove: comments.remove,
       clear: comments.clear,
+      putBack: comments.putBack,
       open: (c) => reviewActions.current.openComment(c),
       show: (c) => {
         reviewActions.current.pause();
         reviewActions.current.seekOn('main', Math.min(c.start, mainTotalDurationRef.current));
       },
     }),
-    [comments.comments, comments.remove, comments.clear]
+    [comments.comments, comments.remove, comments.clear, comments.putBack]
+  );
+  const chatTimeline = useMemo<ChatTimeline>(
+    () => ({ get: store.getSpec, subscribe: store.subscribe, restore: (spec) => store.commit(spec) }),
+    [store]
   );
 
   const showView = (next: 'simple' | 'hand') => {
@@ -2913,6 +2807,13 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     clearSelection();
     setPreviewTimeline('main');
     setView(next);
+  };
+
+  const handleSettingsSaved = () => {
+    refreshAfterSettings();
+    const enabled = readGlobalSettings().handEditingEnabled;
+    setHandEditing(enabled);
+    if (!enabled && view === 'hand') showView('simple');
   };
 
   renderCountRef.current += 1;
@@ -2928,95 +2829,42 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   );
   const projectTitle = workspaceName ?? (workspaceFolder ? (workspaceFolder.split(/[/\\]/).filter(Boolean).pop() ?? 'Untitled') : 'Untitled');
 
-  const editorTopBar = (
-    <div className="editor-nav-shell">
-      <div className="editor-nav-meta">
-        <span className="editor-project-title">{projectTitle}</span>
-      </div>
-      <div className="editor-nav-controls">
-        <div className="editor-nav-tools">
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Undo (⌘Z)"
-            aria-label="Undo"
-            disabled={!canUndo}
-            onClick={handleUndo}
-          >
-            <IconUndo className="editor-nav-icon" />
-          </button>
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Redo (⇧⌘Z)"
-            aria-label="Redo"
-            disabled={!canRedo}
-            onClick={handleRedo}
-          >
-            <IconRedo className="editor-nav-icon" />
-          </button>
-          {workspaceFolder ? (
-            <button
-              type="button"
-              className={`editor-nav-icon-btn editor-nav-save-btn${
-                isSaving ? ' editor-nav-save-btn--saving' : hasUnsavedChanges ? ' editor-nav-save-btn--dirty' : ' editor-nav-save-btn--synced'
-              }`}
-              title={isSaving ? 'Saving…' : hasUnsavedChanges ? 'Saves by itself in a moment. Save now (⌘S)' : 'All changes saved'}
-              aria-label={isSaving ? 'Saving project' : hasUnsavedChanges ? 'Save project' : 'All changes saved'}
-              disabled={isSaving || !hasUnsavedChanges}
-              onClick={() => void handleSave()}
-            >
-              {isSaving ? (
-                <IconLoader className="editor-nav-icon editor-nav-save-icon editor-nav-save-loader" />
-              ) : (
-                <IconSave className="editor-nav-icon editor-nav-save-icon" />
-              )}
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Playground timeline — scratch pad (toggle panel)"
-            aria-label="Toggle Playground timeline panel"
-            onClick={togglePlaygroundPanel}
-          >
-            <IconLayers className="editor-nav-icon" />
-          </button>
-          <LayoutModifiersMenu
-            visibility={panelVisibility}
-            onVisibilityChange={setPanelVisibility}
-            onResetDockLayout={() => setEditorLayoutResetSeq((n) => n + 1)}
-          />
-          <button
-            type="button"
-            className="editor-nav-icon-btn"
-            title="Settings (⌘,)"
-            aria-label="Settings"
-            onClick={() => setShowSettingsModal(true)}
-          >
-            <IconSettings className="editor-nav-icon" />
-          </button>
-          <button
-            type="button"
-            className="editor-export-btn editor-export-btn-nav"
-            onClick={handleExportClick}
-            title="Export (⌘E)"
-            disabled={
-              !hasRenderableMainTimeline || exporting
-            }
-          >
-            <IconExport className="editor-export-btn-icon" />
-            Export
-          </button>
-          <button type="button" className="sam-button is-primary" title="Back to the chat and the video" onClick={() => showView('simple')}>
-            Done
-          </button>
-        </div>
-      </div>
-    </div>
+  const manual = view === 'hand';
+  const footageActions = {
+    footage: mediaPaths,
+    onAddFiles: async (paths: string[]) => showNotice(await addFootage(paths)),
+    onUseFile: (path: string): void => { void appendToCut([path]); },
+  };
+  const manualTools = manual && (
+    <>
+      {workspaceFolder && (
+        <button
+          type="button"
+          className="sam-icon-btn"
+          title={isSaving ? 'Saving…' : hasUnsavedChanges ? 'Save now (⌘S)' : 'All changes saved'}
+          aria-label={isSaving ? 'Saving project' : 'Save project'}
+          disabled={isSaving || !hasUnsavedChanges}
+          onClick={() => void handleSave()}
+        >
+          {isSaving ? <IconLoader className="editor-nav-save-loader" /> : <IconSave />}
+        </button>
+      )}
+      <button
+        type="button"
+        className="sam-icon-btn"
+        title="Toggle Playground timeline"
+        aria-label="Toggle Playground timeline"
+        onClick={togglePlaygroundPanel}
+      >
+        <IconLayers />
+      </button>
+      <LayoutModifiersMenu
+        visibility={panelVisibility}
+        onVisibilityChange={setPanelVisibility}
+        onResetDockLayout={() => setEditorLayoutResetSeq((n) => n + 1)}
+      />
+    </>
   );
-
-  const editorNavSlot = typeof document !== 'undefined' ? document.getElementById('editor-nav-slot') : null;
 
   return (
     <div className="editor-layout">
@@ -3029,8 +2877,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           {activityBanner.text}
         </div>
       )}
-      {editorNavSlot ? createPortal(editorTopBar, editorNavSlot) : <div className="editor-top-bar">{editorTopBar}</div>}
-      <AgentChatProvider workspaceFolder={workspaceFolder} agentMode={agentMode} review={chatReview} firstMessage={firstMessage}>
+      <AgentChatProvider workspaceFolder={workspaceFolder} agentMode={agentMode} review={chatReview} timeline={chatTimeline} firstMessage={firstMessage}>
         <PlaygroundProjectProvider value={playgroundProjectValue}>
         <EditorProjectProvider
           value={{
@@ -3067,20 +2914,19 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                 selectedTrackId,
               }}
             >
-              {view === 'simple' ? (
-                <SimpleView
+                <EditorShell
                   title={projectTitle}
                   projects={projects}
-                  footage={mediaPaths}
-                  onAddFiles={async (paths) => showNotice(await addFootage(paths))}
-                  onUseFile={(path) => void appendToCut([path])}
+                  {...footageActions}
+                  showChat={!manual || panelVisibility.ai}
                   loaded={loaded}
                   hasCut={hasRenderableMainTimeline}
                   canUndo={canUndo}
                   canRedo={canRedo}
                   onUndo={handleUndo}
                   onRedo={handleRedo}
-                  onEditByHand={() => showView('hand')}
+                  onToggleMode={handEditing ? () => showView(manual ? 'simple' : 'hand') : undefined}
+                  manualTools={manualTools}
                   onExport={handleExportClick}
                   exporting={exporting}
                   isPlaying={isPlaying}
@@ -3115,215 +2961,196 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                       onCancelComment={() => finishComment(comments.cancel)}
                     />
                   }
-                />
-              ) : (
-              <EditorLayout
-                layoutResetSeq={editorLayoutResetSeq}
-                onDockApiReady={handleDockApiReady}
-                playgroundPanel={
-                  <PlaygroundPanel
-                    playbackTime={
-                      previewTimeline === 'playground' ? playbackTime : playgroundCurrentTime
-                    }
-                    onSeek={handleSeekPlaygroundTimeline}
-                    onActivatePreview={handleActivatePlaygroundPreview}
-                    isPlaying={previewTimeline === 'playground' && isPlaying}
-                    onDropTimelineClipTransfer={handleTimelineClipTransfer}
-                    selectedIds={previewTimeline === 'playground' ? selectedIds : NO_IDS}
-                    onSelectionChange={setSelection}
-                    snapping={snapping}
-                    ripple={ripple}
-                    sourceDurationOf={getKnownDuration}
-                    onDropClip={(path, timelineStart, trackId) => {
-                      void handleAddClip(path, undefined, undefined, trackId, timelineStart, {
-                        addImportedToTimeline: true,
-                        timelineTarget: 'playground',
-                      });
-                    }}
-                  />
-                }
-                panelVisibility={panelVisibility}
-                chatColumnStyle={{
-                  width: chatWidth,
-                  minWidth: CHAT_WIDTH_MIN,
-                  maxWidth: CHAT_WIDTH_MAX,
-                  flexShrink: 0,
-                }}
-                topRowStyle={{ gridTemplateColumns: `${leftPanelWidth}px 1fr` }}
-                onLeftPanelResizeStart={handleLeftPanelResizeStart}
-                onChatResizeStart={handleChatResizeStart}
-                onTimelineResizeStart={handleTimelineResizeStart}
-                bottomAreaStyle={{
-                  height: timelineHeight,
-                  minHeight: TIMELINE_HEIGHT_MIN,
-                  maxHeight: TIMELINE_HEIGHT_MAX,
-                }}
-                leftPanel={
-                  <ClipBin
-                    videos={projectPanelMedia}
-                    clipsInTimeline={clipsInTimeline}
-                    onAddCaption={addCaptionAtPlayhead}
-                    onAddTextClip={addTextClipAtPlayhead}
-                    onAddTextTemplate={handleAddTextTemplate}
-                    assetTags={assetTags}
-                    workspaceFolder={workspaceFolder}
-                    onLoadFromWorkspace={handleLoadFromWorkspace}
-                    isLoadingAssets={isLoadingAssets}
-                    projectLibraryActions={projectLibraryActionsAvailable}
-                    onAddProjectAssets={handleAddProjectAssets}
-                    onIndexProject={handleIndexProject}
-                    onRemoveProjectAsset={
-                      projectRemoveAssetAvailable ? handleRemoveProjectAsset : undefined
-                    }
-                    projectLibraryAssetPaths={projectLibraryAssetPathsSet}
-                  />
-                }
-                centerPanel={
-                  <>
-                    <div className="editor-player-aspect-bar">
-                      <span className="editor-player-aspect-label">Aspect</span>
-                      <div className="editor-player-aspect-btns" role="group" aria-label="Aspect ratio">
-                        {(Object.keys(ASPECT_RATIO_PRESETS) as AspectRatioId[]).map((id) => (
-                          <button
-                            key={id}
-                            type="button"
-                            className={`editor-player-aspect-btn ${aspectRatio === id ? 'active' : ''}`}
-                            onClick={() => setAspectRatio(id)}
-                            title={`${ASPECT_RATIO_PRESETS[id].label} (${ASPECT_RATIO_PRESETS[id].width}×${ASPECT_RATIO_PRESETS[id].height})`}
-                          >
-                            {ASPECT_RATIO_PRESETS[id].label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    <PlayerPanel
-                      key={previewTimeline === 'playground' ? 'preview-pg' : 'preview-main'}
-                      spec={previewSpec}
-                      workspaceFolder={workspaceFolder}
-                      outputAudioGain={outputAudioGain}
-                      playbackRate={playbackRate}
-                      selectedClipId={selectedClipId}
-                      onSelectClip={selectOne}
-                      onClipChange={handleClipChangeById}
-                      playerRef={playerRef}
-                      aspectRatio={aspectRatio}
-                      currentTime={playbackTime}
-                      onTextClipChange={handleTextClipChangeById}
-                      onSelectTextClip={selectOne}
-                      selectedTextClipId={selectedTextClipId}
+                  manualEditor={manual ? (
+                    <EditorLayout
+                      layoutResetSeq={editorLayoutResetSeq}
+                      onDockApiReady={handleDockApiReady}
+                      playgroundPanel={
+                        <PlaygroundPanel
+                          playbackTime={
+                            previewTimeline === 'playground' ? playbackTime : playgroundCurrentTime
+                          }
+                          onSeek={handleSeekPlaygroundTimeline}
+                          onActivatePreview={handleActivatePlaygroundPreview}
+                          isPlaying={previewTimeline === 'playground' && isPlaying}
+                          onDropTimelineClipTransfer={handleTimelineClipTransfer}
+                          selectedIds={previewTimeline === 'playground' ? selectedIds : NO_IDS}
+                          onSelectionChange={setSelection}
+                          snapping={snapping}
+                          ripple={ripple}
+                          sourceDurationOf={getKnownDuration}
+                          onDropClip={(path, timelineStart, trackId) => {
+                            void handleAddClip(path, undefined, undefined, trackId, timelineStart, {
+                              addImportedToTimeline: true,
+                              timelineTarget: 'playground',
+                            });
+                          }}
+                        />
+                      }
+                      panelVisibility={panelVisibility}
+                      mediaWidth={leftPanelWidth}
+                      timelineHeight={timelineHeight}
+                      leftPanel={
+                        <ClipBin
+                          videos={projectPanelMedia}
+                          clipsInTimeline={clipsInTimeline}
+                          onAddCaption={addCaptionAtPlayhead}
+                          onAddTextClip={addTextClipAtPlayhead}
+                          onAddTextTemplate={handleAddTextTemplate}
+                          assetTags={assetTags}
+                          workspaceFolder={workspaceFolder}
+                          onLoadFromWorkspace={handleLoadFromWorkspace}
+                          isLoadingAssets={isLoadingAssets}
+                          projectLibraryActions={projectLibraryActionsAvailable}
+                          onAddProjectAssets={handleAddProjectAssets}
+                          onIndexProject={handleIndexProject}
+                          onRemoveProjectAsset={
+                            projectRemoveAssetAvailable ? handleRemoveProjectAsset : undefined
+                          }
+                          projectLibraryAssetPaths={projectLibraryAssetPathsSet}
+                        />
+                      }
+                      centerPanel={
+                        <>
+                          {(previewTimeline === 'main' ? hasRenderableMainTimeline : hasRenderablePlayground) ? (
+                            <>
+                              <div className="sam-stage sam-hand-stage">
+                                <PlayerPanel
+                                  key={previewTimeline === 'playground' ? 'preview-pg' : 'preview-main'}
+                                  spec={previewSpec}
+                                  workspaceFolder={workspaceFolder}
+                                  outputAudioGain={outputAudioGain}
+                                  playbackRate={playbackRate}
+                                  selectedClipId={selectedClipId}
+                                  onSelectClip={selectOne}
+                                  onClipChange={handleClipChangeById}
+                                  playerRef={playerRef}
+                                  aspectRatio={aspectRatio}
+                                  currentTime={playbackTime}
+                                  onTextClipChange={handleTextClipChangeById}
+                                  onSelectTextClip={selectOne}
+                                  selectedTextClipId={selectedTextClipId}
+                                />
+                              </div>
+                              <div className="sam-hand-preview-controls">
+                                <ShapePicker aspectRatio={aspectRatio} onAspectRatioChange={setAspectRatio} />
+                              </div>
+                            </>
+                          ) : (
+                            <EmptyStage {...footageActions} />
+                          )}
+                          {comments.draft && (
+                            <CommentEditor
+                              key={comments.draft.id ?? 'new'}
+                              draft={comments.draft}
+                              hint="Mark in and out first to cover a stretch"
+                              onSave={(text) => finishComment(() => comments.save(text))}
+                              onCancel={() => finishComment(comments.cancel)}
+                              onDelete={comments.draft.id ? () => comments.remove(comments.draft!.id!) : undefined}
+                            />
+                          )}
+                        </>
+                      }
+                      propertiesPanel={
+                        <PropertiesPanel
+                          spec={activeSpec}
+                          selectedIds={selectedIds}
+                          aspectRatio={aspectRatio}
+                          selectedClipId={selectedClipId}
+                          selectedAudioClipId={selectedAudioClipId}
+                          selectedTextClipId={selectedTextClipId}
+                          onTextClipChange={handleTextClipChange}
+                          onTextClipChangeById={handleTextClipChangeById}
+                          onClipChange={handleClipChangeById}
+                          onAudioClipChangeById={handleAudioClipChangeById}
+                          onImportSubtitles={handleImportSubtitlesFromVideo}
+                          onTranscribeClip={handleTranscribeClip}
+                          onRemoveSilence={setSilenceRemovalClip}
+                          workspaceFolder={workspaceFolder}
+                          onProjectFontImported={handleProjectFontImported}
+                        />
+                      }
+                      toolbar={null}
+                      transport={
+                        <TransportBar
+                          currentTime={currentTime}
+                          formatTimeDisplay={formatTimeDisplay}
+                          isEditingTimecode={isEditingTimecode}
+                          timecodeInput={timecodeInput}
+                          onTimecodeChange={handleTimecodeChange}
+                          onTimecodeKeyDown={handleTimecodeKeyDown}
+                          onTimecodeBlur={handleTimecodeBlur}
+                          onTimecodeClick={handleTimecodeClick}
+                          isPlaying={isPlaying}
+                          onPlayPause={handlePlayPause}
+                          onPrevFrame={handlePrevFrame}
+                          onNextFrame={handleNextFrame}
+                          playbackRate={playbackRate}
+                          onSplitAtPlayhead={() => handleSplit(false)}
+                          onDuplicateClip={handleDuplicate}
+                          canSplitAtPlayhead={canSplitAtPlayhead}
+                          onComment={() => handleComment()}
+                          selectedClipId={primaryId}
+                          onTrimToPlayhead={handleTrimToPlayhead}
+                          onDelete={handleDelete}
+                          canDelete={selectedIds.size > 0}
+                          snapping={snapping}
+                          onToggleSnapping={toggleSnapping}
+                          ripple={ripple}
+                          onToggleRipple={toggleRipple}
+                          onShowShortcuts={() => setShowShortcutsHelp(true)}
+                          totalDuration={activeTimelineDuration}
+                          timelineZoom={timelineZoom}
+                          onTimelineZoom={setTimelineZoom}
+                          onFitTimeline={handleFitTimeline}
+                          timelineZoomMin={TIMELINE_ZOOM_MIN}
+                          timelineZoomMax={TIMELINE_ZOOM_MAX}
+                          outputAudioGain={outputAudioGain}
+                          onOutputAudioGainChange={handleOutputAudioGainChange}
+                        />
+                      }
+                      timeline={
+                        <div
+                          className="editor-main-timeline-focus-root"
+                          onPointerDownCapture={() => setPreviewTimeline('main')}
+                        >
+                          <EditorTimelineThrottled
+                            spec={spec}
+                            onChange={commit}
+                            totalDuration={totalDuration}
+                            selectedIds={previewTimeline === 'main' ? selectedIds : NO_IDS}
+                            onSelectionChange={setSelection}
+                            selectedTrackId={selectedTrackId}
+                            onSelectTrack={setSelectedTrackId}
+                            onAddTrack={handleAddTrack}
+                            onDeleteTrack={handleDeleteTrack}
+                            playbackTime={previewTimeline === 'main' ? playbackTime : currentTimeState}
+                            onSeek={handleSeekMainTimeline}
+                            onPlayheadDragStart={handlePlayheadDragStart}
+                            onPlayheadDragEnd={handlePlayheadDragEnd}
+                            zoom={timelineZoom}
+                            onZoomChange={setTimelineZoom}
+                            fitSeq={fitSeq}
+                            snapping={snapping}
+                            ripple={ripple}
+                            sourceDurationOf={getKnownDuration}
+                            scrollContainerRef={timelineScrollRef}
+                            onDropClip={(path, timelineStart, trackId) => {
+                              handleAddClip(path, undefined, undefined, trackId, timelineStart, {
+                                addImportedToTimeline: true,
+                              });
+                            }}
+                            timelineTransferSource="main"
+                            onDropTimelineClipTransfer={handleTimelineClipTransfer}
+                            inPoint={inPoint}
+                            outPoint={outPoint}
+                            isPlaying={previewTimeline === 'main' && isPlaying}
+                          />
+                        </div>
+                      }
                     />
-                    {comments.draft && (
-                      <CommentEditor
-                        key={comments.draft.id ?? 'new'}
-                        draft={comments.draft}
-                        hint="Mark in and out first to cover a stretch"
-                        onSave={(text) => finishComment(() => comments.save(text))}
-                        onCancel={() => finishComment(comments.cancel)}
-                        onDelete={comments.draft.id ? () => comments.remove(comments.draft!.id!) : undefined}
-                      />
-                    )}
-                  </>
-                }
-                agentPanel={agentChat}
-                propertiesPanel={
-                  <PropertiesPanel
-                    spec={activeSpec}
-                    selectedIds={selectedIds}
-                    aspectRatio={aspectRatio}
-                    selectedClipId={selectedClipId}
-                    selectedAudioClipId={selectedAudioClipId}
-                    selectedTextClipId={selectedTextClipId}
-                    onTextClipChange={handleTextClipChange}
-                    onTextClipChangeById={handleTextClipChangeById}
-                    onClipChange={handleClipChangeById}
-                    onAudioClipChangeById={handleAudioClipChangeById}
-                    onImportSubtitles={handleImportSubtitlesFromVideo}
-                    onTranscribeClip={handleTranscribeClip}
-                    onRemoveSilence={setSilenceRemovalClip}
-                    workspaceFolder={workspaceFolder}
-                    onProjectFontImported={handleProjectFontImported}
-                  />
-                }
-                toolbar={null}
-                transport={
-                  <TransportBar
-                    currentTime={currentTime}
-                    formatTimeDisplay={formatTimeDisplay}
-                    isEditingTimecode={isEditingTimecode}
-                    timecodeInput={timecodeInput}
-                    onTimecodeChange={handleTimecodeChange}
-                    onTimecodeKeyDown={handleTimecodeKeyDown}
-                    onTimecodeBlur={handleTimecodeBlur}
-                    onTimecodeClick={handleTimecodeClick}
-                    isPlaying={isPlaying}
-                    onPlayPause={handlePlayPause}
-                    onPrevFrame={handlePrevFrame}
-                    onNextFrame={handleNextFrame}
-                    playbackRate={playbackRate}
-                    onSplitAtPlayhead={() => handleSplit(false)}
-                    onDuplicateClip={handleDuplicate}
-                    canSplitAtPlayhead={canSplitAtPlayhead}
-                    onComment={() => handleComment()}
-                    selectedClipId={primaryId}
-                    onTrimToPlayhead={handleTrimToPlayhead}
-                    onDelete={handleDelete}
-                    canDelete={selectedIds.size > 0}
-                    snapping={snapping}
-                    onToggleSnapping={toggleSnapping}
-                    ripple={ripple}
-                    onToggleRipple={toggleRipple}
-                    onShowShortcuts={() => setShowShortcutsHelp(true)}
-                    totalDuration={activeTimelineDuration}
-                    timelineZoom={timelineZoom}
-                    onTimelineZoom={setTimelineZoom}
-                    onFitTimeline={handleFitTimeline}
-                    timelineZoomMin={TIMELINE_ZOOM_MIN}
-                    timelineZoomMax={TIMELINE_ZOOM_MAX}
-                    outputAudioGain={outputAudioGain}
-                    onOutputAudioGainChange={handleOutputAudioGainChange}
-                  />
-                }
-                timeline={
-                  <div
-                    className="editor-main-timeline-focus-root"
-                    onPointerDownCapture={() => setPreviewTimeline('main')}
-                  >
-                  <EditorTimelineThrottled
-                    spec={spec}
-                    onChange={commit}
-                    totalDuration={totalDuration}
-                    selectedIds={previewTimeline === 'main' ? selectedIds : NO_IDS}
-                    onSelectionChange={setSelection}
-                    selectedTrackId={selectedTrackId}
-                    onSelectTrack={setSelectedTrackId}
-                    onAddTrack={handleAddTrack}
-                    onDeleteTrack={handleDeleteTrack}
-                    playbackTime={previewTimeline === 'main' ? playbackTime : currentTimeState}
-                    onSeek={handleSeekMainTimeline}
-                    onPlayheadDragStart={handlePlayheadDragStart}
-                    onPlayheadDragEnd={handlePlayheadDragEnd}
-                    zoom={timelineZoom}
-                    onZoomChange={setTimelineZoom}
-                    fitSeq={fitSeq}
-                    snapping={snapping}
-                    ripple={ripple}
-                    sourceDurationOf={getKnownDuration}
-                    scrollContainerRef={timelineScrollRef}
-                    onDropClip={(path, timelineStart, trackId) => {
-                      handleAddClip(path, undefined, undefined, trackId, timelineStart, {
-                        addImportedToTimeline: true,
-                      });
-                    }}
-                    timelineTransferSource="main"
-                    onDropTimelineClipTransfer={handleTimelineClipTransfer}
-                    inPoint={inPoint}
-                    outPoint={outPoint}
-                    isPlaying={previewTimeline === 'main' && isPlaying}
-                  />
-                  </div>
-                }
-              />
-              )}
+                  ) : null}
+                />
             </EditorSelectionProvider>
           </EditorPlaybackProvider>
             )}
@@ -3341,7 +3168,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
           setShowSettingsModal(false);
           setShowSpecPanel(true);
         }}
-        onAfterSave={refreshAfterSettings}
+        onAfterSave={handleSettingsSaved}
       />
       {showExportPreview && hasRenderableMainTimeline && (
         <ExportPreview

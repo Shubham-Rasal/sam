@@ -1,11 +1,11 @@
 /**
  * Chats with Codex and Claude Code, kept per project in `.sam/agent-sessions.json`.
- * (OpenCode keeps its own.) Each chat remembers the agent's own session id, so it can be continued.
+ * Each chat remembers the agent's own session id, so it can be continued.
  */
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
-import { readStoredItems, type AgentHistory, type AgentSessionSummary, type ChatItem } from '../shared/agent-chat';
+import { itemsBeforeMessage, readStoredItems, type AgentHistory, type AgentSessionSummary, type ChatItem } from '../shared/agent-chat';
 import { messageTitle } from '../shared/timed-comments';
 import type { ProviderKind } from './agent-provider';
 
@@ -57,8 +57,46 @@ export function newSessionId(): string {
   return `sam-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
-export async function getResumeId(workspaceFolder: string | null, id: string): Promise<string | undefined> {
-  return (await read(workspaceFolder)).resumeByUiSession[id];
+/** Where the agent itself keeps this chat, and how far into it the chat goes. */
+export interface ResumePoint {
+  /** The agent's own session id. */
+  id: string;
+  /** Its last step. Chats from older versions of SAM do not have it. */
+  at?: string;
+  /** The person went back: everything after `at` must be forgotten. */
+  rewound?: boolean;
+}
+
+/** Written as `session`, `session@step`, or `session@step!` after going back. */
+export function writeResumePoint({ id, at, rewound }: ResumePoint): string {
+  return at ? `${id}@${at}${rewound ? '!' : ''}` : id;
+}
+
+export function readResumePoint(text: string | undefined): ResumePoint | undefined {
+  if (!text) return undefined;
+  const [id = '', rest = ''] = text.split('@');
+  const at = rest.replace(/!$/, '');
+  return { id, ...(at ? { at } : {}), ...(rest.endsWith('!') ? { rewound: true } : {}) };
+}
+
+export async function getResumePoint(workspaceFolder: string | null, id: string): Promise<ResumePoint | undefined> {
+  return readResumePoint((await read(workspaceFolder)).resumeByUiSession[id]);
+}
+
+/** Cuts a chat off just before one of the person's messages. `before` is where the agent has to go back to. */
+export async function rewindChat(
+  workspaceFolder: string | null,
+  id: string,
+  userIndex: number,
+  before: string
+): Promise<AgentHistory> {
+  await update(workspaceFolder, (data) => {
+    data.messagesByUiSession[id] = itemsBeforeMessage(readStoredItems(data.messagesByUiSession[id]), userIndex);
+    const point = readResumePoint(before);
+    if (point) data.resumeByUiSession[id] = writeResumePoint({ ...point, rewound: true });
+    else delete data.resumeByUiSession[id];
+  });
+  return loadChat(workspaceFolder, id);
 }
 
 /** Adds a finished turn to a chat. The first message becomes its title. */
@@ -67,7 +105,7 @@ export function saveTurn(
   provider: ProviderKind,
   id: string,
   items: ChatItem[],
-  resumeId: string | undefined
+  resume: ResumePoint | undefined
 ): Promise<void> {
   return update(workspaceFolder, (data) => {
     const first = items.find((i) => i.kind === 'user') as { text: string } | undefined;
@@ -77,7 +115,7 @@ export function saveTurn(
     const threads = [{ id, title, updatedAt: Date.now(), provider }, ...data.threads.filter((t) => t.id !== id)];
     data.threads = threads.slice(0, MAX_CHATS);
     data.messagesByUiSession[id] = [...(data.messagesByUiSession[id] ?? []), ...items];
-    if (resumeId) data.resumeByUiSession[id] = resumeId;
+    if (resume) data.resumeByUiSession[id] = writeResumePoint(resume);
     for (const { id: old } of threads.slice(MAX_CHATS)) {
       delete data.messagesByUiSession[old];
       delete data.resumeByUiSession[old];

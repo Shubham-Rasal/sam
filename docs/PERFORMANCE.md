@@ -27,7 +27,7 @@ With `perf=1`, the renderer emits `performance.mark('sam:…')` entries (see `sr
 
 - **Renderer**: DevTools on the **editor** window (same as Chromium).  
 - **Main process**: macOS **Activity Monitor** → filter `SAM` / `Electron` → CPU % during export and AI analysis.  
-- **Export**: macOS builds prefer **VideoToolbox** (`h264_videotoolbox`) when available (`ffmpeg` path in `src/main.ts`).
+- **Export**: Remotion renders on the GPU (`gl: 'angle'`) and encodes with x264 `veryfast` at the default quality target (`editor:render` in `src/main.ts`).
 
 ## Automated benchmarks
 
@@ -35,7 +35,7 @@ With `perf=1`, the renderer emits `performance.mark('sam:…')` entries (see `sr
 pnpm benchmark
 ```
 
-Timeline tests live under `src/editor/__tests__/performance.test.tsx` (mount time, ruler tick cap for long `totalDuration`).
+Timeline tests live under `src/editor/__tests__/performance.test.tsx` (mount time, ruler tick cap for long `totalDuration`). `speed.test.tsx` guards the rules in the table below.
 
 ## What we optimized (summary)
 
@@ -44,8 +44,12 @@ Timeline tests live under `src/editor/__tests__/performance.test.tsx` (mount tim
 | Timeline ruler | Viewport-based tick generation (not O(project duration) DOM nodes) |
 | Clip previews | Capped tile count + off-screen clips skip thumbnail/video work |
 | Playback vs React | `PlaybackSync` isolates frame updates; timeline uses throttled props + DOM playhead |
-| Waveforms | Main-process FFmpeg peaks + disk cache (`audio:getWaveformPeaks`) |
-| Export | macOS hardware encoder path; atomic `project.json` save |
+| Waveforms | Each source file is measured once, in two-minute parts kept on disk (`audio:getWaveformChunk`); clips draw from that, so splits and trims never start FFmpeg |
+| Edits | Unchanged clips and captions keep their object, so only what changed is drawn; saving compares references instead of writing the project out as text |
+| Agent tools | The whole edit is sent to the bridge only when it changed; the playhead travels on its own (`editor:playhead:sync`) |
+| Picture | Only clips and captions within a few seconds of the current frame are mounted (`WindowedNodes` in `MainComposition.tsx`) |
+| Export | Frames come straight from the source file (`OffthreadVideo`), which is faster and frame-exact; atomic `project.json` save |
+| Transcripts, silence | Kept on disk per file and request (`media-result-cache.ts`) |
 | Assets | `asset://` responses use cache-friendly headers for local immutable files |
 
 ## Optional: export measure entries

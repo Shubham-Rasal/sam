@@ -1,10 +1,12 @@
 /** Headless Chrome for web references (screenshots with highlight boxes) and HTML stills (thumbnails, cards). */
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import { bins, run } from './media.js';
+import { chromePaths } from './platform.js';
 
-async function chromePath(): Promise<string> {
+export async function chromePath(): Promise<string> {
   if (process.env.SAM_CHROME) return process.env.SAM_CHROME;
   const hf = bins.hyperframes();
   if (hf) {
@@ -12,9 +14,7 @@ async function chromePath(): Promise<string> {
     const p = r.stdout.trim().split('\n').pop()?.trim();
     if (p && existsSync(p)) return p;
   }
-  for (const p of ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium', '/usr/bin/google-chrome', '/usr/bin/chromium']) {
-    if (existsSync(p)) return p;
-  }
+  for (const p of chromePaths()) if (existsSync(p)) return p;
   throw new Error('No Chrome found. Install hyperframes (npm i -g hyperframes, then `hyperframes browser ensure`) or set SAM_CHROME.');
 }
 
@@ -150,7 +150,7 @@ export async function renderStill(html: string, out: string, width: number, heig
   return withBrowser(async (b) => {
     const page = await b.newPage();
     await page.setViewport({ width, height, deviceScaleFactor: 1 });
-    await page.goto('file://' + html, { waitUntil: 'networkidle0', timeout: 60_000 });
+    await page.goto(pathToFileURL(html).href, { waitUntil: 'networkidle0', timeout: 60_000 });
     await page.evaluate(() => document.fonts.ready);
     await new Promise((r) => setTimeout(r, 400));
     await page.screenshot({ path: out as `${string}.png`, type: 'png' });

@@ -1,6 +1,6 @@
 /** Shared settings types (global localStorage + per-workspace file). */
 
-import type { AgentProviderKind } from '../shared/agent-chat';
+import type { AgentOptions, AgentProviderKind } from '../shared/agent-chat';
 
 export type { AgentProviderKind };
 
@@ -38,16 +38,26 @@ export interface GlobalSettings {
   searchDebounceMs: number;
   itemsPerPage: number;
   performanceOverlayEnabled: boolean;
+  /** Experimental: shows Edit by hand, which opens the full timeline. */
+  handEditingEnabled: boolean;
   editorLayout: EditorLayoutPrefs;
   agentProvider: AgentProviderKind;
   /** False until the person picks an agent; until then SAM uses the first one that is ready. */
   agentChosen: boolean;
   /** Each agent's own model. Missing or empty means the agent's default. */
-  agentModels: Partial<Record<AgentProviderKind, string>>;
+  agentDefaultModels: Partial<Record<AgentProviderKind, string>>;
+  /** Thinking, speed and so on, for each agent. */
+  agentOptions: Partial<Record<AgentProviderKind, AgentOptions>>;
+  /** Models typed in by name, for each agent: new ones the agent does not list yet. */
+  agentCustomModels: Partial<Record<AgentProviderKind, string[]>>;
+  /** Agents left out of the chat's menu. */
+  agentsHidden: AgentProviderKind[];
   /** Path to `claude` executable (default name resolves via PATH). */
   claudeBinaryPath: string;
   /** Path to `codex` executable (default name resolves via PATH). */
   codexBinaryPath: string;
+  /** `CODEX_HOME`, for a second Codex account. Empty means the usual one. */
+  codexHomePath: string;
 }
 
 export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
@@ -55,12 +65,17 @@ export const DEFAULT_GLOBAL_SETTINGS: GlobalSettings = {
   searchDebounceMs: DEFAULT_SEARCH_DEBOUNCE_MS,
   itemsPerPage: DEFAULT_ITEMS_PER_PAGE,
   performanceOverlayEnabled: false,
+  handEditingEnabled: false,
   editorLayout: { ...DEFAULT_EDITOR_LAYOUT },
   agentProvider: 'claude',
   agentChosen: false,
-  agentModels: {},
+  agentDefaultModels: {},
+  agentOptions: {},
+  agentCustomModels: {},
+  agentsHidden: [],
   claudeBinaryPath: 'claude',
   codexBinaryPath: 'codex',
+  codexHomePath: '',
 };
 
 export interface WorkspaceSettingsFile {

@@ -57,6 +57,11 @@ const isMedia = (fileName: string): boolean => {
   return isImage(fileName) || isVideo(fileName) || isAudio(fileName) || isDocument(fileName);
 };
 
+// `display-mode: fullscreen` does not match in a full screen Mac window, so the CSS reads this.
+ipcRenderer.on('window:full-screen', (_event, on: boolean) => {
+  document.documentElement.toggleAttribute('data-full-screen', on);
+});
+
 console.log('Setting up contextBridge...');
 
 // Event callback types
@@ -67,6 +72,10 @@ type EventCallback = (data: unknown) => void;
 try {
 const agentChatApi: AgentChatApi = {
   send: (params) => ipcRenderer.invoke('agent:send', params),
+  steer: (params) => ipcRenderer.invoke('agent:steer', params),
+  rewind: (params) => ipcRenderer.invoke('agent:rewind', params),
+  saveImage: (data, type, workspaceFolder) => ipcRenderer.invoke('agent:save_image', { data, type, workspaceFolder }),
+  answerQuestion: (params) => ipcRenderer.invoke('agent:answer_question', params),
   cancel: (ctx) => ipcRenderer.invoke('agent:cancel', ctx),
   onEvent: (callback) => {
     const handler = (_event: Electron.IpcRendererEvent, data: AgentEvent) => callback(data);
@@ -87,6 +96,8 @@ const agentChatApi: AgentChatApi = {
   contextBridge.exposeInMainWorld('electronAPI', {
     // Select a folder dialog
     selectFolder: () => ipcRenderer.invoke('dialog:selectFolder'),
+
+    openTerminal: () => ipcRenderer.invoke('system:openTerminal') as Promise<void>,
     
     // Read directory contents
     readDirectory: (folderPath: string) => ipcRenderer.invoke('fs:readDirectory', folderPath),
@@ -109,14 +120,9 @@ const agentChatApi: AgentChatApi = {
     getVideoDuration: (filePath: string) =>
       ipcRenderer.invoke('video:getDuration', filePath),
 
-    /** Downsampled waveform peaks (main process FFmpeg + disk cache). */
-    getWaveformPeaks: (payload: {
-      filePath: string;
-      trimStartSec: number;
-      trimEndSecExclusive: number;
-      timelineDurationSec: number;
-      barCount: number;
-    }) => ipcRenderer.invoke('audio:getWaveformPeaks', payload) as Promise<number[]>,
+    /** Loudness of one two-minute part of a file (main process FFmpeg + disk cache). */
+    getWaveformChunk: (payload: { filePath: string; index: number }) =>
+      ipcRenderer.invoke('audio:getWaveformChunk', payload) as Promise<Float32Array>,
 
     /** Detect silence regions in a media file using ffmpeg silencedetect. */
     detectSilence: (payload: {
@@ -284,7 +290,7 @@ const agentChatApi: AgentChatApi = {
     updateAssetDisplayName: (payload: { assetId: number; displayName: string | null }) =>
       ipcRenderer.invoke('assets:updateDisplayName', payload) as Promise<{ success: boolean; error?: string }>,
 
-    // ============ Multi-provider agent API (OpenCode / Codex / Claude Code) ============
+    // ============ Multi-provider agent API (Codex / Claude Code) ============
 
     agent: {
       ...agentChatApi,
@@ -390,6 +396,14 @@ const agentChatApi: AgentChatApi = {
         aspectRatio?: string;
         mediaPaths?: string[];
       }) => ipcRenderer.invoke('editor:spec:sync', payload),
+
+      /** Playhead and selection only: these change many times a second, the edit does not. */
+      syncPlayhead: (payload: {
+        currentTime: number;
+        selectedClipId?: string | null;
+        selectedTrackId?: string | null;
+        selectedClipIds?: string[];
+      }) => ipcRenderer.invoke('editor:playhead:sync', payload),
 
       selectOutputPath: (name?: string) =>
         ipcRenderer.invoke('editor:selectOutputPath', name),

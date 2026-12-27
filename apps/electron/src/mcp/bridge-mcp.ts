@@ -16,8 +16,9 @@ import {
   type Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 import { compactTimeline } from './compact-timeline';
+import { BRIDGE_PORT } from '../services/bridge-port';
 
-const PORT = 7824;
+const PORT = BRIDGE_PORT;
 const BASE = `http://127.0.0.1:${PORT}`;
 
 // ---------------------------------------------------------------------------
@@ -38,7 +39,29 @@ async function bridgeFetch(path: string, init?: RequestInit): Promise<string> {
 // Tool definitions — identical to sam-mcp-server.ts
 // ---------------------------------------------------------------------------
 
+/** Offered in Plan mode only. The chat shows its input as a card with a button that starts the work. */
+export const PLAN_TOOL = 'propose_plan';
+
 const TOOLS: Tool[] = [
+  {
+    name: PLAN_TOOL,
+    description:
+      'Show the person a finished plan for the edit, with a button that starts it. Use it once, when you know what should be done. Do not use it to answer a question.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What the plan achieves, in a few words' },
+        steps: {
+          type: 'array',
+          minItems: 1,
+          items: { type: 'string' },
+          description: 'What will change in the video, one short plain sentence per step, with times as m:ss where they help. No ids or tool names.',
+        },
+      },
+      required: ['title', 'steps'],
+      additionalProperties: false,
+    },
+  },
   // ─── Timeline queries ────────────────────────────────────────────────────
   {
     name: 'get_timeline',
@@ -708,6 +731,7 @@ const TOOLS: Tool[] = [
 
 /** Tools that only look, listen or move the playhead. Everything else changes the project. */
 const LOOKING_TOOLS = new Set([
+  PLAN_TOOL,
   'get_timeline',
   'get_editor_context',
   'get_clip_details',
@@ -733,6 +757,7 @@ export const CHANGING_TOOLS = new Set(TOOLS.map((t) => t.name).filter((name) => 
 
 async function executeTool(name: string, args: Record<string, unknown>): Promise<string> {
   switch (name) {
+    case PLAN_TOOL:                return 'The person sees the plan and can start it. End with one short sentence; do not repeat the plan.';
     case 'get_timeline':          return compactTimeline(await bridgeFetch('/api/timeline'));
     case 'get_editor_context':    return bridgeFetch('/api/editor-context');
     case 'get_clip_details':      return bridgeFetch(`/api/clip-details?clipId=${encodeURIComponent(args.clipId as string)}`);
@@ -793,15 +818,23 @@ async function executeTool(name: string, args: Record<string, unknown>): Promise
 // incoming request; the overhead is negligible since handlers are cheap closures.
 // ---------------------------------------------------------------------------
 
-function createMcpServer(lookOnly: boolean): Server {
+/** What an agent is offered. `mode` comes from the address it connects to, see `editorMcpUrl`. */
+export function toolsForMode(mode: string | null): Tool[] {
+  return TOOLS.filter((t) => (mode === 'explore' ? LOOKING_TOOLS.has(t.name) : t.name !== PLAN_TOOL));
+}
+
+function createMcpServer(mode: string | null): Server {
+  const lookOnly = mode === 'explore';
   const server = new Server(
     { name: 'sam-editor', version: '1.0.0' },
     { capabilities: { tools: {} } }
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: TOOLS.filter((t) => !lookOnly || LOOKING_TOOLS.has(t.name)).map((t) => ({
+    tools: toolsForMode(mode).map((t) => ({
       ...t,
+      // Claude Code looks most tools up when it needs them. These two it needs nearly every time.
+      ...(t.name === PLAN_TOOL || t.name === 'get_timeline' ? { _meta: { 'anthropic/alwaysLoad': true } } : {}),
       annotations: { readOnlyHint: LOOKING_TOOLS.has(t.name) },
     })),
   }));
@@ -835,8 +868,7 @@ export async function handleMcpRequest(
   body: unknown
 ): Promise<void> {
   const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
-  const lookOnly = new URL(req.url ?? '/', BASE).searchParams.get('mode') === 'explore';
-  const server = createMcpServer(lookOnly);
+  const server = createMcpServer(new URL(req.url ?? '/', BASE).searchParams.get('mode'));
   await server.connect(transport);
   await transport.handleRequest(req, res, body);
 }

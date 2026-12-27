@@ -1,0 +1,25 @@
+{
+ "phrases": [
+  {
+   "t": "Nobody feels ready the first time.",
+   "s": 1.0,
+   "e": 3.216
+  },
+  {
+   "t": "Start before the plan is perfect.",
+   "s": 3.716,
+   "e": 5.732
+  },
+  {
+   "t": "Small steps beat big promises.",
+   "s": 6.232,
+   "e": 8.399
+  },
+  {
+   "t": "Show up again tomorrow.",
+   "s": 8.899,
+   "e": 10.355
+  }
+ ],
+ "dur": 10.954583333333334
+}

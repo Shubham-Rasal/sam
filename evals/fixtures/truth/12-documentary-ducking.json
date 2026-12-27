@@ -1,0 +1,20 @@
+{
+ "phrases": [
+  {
+   "t": "Every winter, the river freezes from the edges in.",
+   "s": 0.1,
+   "e": 2.881
+  },
+  {
+   "t": "For twelve weeks, nothing seems to move.",
+   "s": 5.081,
+   "e": 7.624
+  },
+  {
+   "t": "But under the ice, the water never stops.",
+   "s": 9.824,
+   "e": 12.477
+  }
+ ],
+ "vo": 13.077083333333333
+}

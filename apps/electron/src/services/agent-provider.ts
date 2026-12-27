@@ -1,8 +1,10 @@
-/** What every agent (Claude Code, Codex, OpenCode) must be able to do. The main process picks one per request. */
+/** What every agent (Claude Code, Codex) must be able to do. The main process picks one per request. */
 import type {
+  AgentAnswers,
   AgentEmit,
   AgentHistory,
   AgentModel,
+  AgentOptions,
   AgentProviderKind,
   AgentSessionSummary,
 } from '../shared/agent-chat';
@@ -17,23 +19,32 @@ export interface AgentMainContext {
   /** A command on PATH, or a full path. */
   claudeBinaryPath: string;
   codexBinaryPath: string;
+  /** Another `CODEX_HOME`, for a second account. Empty means the usual one. */
+  codexHomePath: string;
   /** Empty means the agent's own default. */
   modelId: string;
+  /** Only what the chosen model supports. */
+  options: AgentOptions;
 }
 
 export function normalizeAgentContext(value: Partial<AgentMainContext> | undefined): AgentMainContext {
-  const kind = value?.providerKind;
   return {
-    providerKind: kind === 'codex' || kind === 'claude' ? kind : 'opencode',
+    providerKind: value?.providerKind === 'codex' ? 'codex' : 'claude',
     claudeBinaryPath: value?.claudeBinaryPath?.trim() || 'claude',
     codexBinaryPath: value?.codexBinaryPath?.trim() || 'codex',
+    codexHomePath: value?.codexHomePath?.trim() ?? '',
     modelId: value?.modelId?.trim() ?? '',
+    options: value?.options ?? {},
   };
 }
 
 export interface RunAgentParams {
   emit: AgentEmit;
   prompt: string;
+  /** Said to the agent together with the message, but not shown in the chat. Can be empty. */
+  note: string;
+  /** Full paths of pictures that go with it. */
+  images: string[];
   /** Empty for a new chat; the provider reports the id it gave it with a `session` event. */
   sessionId: string;
   workspaceFolder: string | null;
@@ -48,6 +59,11 @@ export interface AgentProvider {
   /** Resolves when the turn is over and rejects if it failed. `done` and `error` events are the caller's job. */
   runAgent(params: RunAgentParams): Promise<{ cancelled: boolean }>;
   cancelAgent(): Promise<void>;
+  /** Adds a message to the turn in progress. False when there is none, or it is about to end. */
+  steer(prompt: string, images: string[]): Promise<boolean>;
+  /** Makes the agent forget a message and everything after it. `before` came with that message's `turn` event. */
+  rewind(sessionId: string, workspaceFolder: string | null, userIndex: number, before: string): Promise<AgentHistory>;
+  answerQuestion(sessionId: string, questionId: string, answers: AgentAnswers): Promise<void>;
   respondToPermission(sessionId: string, permissionId: string, response: PermissionResponse): Promise<void>;
   /** The latest chat for this project, or an empty one. */
   fetchSessionHistory(workspaceFolder: string | null): Promise<AgentHistory>;

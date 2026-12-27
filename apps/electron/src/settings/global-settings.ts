@@ -1,4 +1,5 @@
 import type { AgentMainContext } from '../services/agent-provider';
+import type { AgentOptions } from '../shared/agent-chat';
 import {
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
@@ -121,20 +122,38 @@ export function migrateLegacyGlobalSettings(): void {
   }
 }
 
+const KINDS: AgentProviderKind[] = ['claude', 'codex'];
+
 function parseAgentProvider(value: unknown): AgentProviderKind {
-  if (value === 'opencode' || value === 'codex' || value === 'claude') return value;
-  return DEFAULT_GLOBAL_SETTINGS.agentProvider;
+  return KINDS.find((kind) => kind === value) ?? DEFAULT_GLOBAL_SETTINGS.agentProvider;
 }
 
-function parseAgentModels(o: Partial<GlobalSettings> & { defaultModelId?: unknown }): GlobalSettings['agentModels'] {
-  if (o.agentModels && typeof o.agentModels === 'object') {
-    const entries = Object.entries(o.agentModels).filter(([, id]) => typeof id === 'string');
-    return Object.fromEntries(entries) as GlobalSettings['agentModels'];
+/** Reads one value per agent and leaves out what does not fit. */
+function perAgent<T>(value: unknown, read: (v: unknown) => T | undefined): Partial<Record<AgentProviderKind, T>> {
+  if (!value || typeof value !== 'object') return {};
+  const out: Partial<Record<AgentProviderKind, T>> = {};
+  for (const kind of KINDS) {
+    const parsed = read((value as Record<string, unknown>)[kind]);
+    if (parsed !== undefined) out[kind] = parsed;
   }
-  // One model used to be shared by all agents. Only OpenCode's ids ("provider/model") are still valid.
-  const old = o.defaultModelId;
-  return typeof old === 'string' && old.includes('/') ? { opencode: old } : {};
+  return out;
 }
+
+function parseAgentOptions(value: unknown): AgentOptions | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { effort, fast, thinking } = value as Record<string, unknown>;
+  return {
+    ...(typeof effort === 'string' && effort ? { effort } : {}),
+    ...(fast === true ? { fast: true } : {}),
+    ...(thinking === false ? { thinking: false } : {}),
+  };
+}
+
+const parseNames = (value: unknown): string[] | undefined =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : undefined;
+
+const parseText = (value: unknown, fallback: string): string =>
+  typeof value === 'string' && value.trim() ? value.trim() : fallback;
 
 function parseGlobalSettings(raw: string | null): GlobalSettings | null {
   if (!raw) return null;
@@ -156,11 +175,16 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
         500
       ),
       performanceOverlayEnabled: Boolean(o.performanceOverlayEnabled),
+      handEditingEnabled: o.handEditingEnabled === true,
       editorLayout: clampEditorLayoutPrefs(o.editorLayout ?? DEFAULT_EDITOR_LAYOUT),
       agentProvider: parseAgentProvider(o.agentProvider),
-      // OpenCode was the default, so only another agent was certainly picked by hand.
-      agentChosen: o.agentChosen ?? (o.agentProvider === 'codex' || o.agentProvider === 'claude'),
-      agentModels: parseAgentModels(o),
+      // Someone who used an agent SAM no longer has gets the first one that is ready.
+      agentChosen: KINDS.some((kind) => kind === o.agentProvider) && (o.agentChosen ?? true),
+      // Earlier model keys recorded chat picker choices, not explicit defaults.
+      agentDefaultModels: perAgent(o.agentDefaultModels, (id) => typeof id === 'string' ? id.trim() : undefined),
+      agentOptions: perAgent(o.agentOptions, parseAgentOptions),
+      agentCustomModels: perAgent(o.agentCustomModels, parseNames),
+      agentsHidden: KINDS.filter((kind) => Array.isArray(o.agentsHidden) && o.agentsHidden.includes(kind)),
       claudeBinaryPath:
         typeof o.claudeBinaryPath === 'string' && o.claudeBinaryPath.trim()
           ? o.claudeBinaryPath.trim()
@@ -169,6 +193,7 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
         typeof o.codexBinaryPath === 'string' && o.codexBinaryPath.trim()
           ? o.codexBinaryPath.trim()
           : DEFAULT_GLOBAL_SETTINGS.codexBinaryPath,
+      codexHomePath: parseText(o.codexHomePath, ''),
     };
   } catch {
     return null;
@@ -186,8 +211,8 @@ export function readGlobalSettings(): GlobalSettings {
   }
 }
 
-export function writeGlobalSettings(settings: GlobalSettings): void {
-  if (typeof window === 'undefined') return;
+export function writeGlobalSettings(settings: GlobalSettings): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     const normalized: GlobalSettings = {
       ...settings,
@@ -195,8 +220,9 @@ export function writeGlobalSettings(settings: GlobalSettings): void {
     };
     localStorage.setItem(GLOBAL_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
     syncLegacyPerfKey(normalized.performanceOverlayEnabled);
+    return true;
   } catch {
-    /* quota */
+    return false;
   }
 }
 
@@ -235,6 +261,7 @@ export function patchGlobalSettings(partial: Partial<GlobalSettings>): GlobalSet
         ? partial.codexBinaryPath.trim()
         : DEFAULT_GLOBAL_SETTINGS.codexBinaryPath;
   }
+  next.codexHomePath = parseText(next.codexHomePath, '');
   writeGlobalSettings(next);
   return next;
 }
@@ -248,12 +275,13 @@ export function isPerformanceOverlayEnabled(): boolean {
 }
 
 /** The agent settings the main process needs with every request. */
-export function getAgentMainContext(): AgentMainContext {
-  const g = readGlobalSettings();
+export function getAgentMainContext(g = readGlobalSettings()): AgentMainContext {
   return {
     providerKind: g.agentProvider,
     claudeBinaryPath: g.claudeBinaryPath,
     codexBinaryPath: g.codexBinaryPath,
-    modelId: g.agentModels[g.agentProvider] ?? '',
+    codexHomePath: g.codexHomePath,
+    modelId: g.agentDefaultModels[g.agentProvider] ?? '',
+    options: g.agentOptions[g.agentProvider] ?? {},
   };
 }

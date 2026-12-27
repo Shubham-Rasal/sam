@@ -1,0 +1,25 @@
+{
+ "phrases": [
+  {
+   "t": "Simple is hard.",
+   "s": 0.4,
+   "e": 1.364
+  },
+  {
+   "t": "Hard is worth it.",
+   "s": 1.864,
+   "e": 2.863
+  },
+  {
+   "t": "So start small.",
+   "s": 3.463,
+   "e": 4.657
+  },
+  {
+   "t": "And keep going.",
+   "s": 5.057,
+   "e": 6.023
+  }
+ ],
+ "dur": 6.623
+}

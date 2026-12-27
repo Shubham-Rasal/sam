@@ -39,8 +39,8 @@ export function Connect({ prompt, agents }: { prompt: string; agents: Agent[] })
     <div className="connect">
       <blockquote>{prompt}</blockquote>
       <CopyButton text={prompt} label="Copy install message" done="Copied. Now paste it" big />
-      <p className="or">Or set up everything on a Mac</p>
-      <p className="where">Run this in your terminal. It adds the free tools Sam needs, then connects Claude Code and Codex. You need Homebrew.</p>
+      <p className="or">Or set up everything on a Mac or Linux</p>
+      <p className="where">Run this in your terminal. It adds the free tools Sam needs, then connects Claude Code and Codex. On a Mac you need Homebrew. On Windows, use the message above.</p>
       <div className="code">
         <pre tabIndex={0}><code>{INSTALL_COMMAND}</code></pre>
         <CopyButton text={INSTALL_COMMAND} label="Copy" />

@@ -6,29 +6,43 @@ renders on your machine. Nothing is uploaded.
 
 It uses two MCP extensions:
 
-- **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `talking-cut`,
+- **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `short-form`, `talking-cut`,
   `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `motion-film`,
-  `cinetic`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
+  `cinetic`, `comic-ink`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
   installing the server installs the skills. In Claude Code they appear as `sam:<skill>`.
 - **Tasks** (`io.modelcontextprotocol/tasks`): transcribing, cutting, checking and rendering return a task
   right away and run in the background; Claude Code polls them and shows progress in `/tasks`. Clients
   without the extension just wait for the result.
 
+Its storyboard is a third, **MCP Apps** (`io.modelcontextprotocol/ui`): `show_storyboard` draws the planned shots in the
+chat, where the person can play, reorder, trim, drop and comment on them before anything is rendered. See
+[The storyboard](#the-storyboard).
+
 ## Install
 
-On a Mac with [Homebrew](https://brew.sh), one command sets up everything:
+Sam runs on Mac, Windows and Linux, and does not need the Sam Mac app. On a Mac with [Homebrew](https://brew.sh), or on
+Linux, one command sets it up:
 
 ```bash
-curl -fsSL https://sam.shubhamrasal.com/install.sh | bash
+curl -fsSL https://samedits.dev/install.sh | bash
 ```
 
 It adds only what is missing (Node, `ffmpeg`, `whisper-cpp`, a 574 MB speech model, HyperFrames), then connects Sam to
 Claude Code and Codex. It never uses `sudo` and leaves an existing `sam` connection as it is. Add `-s -- --check` after
-`bash` to see what is missing without changing anything. The script is `apps/site/public/install.sh`.
+`bash` to see what is missing without changing anything. On Linux without Homebrew it shows the `sudo` commands for Node,
+`ffmpeg` and Python instead of running them, and keeps its own `whisper-cli` in `~/.sam/bin`. The script is `apps/site/public/install.sh`.
+
+### Windows
+
+Install [Node](https://nodejs.org/en/download) 22.19 or newer, add Sam to your agent with the command under "By hand", then ask
+the agent to call `sam_status`. It lists what is missing with PowerShell commands that fit your computer: `winget` for
+`ffmpeg` and Python, and checked downloads for `whisper-cli` and the model, which go in `~/.sam`.
 
 ### By hand
 
-Needs Node 22.19+, `ffmpeg`, `whisper-cpp` and (for graphics) the HyperFrames CLI.
+Needs Node 22.19+, `ffmpeg` with H.264, `whisper-cli` from whisper.cpp, and Python 3 and the HyperFrames CLI for graphics.
+Sam looks on the `PATH`, then in `~/.sam/bin`. `SAM_FFMPEG`, `SAM_FFPROBE`, `SAM_WHISPER`, `SAM_HYPERFRAMES` and
+`SAM_CHROME` point at one directly. On a Mac:
 
 ```bash
 brew install ffmpeg whisper-cpp
@@ -41,11 +55,11 @@ npm i -g hyperframes
 Add Sam to your agent. There is no login:
 
 ```bash
-claude mcp add sam -s user -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+claude mcp add sam -s user -- npx -y https://samedits.dev/sam-mcp.tgz
 ```
 
 ```bash
-codex mcp add sam -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+codex mcp add sam -- npx -y https://samedits.dev/sam-mcp.tgz
 ```
 
 Any other client that runs local MCP servers takes the same `npx -y …` command.
@@ -58,11 +72,12 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 | Tool | What it does |
 | --- | --- |
 | `read_skill` | Reads a skill as text, for agents that don't support skills over MCP |
-| `sam_status` | Checks ffmpeg, whisper, model, HyperFrames, Chrome; prints install commands |
+| `sam_status` | Checks ffmpeg, whisper, model, Python, HyperFrames; prints install commands for this computer |
 | `set_clips_folder`, `list_footage`, `probe_media` | Find and inspect footage |
-| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit |
+| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kits; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit, `"comic-ink"` the comic-ink kit |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
+| `show_storyboard`, `read_storyboard` | Shows the planned shots, as an editable storyboard in the chat where the app can draw one; reads back what the person kept, changed and approved, with the ranges for `cut_video` |
 | `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, crops that find the face; writes an edit map on the export clock |
 | `analyze_clip` *(task)* | Head box each second, shot changes, numbers said, pace, target effect count; feeds the overlay kit |
 | `make_sfx` | Synthesizes a whoosh, pop, click, impact and riser, free to publish |
@@ -84,6 +99,27 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 
 Because everything is keyed to phrases, re-cutting and re-running the build script re-times all of it.
 
+## The storyboard
+
+`show_storyboard` saves the plan (`work/storyboard.json`) and points at a view, `views/storyboard.html`. The view saves every
+edit to that file through three tools only it can call (`storyboard_save`, `storyboard_frames`, `storyboard_clip`), and
+"Use this storyboard" sends a message to the chat. Claude then calls `read_storyboard`. Pictures and previews are made on
+the computer and go straight to the view, so they never fill up the conversation.
+
+Comments can be pinned to a spot or area of the picture, a moment, or some of the words. They are kept on the clip's clock, so
+trimming a shot does not move them. `read_storyboard` gives Claude each comment with the frame it points at, the spot marked.
+
+The view is drawn by apps that support MCP Apps, such as the Code tab of the Claude desktop app (19.9903 or later for the
+buttons inside it). In a terminal the same tool answers with the plan as text. In an app that draws views but does not pass their
+calls on, the storyboard has no pictures, and the approved plan travels in the message.
+
+## Shorts in a look
+
+The `short-form` skill turns a clip into a vertical short: seven caption looks (`bold`, `pop`, `stack`, `native`, `karaoke`,
+`serif`, `neon`) and parts such as a hook card, stacked speakers, steps, a chalkboard and a waveform. They live in
+`skills/short-form/templates/short_kit.py`, on top of the overlay kit, and are placed clear of the face and of what the
+apps draw over the picture.
+
 ## Reels about a known face
 
 The `known-face-reel` skill makes a narrated 73-second documentary reel from nothing but a name. It ships a Remotion
@@ -97,6 +133,12 @@ The `cinetic` skill draws launch films and feature reveals at 1080p60 in Python 
 [Cinetic Studio v3](https://github.com/Leonxlnx/cinetic) by Leonxlnx, bundled in
 `skills/cinetic/templates/cinetic` with a small starter film. It needs Python 3.13 and about 220 MB of packages, set up
 per project.
+
+## Comic-ink films
+
+The `comic-ink` skill makes vertical films in a hand-inked comic look: illustrated inserts, retro window cards on grid paper,
+torn stickers and a glitch to an end card. Its kit (`skills/comic-ink/templates/comic-ink`) is plain Python that writes a
+HyperFrames project, with a starter film. Fonts load from Google Fonts.
 
 ## Develop
 
@@ -117,8 +159,10 @@ claude mcp add sam -s user -- node "$PWD/packages/skills-mcp/dist/index.js"
 pnpm --filter @sam/skills-mcp test
 ```
 
-runs an end-to-end test over stdio: skills list and digests, tools, and tasks (`transcribe`, `cut_video`,
-cancel, unknown id) on a generated clip. `npx tsx scripts/call.ts <tool> '<json>'` calls one tool from a shell.
+`test:storyboard` runs only the storyboard: its tools, and the view in headless Chrome. It leaves pictures in `test/out-storyboard`.
+
+runs the platform checks (how programs are found, started and installed on each system) and an end-to-end test over stdio: skills list and digests, tools, and tasks (`transcribe`, `cut_video`,
+cancel, unknown id) on a generated clip. `.github/workflows/skills-mcp.yml` runs both on a Mac, Windows and Linux. `npx tsx scripts/call.ts <tool> '<json>'` calls one tool from a shell.
 
 ## Licence
 

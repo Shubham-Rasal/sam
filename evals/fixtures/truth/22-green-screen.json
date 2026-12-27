@@ -1,0 +1,20 @@
+{
+ "phrases": [
+  {
+   "t": "Good morning from the mountains.",
+   "s": 0.4,
+   "e": 1.86
+  },
+  {
+   "t": "Expect clear skies and a light breeze.",
+   "s": 2.36,
+   "e": 4.44
+  },
+  {
+   "t": "Bring a jacket for the evening.",
+   "s": 4.94,
+   "e": 6.401
+  }
+ ],
+ "dur": 7.00075
+}

@@ -20,7 +20,7 @@ import {
   saveProjectFile,
 } from './services/project-file';
 import { startTheme, windowBackground } from './services/theme-service';
-import { getWaveformPeaksCached } from './services/waveform-peaks';
+import { getWaveformChunk } from './services/waveform-peaks';
 import { detectSilenceRegions } from './services/silence-detection';
 import { makeCancelSignal, renderMedia, selectComposition } from '@remotion/renderer';
 import type { EditSpec, ProjectFontEntry } from './editor/types';
@@ -162,8 +162,7 @@ import {
   updateBridgeState,
   stopBridge,
   registerAgentEditResultHandler,
-} from './services/opencode-bridge';
-import { stopOpenCodeServer } from './services/opencode-service';
+} from './services/editor-bridge';
 import { allProviders } from './services/agent-registry';
 import { noteKeyAddedBySam } from './services/agent-env';
 import { registerAgentIpc } from './services/agent-ipc';
@@ -211,7 +210,6 @@ process.on('unhandledRejection', (reason, promise) => {
 const API_KEY_NAMES = [
   'GEMINI_API_KEY',
   'ANTHROPIC_API_KEY',
-  'OPENAI_API_KEY',
   'ELEVENLABS_API_KEY',
   'TAVILY_API_KEY',
   'PEXELS_API_KEY',
@@ -990,26 +988,8 @@ function registerIpcHandlers() {
       : 'ffprobe';
   ffmpeg.setFfprobePath(ffprobePath);
 
-  ipcMain.handle(
-    'audio:getWaveformPeaks',
-    async (
-      _e,
-      payload: {
-        filePath: string;
-        trimStartSec: number;
-        trimEndSecExclusive: number;
-        timelineDurationSec: number;
-        barCount: number;
-      }
-    ) => {
-      try {
-        return await getWaveformPeaksCached(ffmpegPath, payload);
-      } catch (err) {
-        console.warn('[audio:getWaveformPeaks] falling back to flat peaks:', err);
-        const n = Math.max(0, Math.floor(Number(payload.barCount)));
-        return n > 0 ? Array(n).fill(0) : [];
-      }
-    }
+  ipcMain.handle('audio:getWaveformChunk', (_e, payload: { filePath: string; index: number }) =>
+    getWaveformChunk(ffmpegPath, payload.filePath, payload.index)
   );
 
   ipcMain.handle('audio:detectSilence', async (_e, payload: {
@@ -1139,7 +1119,7 @@ function registerIpcHandlers() {
 
   registerAgentIpc();
 
-  // Editor spec sync for OpenCode bridge
+  // Editor spec sync for the editor bridge
   ipcMain.handle(
     'editor:spec:sync',
     (
@@ -1164,6 +1144,26 @@ function registerIpcHandlers() {
         selectedClipIds: payload.selectedClipIds ?? [],
         ...(payload.aspectRatio && { aspectRatio: payload.aspectRatio }),
         ...(payload.mediaPaths && { mediaPaths: payload.mediaPaths }),
+      });
+    }
+  );
+
+  ipcMain.handle(
+    'editor:playhead:sync',
+    (
+      _event,
+      payload: {
+        currentTime: number;
+        selectedClipId?: string | null;
+        selectedTrackId?: string | null;
+        selectedClipIds?: string[];
+      }
+    ) => {
+      updateBridgeState({
+        currentTime: payload.currentTime,
+        selectedClipId: payload.selectedClipId ?? null,
+        selectedTrackId: payload.selectedTrackId ?? null,
+        selectedClipIds: payload.selectedClipIds ?? [],
       });
     }
   );
@@ -1498,6 +1498,11 @@ function registerIpcHandlers() {
     } catch (error) {
       console.error('Error in editor:showItemInFolder:', error);
     }
+  });
+
+  // Opens it and nothing more: what to run there stays up to the person.
+  ipcMain.handle('system:openTerminal', async () => {
+    if (process.platform === 'darwin') await shell.openPath('/System/Applications/Utilities/Terminal.app');
   });
 
   ipcMain.handle('editor:selectAudioFile', async () => {
@@ -1927,21 +1932,27 @@ function registerIpcHandlers() {
             message: 'Starting video render (the first export also downloads a 90 MB renderer)…',
           });
 
+          const chromiumOptions = {
+            disableWebSecurity: true,
+            // Draw on the GPU. Without this the renderer paints every frame on the CPU.
+            ...(process.platform === 'darwin' && { gl: 'angle' as const }),
+          };
           const composition = await selectComposition({
             serveUrl,
             id: 'main',
             inputProps,
+            chromiumOptions,
           });
 
           await renderMedia({
             serveUrl,
             composition,
             codec: 'h264',
+            // Same quality target (CRF) as the default preset, with far less work per frame.
+            x264Preset: 'veryfast',
             outputLocation: outputPath,
             inputProps,
-            chromiumOptions: {
-              disableWebSecurity: true,
-            },
+            chromiumOptions,
             cancelSignal,
             onProgress: ({ progress }) => {
               const pct = Math.min(99, 12 + Math.round(progress * 87));
@@ -2209,6 +2220,14 @@ function createMenu() {
           }
         },
         {
+          label: 'Show the Welcome Again',
+          click: async () => {
+            if (mainWindow) {
+              mainWindow.webContents.send('menu:showWelcome');
+            }
+          }
+        },
+        {
           label: 'Keyboard Shortcuts',
           accelerator: 'CmdOrCtrl+?',
           click: async () => {
@@ -2300,6 +2319,13 @@ const createWindow = async () => {
       },
     });
 
+    // The page keeps its top bar clear of the window buttons, which full screen hides.
+    const window = mainWindow;
+    const sendFullScreen = () => window.webContents.send('window:full-screen', window.isFullScreen());
+    window.on('enter-full-screen', sendFullScreen);
+    window.on('leave-full-screen', sendFullScreen);
+    window.webContents.on('did-finish-load', sendFullScreen);
+
     // Handle window errors
     mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
       console.error('Window failed to load:', errorCode, errorDescription);
@@ -2359,7 +2385,7 @@ const createWindow = async () => {
 
     // Agent edit ack (renderer → main) before bridge serves HTTP
     registerAgentEditResultHandler();
-    // Start OpenCode HTTP bridge for tools
+    // Start the HTTP bridge that gives agents the editor's tools
     startBridge(mainWindow);
   } catch (error) {
     console.error('Error creating window:', error);
@@ -2410,10 +2436,9 @@ app.on('window-all-closed', () => {
   }
 });
 
-// Close database, stop agent backends, and OpenCode HTTP server when app quits
+// Stop the agents, the bridge and the database when the app quits
 app.on('before-quit', () => {
   for (const provider of allProviders()) void provider.cancelAgent().catch(() => undefined);
-  stopOpenCodeServer();
   stopBridge();
   closeDatabase();
 });

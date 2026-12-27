@@ -49,16 +49,17 @@ licence or copyright: clipping someone else's video needs permission.
 ## What is true about Sam (don't go beyond this)
 
 - Sam is a video editor you talk to, in two forms. **MCP:** added to Claude Code, Codex, Cursor, Antigravity or OpenCode with
-  `npx -y https://sam.shubhamrasal.com/sam-mcp.tgz`. Free, no login, runs on your computer. Needs Node 22.19+,
-  ffmpeg, whisper.cpp with a model, and HyperFrames for graphics; its `sam_status` tool checks them. You pay only for the agent you use.
+  `npx -y https://samedits.dev/sam-mcp.tgz`. Free, no login, runs on your computer. Needs Node 22.19+,
+  ffmpeg, whisper.cpp with a model, Python 3, and HyperFrames for graphics; its `sam_status` tool checks them.
+  Supports Mac, Windows and Linux, and does not need the Mac app. Windows and Linux support is new (December 2026). You pay only for the agent you use.
 - It can: transcribe with word timings, cut ranges on whole words, tighten pauses, punch in, crop to vertical around the face, grade,
   denoise and level the voice to -14 LUFS, add captions, graphics and sound effects, find stock b-roll, screenshot web pages
   with a line marked, remove a background, put text behind a person, make motion graphics films, make thumbnails, and
   export per platform with an optional size limit.
 - It can't: judge taste for you, record video, publish to social accounts, or work inside the ChatGPT website or phone app, claude.ai chat, CapCut,
-  Premiere Pro or DaVinci Resolve. It works best with one person talking to a camera. We tested on a Mac.
+  Premiere Pro or DaVinci Resolve. It works best with one person talking to a camera. We tested most on a Mac.
 - The AI model sees the transcript and still frames, through the agent you chose. Transcribing and rendering are local.
-- **Mac app:** timeline plus chat, Apple silicon, macOS 14+, free download. Its chat needs Claude Code, Codex or OpenCode installed.
+- **Mac app:** timeline plus chat, Apple silicon, macOS 14+, free download. Its chat needs Claude Code or Codex installed.
   macOS asks you to allow it the first time, because it is not notarized. Don't call it polished or complete.
 - **The recorded test you may cite:** Claude Code (Sonnet 5.6) with Sam turned a 15.7 s take into a 7.8 s vertical reel in 2 min 25 s.
   It transcribed 35 words, cut 9, removed long pauses, added b-roll on "in small circles", captions and sound effects, and took the
@@ -96,7 +97,7 @@ Numbers and texts in these tools are rules of thumb where they say so. Don't quo
 <SrtMaker />  <FillerWords />  <TranscriptCut />
 <HookBuilder topic="home coffee" />            {/* a short noun phrase */}
 <FfmpegBuilder op="compress" />                {/* trim, vertical, compress, subtitles, extract, mute, join, speed, gif, loudness */}
-<McpConfig name="sam" command="npx" args={["-y", "https://sam.shubhamrasal.com/sam-mcp.tgz"]} env={{ KEY: "value" }} />   {/* setup for five agents, any local MCP server */}
+<McpConfig name="sam" command="npx" args={["-y", "https://samedits.dev/sam-mcp.tgz"]} env={{ KEY: "value" }} />   {/* setup for five agents, any local MCP server */}
 <Picker questions={[{ q: "Do you type commands?", options: [{ label: "Yes", points: { a: 1 } }, { label: "No", points: { b: 1 } }] }]} results={{ a: { title: "FFmpeg", body: "Free." }, b: { title: "Sam", body: "Ask in words.", href: "/" } }} />
 <Checklist title="A title used nowhere else" items={["Captions checked", "Sound level"]} />
 <DataTable columns={["Tool", "Price", "Free"]} rows={[["FFmpeg", "$0", true]]} filterBy="Free" note="Checked December 2026." />   {/* sortable, filterable */}

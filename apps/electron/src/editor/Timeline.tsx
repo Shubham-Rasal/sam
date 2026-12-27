@@ -47,6 +47,7 @@ import {
   trimToTime,
   withLinked,
   type Edge,
+  type ItemKind,
   type SourceDurationLookup,
 } from './timeline-ops';
 import {
@@ -62,6 +63,7 @@ import { AudioItem, TextItem, VideoItem, type ItemHandle } from './TimelineItems
 import { TimelineTrackLabel } from './TimelineTrackLabel';
 import { TimelineMenu, type MenuEntry } from './TimelineMenu';
 
+const CLIP_HEIGHT_PX = 48;
 const SNAP_PX = 8;
 const DRAG_THRESHOLD_PX = 3;
 /** Rendering follows the scroll position in steps, so scrolling does not re-render every pixel. */
@@ -979,43 +981,59 @@ const TimelineInner: React.FC<TimelineProps> = (props) => {
     tracksOf(view, type)
   );
 
-  const clipHeightPx = 48;
-  const isShown = (id: string, start: number, end: number) =>
-    preview.dragging.has(id) || (end >= visibleFromSec && start <= visibleToSec);
+  const transferPayload = useCallback((kind: ItemKind, id: string): TimelineClipTransferPayload | null => {
+    const { spec: s, timelineTransferSource: source } = live.current;
+    if (!source) return null;
+    if (kind === 'video') {
+      const clip = s.clips.find((c) => c.id === id);
+      return clip ? { source, kind, clip, linkedAudio: (s.audioClips ?? []).find((a) => a.linkedClipId === id) } : null;
+    }
+    if (kind === 'audio') {
+      const clip = (s.audioClips ?? []).find((a) => a.id === id);
+      return clip ? { source, kind, clip } : null;
+    }
+    const clip = (s.textClips ?? []).find((t) => t.id === id);
+    return clip ? { source, kind, clip } : null;
+  }, []);
 
-  const itemProps = (id: string, payload: () => TimelineClipTransferPayload) => ({
-    pps,
-    clipHeightPx,
-    selected: selectedIds.has(id),
-    partner: partners.has(id),
-    dragging: preview.dragging.has(id),
-    floatSec: preview.dragging.has(id) ? preview.floatSec : 0,
-    onItemMouseDown: handleItemMouseDown,
-    onItemContextMenu: handleItemContextMenu,
-    onItemFocusSelect: handleItemSelect,
-    transferPayload: timelineTransferSource ? payload : null,
-  });
-
-  const source = timelineTransferSource ?? 'main';
-  const renderVideo = (clip: Clip) =>
-    isShown(clip.id, clip.timelineStart, getClipTimelineEndSec(clip)) && (
-      <VideoItem
-        key={clip.id}
-        clip={clip}
-        visibleFromSec={visibleFromSec}
-        visibleToSec={visibleToSec}
-        {...itemProps(clip.id, () => ({
-          source,
-          kind: 'video',
-          clip,
-          linkedAudio: (live.current.spec.audioClips ?? []).find((a) => a.linkedClipId === clip.id),
-        }))}
-      />
-    );
-  const renderAudio = (clip: AudioClip) => {
-    const common = itemProps(clip.id, () => ({ source, kind: 'audio', clip }));
-    return (
-      isShown(clip.id, clip.start, clip.end) && (
+  /** What is on each track. The playhead moves many times a second; this must not follow it. */
+  const { dragging, floatSec } = preview;
+  const canTransfer = timelineTransferSource != null;
+  const trackItems = useMemo(() => {
+    const isShown = (id: string, start: number, end: number) =>
+      dragging.has(id) || (end >= visibleFromSec && start <= visibleToSec);
+    const itemProps = (id: string) => ({
+      pps,
+      clipHeightPx: CLIP_HEIGHT_PX,
+      selected: selectedIds.has(id),
+      partner: partners.has(id),
+      dragging: dragging.has(id),
+      floatSec: dragging.has(id) ? floatSec : 0,
+      onItemMouseDown: handleItemMouseDown,
+      onItemContextMenu: handleItemContextMenu,
+      onItemFocusSelect: handleItemSelect,
+      transferPayload: canTransfer ? transferPayload : null,
+    });
+    const renderVideo = (clip: Clip) => {
+      const end = getClipTimelineEndSec(clip);
+      if (!isShown(clip.id, clip.timelineStart, end)) return null;
+      // Limited to the clip itself, so scrolling only redraws the clips at the edges of the view.
+      const width = (end - clip.timelineStart) * pps;
+      const inClip = (sec: number) => Math.max(0, Math.min(width, (sec - clip.timelineStart) * pps));
+      return (
+        <VideoItem
+          key={clip.id}
+          clip={clip}
+          visibleFromPx={inClip(visibleFromSec)}
+          visibleToPx={inClip(visibleToSec)}
+          {...itemProps(clip.id)}
+        />
+      );
+    };
+    const renderAudio = (clip: AudioClip) => {
+      if (!isShown(clip.id, clip.start, clip.end)) return null;
+      const common = itemProps(clip.id);
+      return (
         <AudioItem
           key={clip.id}
           clip={clip}
@@ -1023,13 +1041,37 @@ const TimelineInner: React.FC<TimelineProps> = (props) => {
           {...common}
           transferPayload={clip.linkedClipId ? null : common.transferPayload}
         />
-      )
+      );
+    };
+    const renderText = (clip: TextClip) =>
+      isShown(clip.id, clip.start, clip.end) ? <TextItem key={clip.id} clip={clip} {...itemProps(clip.id)} /> : null;
+
+    return new Map<string, React.ReactNode[]>(
+      (view.tracks ?? []).map((track) => [
+        track.id,
+        track.type === 'video'
+          ? getClipsForTrack(view, track.id).map(renderVideo)
+          : track.type === 'audio'
+            ? getAudioClipsForTrack(view, track.id).map(renderAudio)
+            : getTextClipsForTrack(view, track.id).map(renderText),
+      ])
     );
-  };
-  const renderText = (clip: TextClip) =>
-    isShown(clip.id, clip.start, clip.end) && (
-      <TextItem key={clip.id} clip={clip} {...itemProps(clip.id, () => ({ source, kind: 'text', clip }))} />
-    );
+  }, [
+    view,
+    pps,
+    visibleFromSec,
+    visibleToSec,
+    selectedIds,
+    partners,
+    dragging,
+    floatSec,
+    scrollEl,
+    canTransfer,
+    transferPayload,
+    handleItemMouseDown,
+    handleItemContextMenu,
+    handleItemSelect,
+  ]);
 
   const rulerMarks = useMemo(() => {
     const { major, minor } = rulerSteps(pps);
@@ -1177,9 +1219,7 @@ const TimelineInner: React.FC<TimelineProps> = (props) => {
                   onMouseDown={(e) => handleRowMouseDown(e, track.id)}
                   onContextMenu={(e) => handleRowContextMenu(e, track.id)}
                 >
-                  {track.type === 'video' && getClipsForTrack(view, track.id).map(renderVideo)}
-                  {track.type === 'audio' && getAudioClipsForTrack(view, track.id).map(renderAudio)}
-                  {track.type === 'text' && getTextClipsForTrack(view, track.id).map(renderText)}
+                  {trackItems.get(track.id)}
                   {preview.ghosts
                     .filter((g) => g.trackId === track.id)
                     .map((g, i) => (

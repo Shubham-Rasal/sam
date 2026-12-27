@@ -1,4 +1,4 @@
-/* The chat-and-video view, the start page, and the colours every .sam-* control uses. */
+/* The shared editor shell, the start page, and the colours every .sam-* control uses. */
 
 @font-face {
   font-family: 'Allo';
@@ -65,12 +65,12 @@
 
 /* ============ Window ============ */
 
-:root[data-view='simple'] body {
+:root:is([data-view='simple'], [data-view='hand']) body {
   background: var(--s-ground);
   color: var(--s-text);
 }
 
-:root[data-view='simple'] .unified-nav {
+:root:is([data-view='simple'], [data-view='hand']) .unified-nav {
   display: none;
 }
 
@@ -86,17 +86,12 @@
   -webkit-app-region: no-drag;
 }
 
-:root[data-view='hand'] .unified-nav {
-  padding-left: 84px;
-}
-
 #start-root,
 .editor-layout:has(> .sam-shell) {
   height: 100%;
 }
 
-:root[data-view='simple'] .editor-layout,
-:root[data-view='simple'] .content--full {
+:root:is([data-view='simple'], [data-view='hand']) :is(.editor-layout, .content--full) {
   background: none;
 }
 
@@ -145,13 +140,8 @@
 }
 
 /* No window buttons in full screen, so nothing to keep clear of */
-@media (display-mode: fullscreen) {
-  :root[data-view='hand'] .unified-nav {
-    padding-left: 12px;
-  }
-  .sam-main:first-child .sam-top {
-    padding-left: 16px;
-  }
+:root[data-full-screen] .sam-main:first-child .sam-top {
+  padding-left: 16px;
 }
 
 .sam-button {
@@ -336,37 +326,63 @@
 
 /* ============ Start page ============ */
 
+.sam-home {
+  background: radial-gradient(ellipse at 50% 36%, light-dark(#f6f5f3, #1c1b1c), transparent 64%);
+}
+
 .sam-start {
+  display: flex;
   flex: 1;
+  flex-direction: column;
   min-height: 0;
   overflow-y: auto;
-  padding: 11vh 32px 40px;
+  padding: clamp(24px, 8vh, 96px) 32px 56px;
 }
 
 .sam-start > * {
+  flex-shrink: 0;
   width: 100%;
+  margin-inline: auto;
+}
+
+.sam-start-composer {
   max-width: 660px;
-  margin-right: auto;
-  margin-left: auto;
+}
+
+.sam-start-composer:only-child {
+  margin-block: auto;
+}
+
+.sam-start-intro {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  margin-bottom: 26px;
+}
+
+.sam-start-duck {
+  width: 72px;
+  pointer-events: none;
 }
 
 .sam-start h1 {
-  margin-bottom: 20px;
-  font-size: 34px;
-  font-weight: 600;
-  letter-spacing: -0.02em;
+  font-size: clamp(32px, 3.4vw, 52px);
+  font-weight: 650;
+  letter-spacing: -0.055em;
+  line-height: 1.05;
   text-align: center;
 }
 
 .sam-start-box {
-  padding: 8px;
+  padding: 12px;
+  border: 1px solid var(--s-line);
   border-radius: 20px;
   background: var(--s-panel);
-  box-shadow: var(--s-shadow);
+  box-shadow: 0 12px 36px light-dark(rgb(0 0 0 / 0.05), rgb(0 0 0 / 0.18));
 }
 
 .sam-start-box:focus-within {
-  box-shadow: 0 0 0 1px var(--s-line-strong);
+  border-color: var(--s-line-strong);
 }
 
 .sam-start-box.is-dropping {
@@ -387,7 +403,7 @@
 }
 
 .sam-start-box textarea::placeholder {
-  color: var(--s-faint);
+  color: var(--s-dim);
 }
 
 .sam-start-bar {
@@ -455,7 +471,7 @@
   object-fit: cover;
 }
 
-.sam-start > .sam-msg-error {
+.sam-start-composer > .sam-msg-error {
   margin-top: 10px;
 }
 
@@ -463,15 +479,15 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px;
-  margin-top: 14px;
+  gap: 8px;
+  margin-top: 16px;
 }
 
 .sam-start-ideas button {
-  padding: 6px 13px;
-  border: 0;
+  padding: 6px 12px;
+  border: 1px solid var(--s-line);
   border-radius: 16px;
-  background: var(--s-hover);
+  background: transparent;
   color: var(--s-dim);
   font-size: 13px;
   cursor: pointer;
@@ -484,7 +500,9 @@
 
 .sam-start > .sam-recent {
   max-width: 900px;
-  margin-top: 9vh;
+  margin-top: clamp(36px, 6vh, 80px);
+  padding-top: 15px;
+  border-top: 1px solid var(--s-line);
 }
 
 .sam-recent header {
@@ -574,9 +592,9 @@
   font-weight: 400;
 }
 
-.sam-start > .sam-link {
+.sam-start-composer > .sam-link {
   display: block;
-  margin-top: 28px;
+  margin: 23px auto 0;
   color: var(--s-dim);
   text-align: center;
 }
@@ -598,6 +616,14 @@
   border-radius: 16px;
   background: var(--s-panel);
   box-shadow: var(--s-shadow);
+}
+
+.sam-chat-panel {
+  flex-shrink: 0;
+}
+
+.sam-chat-panel[hidden] {
+  display: none;
 }
 
 .sam-panel-divider {
@@ -702,6 +728,151 @@
   inset: 0;
   border: 0;
   background: none;
+}
+
+/* ============ Manual editing ============ */
+
+.sam-hand {
+  --panel-bg: var(--s-panel);
+  --panel-bg-raised: var(--s-panel);
+  --panel-bg-hover: var(--s-hover);
+  --panel-border: 1px solid var(--s-line);
+  --panel-border-strong: 1px solid var(--s-line-strong);
+  --panel-shadow: none;
+  --nav-text: var(--s-text);
+  --nav-text-muted: var(--s-dim);
+  --accent: var(--s-accent);
+  --tl-canvas: var(--s-panel);
+  --tl-ruler-bg: var(--s-panel);
+  --tl-sidebar: color-mix(in srgb, var(--s-panel), var(--s-ground) 55%);
+  --tl-grid-line: var(--s-hover);
+  --tl-text-muted: var(--s-dim);
+}
+
+.sam-hand .editor-dock-root {
+  border-radius: inherit;
+}
+
+.sam-hand .editor-dockview {
+  --dv-separator-border: var(--s-line);
+  --dv-tab-divider-color: var(--s-line);
+  --dv-icon-hover-background-color: var(--s-hover);
+}
+
+.sam-hand .dv-editor-panel--player {
+  position: relative;
+}
+
+.sam-hand-stage {
+  margin: 10px 12px 0;
+}
+
+/* The edit handles may extend past the picture. Clip only the video surface. */
+.sam-hand-stage .editor-player-wrapper {
+  overflow: visible;
+}
+
+.sam-hand-stage .editor-player-surface {
+  overflow: hidden;
+  border-radius: inherit;
+}
+
+.sam-hand-preview-controls {
+  display: flex;
+  justify-content: center;
+  padding: 8px 6px;
+}
+
+.sam-hand-preview-controls .sam-shape {
+  margin: 0;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.sam-hand .sam-empty {
+  margin: 10px;
+  padding: 12px;
+  overflow: auto;
+}
+
+.sam-hand .sam-comment-editor {
+  bottom: 10px;
+  left: 50%;
+  translate: -50%;
+}
+
+.sam-hand .editor-main-timeline-focus-root {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.sam-hand .editor-transport-play {
+  border-radius: 50%;
+  background: var(--s-button);
+  color: var(--s-on-button);
+}
+
+.sam-hand .editor-transport-play:hover:not(:disabled) {
+  background: var(--s-button-hover);
+  color: var(--s-on-button);
+}
+
+.sam-hand .editor-transport-output-volume-slider {
+  accent-color: var(--s-accent);
+}
+
+@container (max-width: 960px) {
+  .sam-hand .editor-transport {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 2px 6px;
+    height: auto;
+    padding: 4px 8px;
+  }
+
+  .sam-hand .editor-transport-output-volume {
+    display: flex;
+  }
+
+  .sam-hand .editor-transport-output-volume-slider {
+    width: 58px;
+  }
+}
+
+.sam-panels-menu button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.sam-panels-menu svg {
+  width: 16px;
+  height: 16px;
+}
+
+.sam-panels-menu button:last-child {
+  margin-top: 4px;
+}
+
+.sam-hand-queue .analysis-queue-trigger {
+  border-radius: 16px;
+  color: var(--s-dim);
+  font: 13px var(--s-font);
+}
+
+.sam-hand-queue .analysis-queue-trigger:is(:hover, [aria-expanded='true']) {
+  background: var(--s-hover);
+  color: var(--s-text);
+}
+
+.sam-hand-queue .analysis-queue-popover {
+  right: 0;
+  left: auto;
+  background: var(--s-popover);
+  box-shadow: var(--s-float);
 }
 
 .sam-empty {
@@ -1062,12 +1233,6 @@
   margin-left: auto;
 }
 
-/* Over the player of the timeline editor */
-.dv-editor-panel--player .sam-comment-editor {
-  bottom: 20px;
-  left: calc(50% - 170px);
-}
-
 /* Comments that wait in the message box */
 .sam-pending-comments {
   max-height: 148px;
@@ -1148,7 +1313,7 @@
   background: rgb(0 0 0 / 0.4);
 }
 
-:root[data-view='simple'] .preferences-modal {
+:root:is([data-view='simple'], [data-view='hand']) .preferences-modal {
   background: rgb(0 0 0 / 0.4);
   backdrop-filter: none;
 }
@@ -1235,7 +1400,7 @@
   transition: width 0.3s;
 }
 
-:root[data-view='simple'] .editor-activity-banner {
+.editor-layout .editor-activity-banner {
   position: fixed;
   z-index: 300;
   top: 60px;

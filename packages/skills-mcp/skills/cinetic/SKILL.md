@@ -19,7 +19,9 @@ or clips use `motion-film`. For graphics over a talking clip use `explainer-grap
 cd <project>/work/cinetic && uv venv --python 3.13 .venv && uv pip install --python .venv/bin/python -r requirements.txt
 ```
 
-   Without `uv`: `python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt`.
+   Without `uv`: `python3.13 -m venv .venv && .venv/bin/pip install -r requirements.txt`. On Windows the environment's
+   Python is `.venv\Scripts\python.exe`, everywhere this skill says `.venv/bin/python`; without `uv` make it with
+   `py -3.13 -m venv .venv`.
 3. Prove the install before designing: `.venv/bin/python film.py --still 20 100 --out stills`, and look at them.
 
 ## Read before you storyboard

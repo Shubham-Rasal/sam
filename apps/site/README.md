@@ -11,7 +11,7 @@ pnpm dev
 pnpm build
 ```
 
-Link previews use https://sam.shubhamrasal.com. Set `NEXT_PUBLIC_SITE_URL` to build for another domain (see `.env.example`).
+Link previews use https://samedits.dev. Set `NEXT_PUBLIC_SITE_URL` to build for another domain (see `.env.example`).
 
 ## Pages
 
@@ -29,7 +29,7 @@ The per-agent setup commands are in `lib/agents.ts`.
 
 - `public/media/demo.mp4` and `demo.webp`: the full demo with sound and its poster. The homepage first plays the silent Alpine Light preview (`alpine.mp4` and `alpine.webp`).
 - `public/media/take.mp4`, `cut.mp4`, `trim.mp4`, `drip.mp4` and the `.webp` posters: vertical example clips for "Try asking" and the before/after. Their caption timings are in `lib/captions.ts`.
-- `public/images/editor.webp`: Mac app screenshot (from `editor.png`).
+- `public/images/editor.webp`: Mac app screenshot of the chat view (from `editor.png`). The footage in it is free-licence Pexels (9466130, 9466269, 27490999, 16111054).
 - `public/images/og.png`: 1200x630 share image.
 
 - `public/landscapes/`: photos behind the hero (`field`), "Sam works on your computer" (`night`) and the closing panel (`dusk`), each with a `-small` copy for phones. CC0, from Wikimedia Commons: [field](https://commons.wikimedia.org/wiki/File:Golden_meadow_in_the_mountains_(Unsplash).jpg) by Keghan Crossland, [night](https://commons.wikimedia.org/wiki/File:Stars_over_the_mountain_(Unsplash).jpg) by Aperture Vintage, [dusk](https://commons.wikimedia.org/wiki/File:Pink_sunset_over_a_river_town_(Unsplash).jpg) by MontyLov.

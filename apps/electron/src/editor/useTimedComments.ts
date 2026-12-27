@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { TimedComment } from '../shared/timed-comments';
+import type { SentComment, TimedComment } from '../shared/timed-comments';
 import { followRange } from './follow-edits';
 import type { EditSpec } from './types';
 
@@ -85,9 +85,18 @@ export function useTimedComments(folder: string | null, spec: EditSpec, loaded: 
     setDraft((d) => d && { ...d, id: null });
   }, []);
 
+  /** Brings back comments that were on their way in a message, so the message can be changed. */
+  const putBack = useCallback(
+    (list: SentComment[]) =>
+      setComments((now) =>
+        [...now, ...list.map((c) => ({ ...c, id: crypto.randomUUID() }))].sort((a, b) => a.start - b.start)
+      ),
+    []
+  );
+
   return useMemo(
-    () => ({ comments, draft, open, edit, setRange, cancel, remove, save, clear }),
-    [comments, draft, open, edit, setRange, cancel, remove, save, clear]
+    () => ({ comments, draft, open, edit, setRange, cancel, remove, save, clear, putBack }),
+    [comments, draft, open, edit, setRange, cancel, remove, save, clear, putBack]
   );
 }
 

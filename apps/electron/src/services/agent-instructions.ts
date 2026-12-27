@@ -1,12 +1,23 @@
 /** What SAM tells the agent before every message: what it is working in, and what is on screen. */
 import type { AgentMode } from './agent-provider';
+import { BRIDGE_PORT } from './bridge-port';
 
 export const EDITOR_MCP_NAME = 'sam_editor';
-const EDITOR_MCP_URL = 'http://127.0.0.1:7824/mcp';
+const EDITOR_MCP_URL = `http://127.0.0.1:${BRIDGE_PORT}/mcp`;
 
 /** In `explore` the server itself leaves out every tool that changes something. */
 export function editorMcpUrl(mode: AgentMode): string {
   return mode === 'explore' ? `${EDITOR_MCP_URL}?mode=explore` : EDITOR_MCP_URL;
+}
+
+/**
+ * Goes along with a message in Plan mode, unseen by the person. The instructions above say the same, but an
+ * agent that was editing a moment ago takes the missing tools for a fault unless it is told right here.
+ */
+export function modeNote(mode: AgentMode): string {
+  return mode === 'explore'
+    ? '[SAM is now in Plan mode. Your tools that change the video are put away on purpose; the ones that look still work. If this message asks for a change, look at the timeline and then call propose_plan with the steps. Otherwise just answer.]'
+    : '';
 }
 
 export interface EditorSnapshot {
@@ -33,12 +44,12 @@ export function buildAgentInstructions(mode: AgentMode, editor: EditorSnapshot):
     'Picture and its own sound are linked: moving, trimming or changing the speed of a clip carries its sound along.',
     'A message can end with "Comments on the video": notes the person pinned to a moment ("At 0:12.40") or a stretch ("From … to …"). The times are minutes:seconds on the timeline as it was when the message was sent. Handle every comment. Each edit that changes the length moves everything after it, so work from the last comment to the first, or look at the timeline again in between. When a comment is about something you would have to see, look at that frame with extract_frame first.',
     'After changing something, check the result with get_timeline when the change was not trivial. If a tool reports an error, say so; never claim an edit that did not happen.',
-    'Every change can be undone by the person, so make reasonable choices instead of asking about small details. If you truly need an answer, ask it in plain text and stop.',
+    'Every change can be undone by the person, so make reasonable choices instead of asking about small details. If the result depends on a real choice of theirs, ask with your question tool if you have one, giving two to four short options; otherwise ask in plain text and stop.',
     'Answer in one to three short plain sentences about what is different in the video. No ids, no tool names, no JSON.',
   ];
   if (mode === 'explore') {
     lines.push(
-      'You are in Plan mode: look, listen and suggest, but change nothing. When a plan is ready, say that switching to Edit lets you do it.'
+      'You are in Plan mode: look, listen and suggest, but change nothing. When the person wants something changed, work out how and show it with propose_plan; they start it from there. Questions get a normal answer.'
     );
   }
   lines.push(

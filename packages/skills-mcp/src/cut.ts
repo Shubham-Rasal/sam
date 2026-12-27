@@ -1,6 +1,6 @@
 /** Cut a talking clip: keep ranges, punch in on alternate cuts, grade, even out loudness, one ffmpeg pass. */
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { need, probe, run } from './media.js';
 import { captionGroups, round, type Word } from './transcript.js';
 import { faceFocus } from './analyze.js';
@@ -55,19 +55,22 @@ export interface CutOptions {
   progress?: (m: string) => void;
 }
 
+/** The words a range keeps: those that start in it. */
+export const wordsIn = (words: Word[], from: number, to: number) => words.filter((w) => w.s >= from - 0.06 && w.s <= to + 0.06 && w.e <= to + 1.5);
+
 /** Expand ranges to whole words: ~0.1 s of air before the first word and ~0.15 s after the last, but never into
  *  the word before or after, so nothing is clipped and no neighbouring syllable leaks in. */
 export function snapRanges(ranges: Range[], words: Word[], tail = 0.6): Range[] {
   return ranges.map((r, ri) => {
-    const inside = words.map((w, i) => ({ w, i })).filter(({ w }) => w.s >= r.from - 0.06 && w.s <= r.to + 0.06 && w.e <= r.to + 1.5);
+    const inside = wordsIn(words, r.from, r.to);
     if (!inside.length) return r;
     const first = inside[0], last = inside[inside.length - 1];
-    const prev = words[first.i - 1], next = words[last.i + 1];
-    const from = Math.max(prev ? prev.e + 0.02 : 0, first.w.s - 0.1);
+    const prev = words[words.indexOf(first) - 1], next = words[words.indexOf(last) + 1];
+    const from = Math.max(prev ? prev.e + 0.02 : 0, first.s - 0.1);
     // The last range lets the final word ring out (an ending needs a beat of quiet).
     const after = ri === ranges.length - 1 ? tail : 0.15;
-    const to = Math.min(next ? next.s - 0.03 : last.w.e + after, last.w.e + after);
-    return { ...r, from: round(Math.min(from, first.w.s)), to: round(Math.max(to, last.w.e)) };
+    const to = Math.min(next ? next.s - 0.03 : last.e + after, last.e + after);
+    return { ...r, from: round(Math.min(from, first.s)), to: round(Math.max(to, last.e)) };
   });
 }
 
@@ -204,8 +207,8 @@ export async function cut(o: CutOptions) {
 
   // 3. Join, even out loudness, encode once.
   o.progress?.('joining');
-  const list = join(parts, 'list.txt');
-  writeFileSync(list, pieces.map((x) => `file '${x.file.replace(/'/g, "'\\''")}'`).join('\n') + '\n');
+  const list = join(parts, 'list.txt'); // names in it are relative to the list
+  writeFileSync(list, pieces.map((x) => `file '${basename(x.file)}'`).join('\n') + '\n');
   const loud = o.lufs === null || silent ? [] : ['-af', `loudnorm=I=${o.lufs ?? -14}:TP=-1.5:LRA=${o.compress === false ? 11 : 5},aresample=48000`];
   await run(ff, ['-hide_banner', '-y', '-f', 'concat', '-safe', '0', '-i', list, '-map', '0:v:0', '-map', '0:a:0',
     '-c:v', 'libx264', '-preset', 'medium', '-crf', String(o.crf ?? 18), '-pix_fmt', 'yuv420p', '-r', String(fps),

@@ -12,6 +12,7 @@ version quickly, show it, change what they say. Do not grade your own work in a 
 
 1. Call `sam_status`. If something is missing, show the person the install command it gives and wait; never
    download models or software without asking.
+   Its commands fit this computer: on Windows they are for PowerShell. It also names the Python command.
 2. If you do not know where their clips are, ask once and call `set_clips_folder`. `list_footage` finds clips.
 3. Ask only what you cannot decide: what the video is for (YouTube long-form, a reel, an ad) and any style they
    point to. Otherwise pick sensible defaults and say what you picked.
@@ -22,11 +23,13 @@ version quickly, show it, change what they say. Do not grade your own work in a 
 
 | The job | Skill |
 | --- | --- |
+| A vertical short for Reels, TikTok or Shorts; a podcast clip; captions in a style (bold, karaoke, native ...) | `short-form` |
 | Cut a talking clip down: hook, tight cuts, punch-ins | `talking-cut` |
-| "Auto edit this" / a reel from a talking clip: effects every few seconds, placed and checked for you | `auto-edit` |
+| "Auto edit this": a talking clip with graphics and effects every few seconds, placed and checked for you | `auto-edit` |
 | Infographics, big numbers, lists, comparisons over a talking video; animated captions | `explainer-graphics` |
 | A motion-graphics film from scratch: product demo, launch, how it works | `motion-film` |
 | A cinematic launch film or feature reveal at 60 fps: kinetic type, motion blur, custom effects | `cinetic` |
+| A hand-inked comic look: illustrated inserts, retro window cards, torn stickers, a glitch to an end card | `comic-ink` |
 | A narrated 73 s reel about a famous person or company, from just a name: script, voice, photos, sound | `known-face-reel` |
 | Stock b-roll from the internet | `broll` |
 | Screenshots of an article, docs or a post with highlighted lines | `web-references` |
@@ -39,13 +42,32 @@ A typical talking-head explainer uses them in that order: `talking-cut` -> `expl
 ## The work loop
 
 1. `transcribe` the source. Read the transcript; it is the edit.
-2. `cut_video` the kept ranges into `work/base.mp4` (writes `work/base.edit.json`, the export clock).
-3. Build graphics and captions on that clock (`explainer-graphics`), `check_composition`, then
+2. When there are real choices (a long take cut down hard, a film from scratch) or they ask for a storyboard, show the
+   plan first with `show_storyboard`. Skip it for a small change or when they told you exactly what to keep.
+3. `cut_video` the kept ranges into `work/base.mp4` (writes `work/base.edit.json`, the export clock).
+4. Build graphics and captions on that clock (`explainer-graphics`), `check_composition`, then
    `render_composition` with quality `draft` for yourself and `looks` for the person.
-4. Look before you show: `view_frames` at the cuts and in the middle of every graphic; `measure_loudness`
+5. Look before you show: `view_frames` at the cuts and in the middle of every graphic; `measure_loudness`
    (aim for -14 LUFS, true peak under -1 dBFS).
-5. Show it: give the path, length, and a short list of what is in it. Then change what they ask for. Re-running
+6. Show it: give the path, length, and a short list of what is in it. Then change what they ask for. Re-running
    the build script after a re-cut keeps every graphic on its words.
+
+## The storyboard
+
+`show_storyboard` takes the shots in play order. Give each a short `label` (what it is for), and a `note` with what you
+will do to it: punch-in, graphic, b-roll, sound. Footage has `from`/`to`; pass `words_json` and what is said is filled in.
+A scene that does not exist yet has a `duration`, its `text`, and an `image` if you have a still.
+
+- In apps that draw it, the person can play, reorder, trim, drop and annotate shots there. Say one line about the idea
+  and stop. Do not repeat the list, and do not start cutting.
+- When they approve or answer, call `read_storyboard`: it has the order they want, what they changed, and the `ranges`
+  for `cut_video`. Their notes are instructions.
+- They can also pin comments to a spot or area of the picture, a moment, or some of the words. `read_storyboard` lists
+  them and sends the frame each points at, with the spot in a red and white box: look at it before you act. The box is
+  on the source frame, so allow for the crop and zoom of the cut. Act on every comment, or say why you did not.
+- To change the plan yourself, call `show_storyboard` again with every shot and the same `path`, starting from what
+  `read_storyboard` returned, so their edits are not lost. That clears their comments: say what you did about each.
+- If the answer says the app shows no storyboard, show them the list as text and ask.
 
 ## Long tools are tasks
 

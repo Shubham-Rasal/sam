@@ -9,7 +9,7 @@ for (const [id, a] of Object.entries(images)) {
   if (!a.cutout) continue;
   const out = `public/subjects/${subject}/img/${id}.cut.png`;
   if (await stat(out).catch(() => null)) continue;
-  execFileSync("npx", ["--yes", "hyperframes@0.9.94", "remove-background", `public/subjects/${subject}/img/${id}.jpg`, "-o", out + ".raw.png"], { stdio: "inherit" });
+  execFileSync("npx", ["--yes", "hyperframes@0.9.94", "remove-background", `public/subjects/${subject}/img/${id}.jpg`, "-o", out + ".raw.png"], { stdio: "inherit", shell: process.platform === "win32" }); // npx is a .cmd there
   // Clamp the soft half of the matte: background objects come back semi-transparent, the person does not.
   execFileSync("ffmpeg", ["-v", "error", "-y", "-i", out + ".raw.png", "-vf", "format=rgba,lutrgb=a='clip((val-215)*255/35,0,255)',scale=-1:'min(1700,ih)'", out]);
   await rm(out + ".raw.png");

@@ -7,6 +7,7 @@
  * - Tools: transcribe, cut, look at frames, render and export, all on this computer.
  * - Tasks: long tools answer with an MCP task (io.modelcontextprotocol/tasks)
  *   when the client supports it, so a render never blocks the conversation.
+ * - Views: show_storyboard draws an editable storyboard in the chat (MCP Apps, io.modelcontextprotocol/ui).
  */
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -15,6 +16,7 @@ import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { loadSkills } from '@modelcontextprotocol/server/ext/skills/node';
 import { attachTasks } from './tasks.js';
 import { registerSkillTool } from './skill-tool.js';
+import { registerStoryboard } from './storyboard.js';
 import { registerTools } from './tools.js';
 
 const VERSION = '0.1.0';
@@ -24,6 +26,7 @@ const SKILLS_DIR = process.env.SAM_SKILLS ?? join(here, '..', 'skills');
 const INSTRUCTIONS = `Sam edits video on this computer. Start with the "sam" skill: it says which other skill fits the job.
 If your client does not list Sam's skills, read them with the read_skill tool.
 Show a first version quickly and change what the person says; do not polish in a loop before showing anything.
+When the person asks for a storyboard, or a cut or film has real choices in it, show the plan with show_storyboard and wait for them.
 Keep each video's project folder (new_project) and its source clips with every finished render.
 transcribe, cut_video, check_composition, render_composition and export_for can run for minutes: they answer with a task.`;
 
@@ -37,6 +40,7 @@ serveStdio(async () => {
   skills.attach(mcp);
   attachTasks(mcp);
   registerTools(mcp);
+  registerStoryboard(mcp);
   await registerSkillTool(mcp, SKILLS_DIR);
   return mcp;
 });

@@ -5,18 +5,24 @@
  *
  *   npm run build && npm test
  *
- * Needs ffmpeg, whisper-cli + a model, and macOS `say` to make a talking test clip.
+ * Needs ffmpeg, whisper-cli + a model, Python 3, HyperFrames, and a computer voice to make a talking test clip
+ * (built in on a Mac and Windows; espeak-ng on Linux).
  */
-import { spawn, execFileSync } from 'node:child_process';
+import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
+// @ts-expect-error plain JavaScript from the reel template; using it here tests it on every system
+import { speak } from '../skills/known-face-reel/templates/reel/scripts/lib.mjs';
+import { childEnv } from '../src/platform.js';
 
 const OUT = join(import.meta.dirname, 'out');
 const SERVER = ['dist/index.js'];
+// The test runs ffmpeg and Python by name, and finds them where Sam does.
+Object.assign(process.env, childEnv());
 let failures = 0;
 const ok = (cond: unknown, msg: string) => {
   console.log(`${cond ? 'ok  ' : 'FAIL'} ${msg}`);
@@ -27,8 +33,8 @@ const ok = (cond: unknown, msg: string) => {
 rmSync(OUT, { recursive: true, force: true });
 mkdirSync(OUT, { recursive: true });
 const clip = join(OUT, 'talk.mp4');
-execFileSync('say', ['-o', join(OUT, 'v.aiff'), 'The one thing that changes everything is frequency. You know why? Because you are providing value to the buyer.']);
-execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-i', join(OUT, 'v.aiff'),
+await speak('The one thing that changes everything is frequency. You know why? Because you are providing value to the buyer.', join(OUT, 'v.mp3'));
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=30', '-i', join(OUT, 'v.mp3'),
   '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', clip]);
 
 // ---------------------------------------------------------------- skills, via the SDK client
@@ -60,6 +66,8 @@ console.log('     tools:', tools.join(', '));
 ok(tools.includes('cut_video') && tools.includes('transcribe'), 'lists tools');
 const st: any = await c.callTool({ name: 'sam_status', arguments: {} });
 ok(!st.isError && st.structuredContent?.ffmpeg?.path, 'sam_status');
+const PYTHON = st.structuredContent?.python?.command;
+ok(PYTHON, `sam_status names the Python command (${PYTHON})`);
 await c.close();
 
 // ---------------------------------------------------------------- tasks, raw JSON-RPC like Claude Code
@@ -112,6 +120,26 @@ console.log('     ' + txText.split('\n').slice(0, 3).join('\n     '));
 const wordsJson = tx.final?.result?.structuredContent?.wordsJson;
 ok(wordsJson && existsSync(wordsJson), 'words JSON written');
 
+// After a pause a word starts where its sound starts, or a cut there clips its first syllable.
+{
+  const heard = spawnSync('ffmpeg', ['-hide_banner', '-i', clip, '-af', 'highpass=f=75,silencedetect=n=-38dB:d=0.25', '-f', 'null', '-'], { encoding: 'utf8' }).stderr;
+  const ends = [...heard.matchAll(/silence_end: ([\d.]+)/g)].map((m) => +m[1]);
+  const tw = JSON.parse(readFileSync(wordsJson, 'utf8')), list = Array.isArray(tw) ? tw : tw.words;
+  const late = ends.map((t) => ({ t, w: list.find((w: any) => w.e > t) })).filter((x) => x.w && x.w.s - x.t > 0.12 && x.w.s - x.t < 0.4);
+  ok(!late.length, `words after a pause start on their sound (${ends.length} pauses${late.length ? ', late: ' + late.map((x) => x.w.w).join(' ') : ''})`);
+}
+// Re-listening to one stretch keeps the source's clock, and a clip that starts talking at 0 keeps its first word.
+{
+  const all = JSON.parse(readFileSync(wordsJson, 'utf8')).words, first = all[0];
+  const part = join(OUT, 'part.words.json'), tight = join(OUT, 'tight.mp4'), tightJson = join(OUT, 'tight.words.json');
+  execFileSync('ffmpeg', ['-v', 'error', '-y', '-ss', String(Math.max(0, first.s)), '-i', clip, '-t', '4', '-vn', '-c:a', 'aac', tight]);
+  await asTask('transcribe', { path: clip, from: 2, to: 6, out: part });
+  await asTask('transcribe', { path: tight, out: tightJson });
+  const pw = JSON.parse(readFileSync(part, 'utf8')).words, tw = JSON.parse(readFileSync(tightJson, 'utf8')).words;
+  ok(pw.length > 3 && pw.every((w: any) => w.s >= 2 && w.e <= 6.2), 'transcribe from/to stays on the source clock');
+  const bare = (w?: string) => (w ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  ok(bare(tw[0]?.w) === bare(first.w) && tw[0].s < 0.4, `a clip that starts talking at once keeps its first word (${tw[0]?.w})`);
+}
 const fp: any = await rpc('tools/call', { name: 'find_phrase', arguments: { words_json: wordsJson, phrases: ['you know why', 'providing value'] } });
 const hits = fp.result?.structuredContent?.hits ?? [];
 ok(hits.length === 2 && hits.every((h: any) => h.start !== undefined), `find_phrase ${JSON.stringify(hits.map((h: any) => [h.start, h.end]))}`);
@@ -172,7 +200,24 @@ writeFileSync(join(OUT, 'mint.jpg'), Buffer.from(col.result.content.find((x: any
 const px = execFileSync('ffmpeg', ['-v', 'error', '-i', join(OUT, 'mint.jpg'), '-vf', 'scale=1:1', '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-']);
 ok([0x7f, 0xe3, 0xbe].every((v, i) => Math.abs(px[i] - v) <= 6), `view_frames keeps HD colours (${[...px].join(',')})`);
 const np: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'p', root: OUT, sources: [clip] } });
+ok((np.result?.structuredContent?.sources ?? []).length === 1 && existsSync(np.result.structuredContent.sources[0]), 'new_project links the clip');
 ok(!np.result?.isError && existsSync(join(OUT, 'p', 'work', 'overlay_kit.py')), 'new_project includes the graphics kit');
+// The short-form kit, on the cut made above: it lays out, times and writes a vertical short.
+const shortDir = join(OUT, 'short');
+mkdirSync(shortDir, { recursive: true });
+for (const k of ['overlay_kit.py', 'short_kit.py']) copyFileSync(join(OUT, 'p', 'work', k), join(shortDir, k));
+const vcut: any = await asTask('cut_video', { source: clip, out: join(shortDir, 'base.mp4'), words_json: wordsJson, ranges: [{ from: 0, to: 8 }], aspect: '9:16', max_pause: 0.3 });
+ok(!vcut.error && existsSync(join(shortDir, 'base.edit.json')), 'a vertical cut for the short kit');
+writeFileSync(join(shortDir, 'build.py'), `from short_kit import Short, LOOKS
+for look in LOOKS:
+    f = Short('base.edit.json', 'hf-' + look, look=look)
+    f.hook('One thing changes everything \u2192 \u00e9l\u00e8ve'); f.captions(); f.wave(); f.progress(); f.fill_gaps(); f.write()
+`, 'utf8');
+const built = execFileSync(PYTHON, ['build.py'], { cwd: shortDir, encoding: 'utf8' });
+const looks = ['bold', 'pop', 'stack', 'native', 'karaoke', 'serif', 'neon'];
+ok(looks.every((l) => existsSync(join(shortDir, `hf-${l}`, 'index.html')) && existsSync(join(shortDir, `hf-${l}`, 'compositions', 'parts.html'))) && /captions/.test(built), 'the short kit builds every look');
+const shortChecks = await Promise.all(['karaoke', 'native'].map((l) => asTask('check_composition', { dir: join(shortDir, `hf-${l}`) })));
+ok(shortChecks.every((r: any) => /ok: true/.test(JSON.stringify(r.final ?? r.inline ?? ''))), 'and they pass the layout check');
 const np0: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'scratch', root: OUT } });
 ok(!np0.result?.isError && existsSync(join(OUT, 'scratch', 'project.json')), 'new_project works with no sources');
 const reel = join(OUT, 'reel', 'work', 'reel');
@@ -190,6 +235,13 @@ const cpr: any = await rpc('tools/call', { name: 'new_project', arguments: { nam
 const cinetic = join(OUT, 'cinetic', 'work', 'cinetic');
 ok(!cpr.result?.isError && ['film.py', 'fonts/Geist.ttf', 'studio/LICENSE.txt', 'studio/scripts/stage.py', 'studio/references/catalog.json'].every((f) => existsSync(join(cinetic, f))), 'new_project copies the Cinetic kit');
 ok(!/npm install/.test(cpr.result?.content?.[0]?.text ?? 'npm install'), 'the Cinetic kit is not set up with npm');
+const ipr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'ink', root: OUT, template: 'comic-ink' } });
+const inkDir = join(OUT, 'ink', 'work', 'comic-ink');
+ok(!ipr.result?.isError && ['film.py', 'ink_kit.py', 'ink_runtime.js'].every((f) => existsSync(join(inkDir, f))), 'new_project copies the comic-ink kit');
+execFileSync(PYTHON, ['film.py'], { cwd: inkDir, encoding: 'utf8' });
+ok(JSON.parse(readFileSync(join(inkDir, 'hf', 'cues.json'), 'utf8')).cues.length > 10, 'the comic-ink starter writes a film and its cues');
+const inkCheck: any = await asTask('check_composition', { dir: join(inkDir, 'hf') });
+ok(/ok: true/.test(JSON.stringify(inkCheck.final ?? inkCheck.inline ?? '')), 'and it passes the layout check');
 const rs: any = await rpc('tools/call', { name: 'read_skill', arguments: { name: 'known-face-reel' } });
 const rt: string = rs.result?.content?.[0]?.text ?? '';
 ok(rt.includes('templates/reel/') && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
