@@ -1,15 +1,13 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { fileName, Thumb, useFileDrop } from '../shell/Footage';
+import { CHAT_WIDTH_MAX, CHAT_WIDTH_MIN } from '../settings/types';
 import { ProjectSidebar, SidebarButton, useSidebar } from '../shell/ProjectSidebar';
 import type { ProjectsApi } from '../shell/projects';
 import { IconArrowLeft, IconExport, IconFilm, IconPlus, IconRedo, IconUndo } from './EditorIcons';
 import { Popover } from './Popover';
 import { useAgentChat } from './useAgentChat';
 
-const CHAT_KEY = 'sam-chat-width';
-const CHAT_MIN = 300;
-const CHAT_MAX = 560;
-const clampChat = (w: number) => Math.max(CHAT_MIN, Math.min(CHAT_MAX, w));
+const clampChat = (w: number) => Math.max(CHAT_WIDTH_MIN, Math.min(CHAT_WIDTH_MAX, w));
 
 interface EditorShellProps {
   title: string;
@@ -31,6 +29,9 @@ interface EditorShellProps {
   manualEditor?: React.ReactNode;
   manualTools?: React.ReactNode;
   showChat: boolean;
+  chatWidth: number;
+  /** Called when the person lets go of the divider. */
+  onChatWidthChange: (width: number) => void;
   onExport: () => void;
   exporting: boolean;
   isPlaying: boolean;
@@ -127,7 +128,9 @@ export function EditorShell(props: EditorShellProps) {
   const [showFootage, setShowFootage] = useState(false);
   const closeFootage = useCallback(() => setShowFootage(false), []);
   const dropping = useFileDrop((paths) => void onAddFiles(paths));
-  const [chatWidth, setChatWidth] = useState(() => clampChat(Number(window.localStorage?.getItem(CHAT_KEY)) || 380));
+  /** Set while the divider is dragged, so only this part of the window is redrawn. */
+  const [draggedWidth, setDraggedWidth] = useState<number | null>(null);
+  const chatWidth = draggedWidth ?? props.chatWidth;
 
   /** Opening another video ends the turn, because an agent works on whatever is open. */
   const guarded = <A extends unknown[]>(go: (...args: A) => void) => (...args: A) => {
@@ -147,13 +150,14 @@ export function EditorShell(props: EditorShellProps) {
     let width = chatWidth;
     const move = (ev: PointerEvent) => {
       width = clampChat(chatWidth + ev.clientX - from);
-      setChatWidth(width);
+      setDraggedWidth(width);
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       window.removeEventListener('pointercancel', up);
-      window.localStorage?.setItem(CHAT_KEY, String(width));
+      setDraggedWidth(null);
+      props.onChatWidthChange(width);
     };
     window.addEventListener('pointermove', move);
     window.addEventListener('pointerup', up);

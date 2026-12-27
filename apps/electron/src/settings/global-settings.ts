@@ -1,4 +1,5 @@
 import type { AgentMainContext } from '../services/agent-provider';
+import type { AgentOptions } from '../shared/agent-chat';
 import {
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
@@ -7,6 +8,7 @@ import {
   GLOBAL_SETTINGS_STORAGE_KEY,
   LEFT_PANEL_WIDTH_MAX,
   LEFT_PANEL_WIDTH_MIN,
+  LEGACY_CHAT_WIDTH_KEY,
   LEGACY_EDITOR_LAYOUT_KEY,
   LEGACY_PERF_KEY,
   TIMELINE_HEIGHT_MAX,
@@ -87,6 +89,20 @@ function parseEditorLayoutFromJson(raw: string | null): EditorLayoutPrefs | null
 
 let migrationRan = false;
 
+/** The default while the setting had no effect. It was saved for everybody, so it says nothing about what they want. */
+const OLD_CHAT_WIDTH = 540;
+
+/** One time: keeps the width the chat was dragged to, now that the setting decides it. */
+function adoptChatWidth(settings: GlobalSettings): GlobalSettings {
+  const old = localStorage.getItem(LEGACY_CHAT_WIDTH_KEY);
+  if (old === 'moved') return settings;
+  const { chatWidth } = settings.editorLayout;
+  const width = Number(old) || (chatWidth === OLD_CHAT_WIDTH ? DEFAULT_EDITOR_LAYOUT.chatWidth : chatWidth);
+  const next = { ...settings, editorLayout: clampEditorLayoutPrefs({ ...settings.editorLayout, chatWidth: width }) };
+  if (writeGlobalSettings(next)) localStorage.setItem(LEGACY_CHAT_WIDTH_KEY, 'moved');
+  return next;
+}
+
 /** One-time migration from legacy localStorage keys into the unified blob. */
 export function migrateLegacyGlobalSettings(): void {
   if (typeof window === 'undefined' || migrationRan) return;
@@ -111,19 +127,42 @@ export function migrateLegacyGlobalSettings(): void {
   }
 }
 
+const KINDS: AgentProviderKind[] = ['claude', 'codex'];
+
 function readBinaryPath(value: unknown, fallback: string): string {
   return (typeof value === 'string' && value.trim()) || fallback;
 }
 
 function parseAgentProvider(value: unknown): AgentProviderKind {
-  if (value === 'opencode' || value === 'codex' || value === 'claude') return value;
-  return DEFAULT_GLOBAL_SETTINGS.agentProvider;
+  return KINDS.find((kind) => kind === value) ?? DEFAULT_GLOBAL_SETTINGS.agentProvider;
 }
 
-function parseAgentDefaultModels(value: unknown): GlobalSettings['agentDefaultModels'] {
+/** Reads one value per agent and leaves out what does not fit. */
+function perAgent<T>(value: unknown, read: (v: unknown) => T | undefined): Partial<Record<AgentProviderKind, T>> {
   if (!value || typeof value !== 'object') return {};
-  return Object.fromEntries(Object.entries(value).filter(([, id]) => typeof id === 'string'));
+  const out: Partial<Record<AgentProviderKind, T>> = {};
+  for (const kind of KINDS) {
+    const parsed = read((value as Record<string, unknown>)[kind]);
+    if (parsed !== undefined) out[kind] = parsed;
+  }
+  return out;
 }
+
+function parseAgentOptions(value: unknown): AgentOptions | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const { effort, fast, thinking } = value as Record<string, unknown>;
+  return {
+    ...(typeof effort === 'string' && effort ? { effort } : {}),
+    ...(fast === true ? { fast: true } : {}),
+    ...(thinking === false ? { thinking: false } : {}),
+  };
+}
+
+const parseNames = (value: unknown): string[] | undefined =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : undefined;
+
+const parseText = (value: unknown, fallback: string): string =>
+  typeof value === 'string' && value.trim() ? value.trim() : fallback;
 
 function parseGlobalSettings(raw: string | null): GlobalSettings | null {
   if (!raw) return null;
@@ -136,12 +175,16 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
       handEditingEnabled: o.handEditingEnabled === true,
       editorLayout: clampEditorLayoutPrefs(o.editorLayout ?? DEFAULT_EDITOR_LAYOUT),
       agentProvider: parseAgentProvider(o.agentProvider),
-      // OpenCode was the default, so only another agent was certainly picked by hand.
-      agentChosen: o.agentChosen ?? (o.agentProvider === 'codex' || o.agentProvider === 'claude'),
-      // The older `agentModels` and `defaultModelId` held whatever was last picked in the chat, not a default.
-      agentDefaultModels: parseAgentDefaultModels(o.agentDefaultModels),
+      // Someone who used an agent SAM no longer has gets the first one that is ready.
+      agentChosen: KINDS.some((kind) => kind === o.agentProvider) && (o.agentChosen ?? true),
+      // Earlier model keys recorded chat picker choices, not explicit defaults.
+      agentDefaultModels: perAgent(o.agentDefaultModels, (id) => typeof id === 'string' ? id.trim() : undefined),
+      agentOptions: perAgent(o.agentOptions, parseAgentOptions),
+      agentCustomModels: perAgent(o.agentCustomModels, parseNames),
+      agentsHidden: KINDS.filter((kind) => Array.isArray(o.agentsHidden) && o.agentsHidden.includes(kind)),
       claudeBinaryPath: readBinaryPath(o.claudeBinaryPath, DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath),
       codexBinaryPath: readBinaryPath(o.codexBinaryPath, DEFAULT_GLOBAL_SETTINGS.codexBinaryPath),
+      codexHomePath: parseText(o.codexHomePath, ''),
     };
   } catch {
     return null;
@@ -153,7 +196,7 @@ export function readGlobalSettings(): GlobalSettings {
   if (typeof window === 'undefined') return { ...DEFAULT_GLOBAL_SETTINGS };
   try {
     const parsed = parseGlobalSettings(localStorage.getItem(GLOBAL_SETTINGS_STORAGE_KEY));
-    return parsed ?? { ...DEFAULT_GLOBAL_SETTINGS };
+    return parsed ? adoptChatWidth(parsed) : { ...DEFAULT_GLOBAL_SETTINGS };
   } catch {
     return { ...DEFAULT_GLOBAL_SETTINGS };
   }
@@ -203,6 +246,7 @@ export function patchGlobalSettings(partial: Partial<GlobalSettings>): GlobalSet
   if (partial.codexBinaryPath !== undefined) {
     next.codexBinaryPath = readBinaryPath(partial.codexBinaryPath, DEFAULT_GLOBAL_SETTINGS.codexBinaryPath);
   }
+  next.codexHomePath = parseText(next.codexHomePath, '');
   writeGlobalSettings(next);
   return next;
 }
@@ -221,6 +265,8 @@ export function getAgentMainContext(g: GlobalSettings = readGlobalSettings()): A
     providerKind: g.agentProvider,
     claudeBinaryPath: g.claudeBinaryPath,
     codexBinaryPath: g.codexBinaryPath,
+    codexHomePath: g.codexHomePath,
     modelId: g.agentDefaultModels[g.agentProvider] ?? '',
+    options: g.agentOptions[g.agentProvider] ?? {},
   };
 }

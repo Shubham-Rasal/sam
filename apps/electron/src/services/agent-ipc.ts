@@ -1,11 +1,11 @@
 /** Connects the chat panel and Settings to the agents. */
 import { ipcMain } from 'electron';
 
-import type { AgentEmit, AgentProviderKind, ProviderStatus } from '../shared/agent-chat';
+import type { AgentAnswers, AgentEmit, AgentProviderKind, ProviderStatus, TurnOutcome } from '../shared/agent-chat';
 import { getWorkspaceByPath } from '../database';
 import { computeSpecMetrics } from '../shared/spec-metrics';
 import { refreshToolPath } from '../packaged-env';
-import { buildAgentInstructions } from './agent-instructions';
+import { buildAgentInstructions, modeNote } from './agent-instructions';
 import {
   normalizeAgentContext,
   type AgentMainContext,
@@ -14,7 +14,8 @@ import {
 } from './agent-provider';
 import { getProvider } from './agent-registry';
 import { checkProviderStatus } from './agent-status';
-import { getBridgeState } from './opencode-bridge';
+import { saveChatImage } from './chat-images';
+import { getBridgeState } from './editor-bridge';
 
 type Context = Partial<AgentMainContext> | undefined;
 
@@ -48,12 +49,13 @@ export function registerAgentIpc(): void {
       event,
       params: {
         prompt: string;
+        images?: string[];
         sessionId: string;
         workspaceFolder: string | null;
         agentMode: AgentMode;
         agentContext: Context;
       }
-    ) => {
+    ): Promise<TurnOutcome> => {
       const emit: AgentEmit = (e) => {
         if (!event.sender.isDestroyed()) event.sender.send('agent:event', e);
       };
@@ -63,6 +65,8 @@ export function registerAgentIpc(): void {
         const { cancelled } = await getProvider(ctx.providerKind).runAgent({
           emit,
           prompt: params.prompt,
+          images: params.images ?? [],
+          note: modeNote(mode),
           sessionId: params.sessionId,
           workspaceFolder: params.workspaceFolder,
           agentMode: mode,
@@ -70,11 +74,41 @@ export function registerAgentIpc(): void {
           ctx,
         });
         emit({ type: 'done', cancelled });
+        return cancelled ? 'cancelled' : 'done';
       } catch (err) {
         console.error(`[Agent] ${ctx.providerKind} failed:`, err);
         emit({ type: 'error', message: messageOf(err) });
+        return 'failed';
       }
     }
+  );
+
+  ipcMain.handle('agent:steer', (_e, p: { prompt: string; images?: string[]; agentContext: Context }) =>
+    getProvider(normalizeAgentContext(p.agentContext).providerKind).steer(p.prompt, p.images ?? [])
+  );
+
+  ipcMain.handle(
+    'agent:rewind',
+    (
+      _e,
+      p: { sessionId: string; turnIndex: number; before: string; workspaceFolder: string | null; agentContext: Context }
+    ) =>
+      getProvider(normalizeAgentContext(p.agentContext).providerKind).rewind(
+        p.sessionId,
+        p.workspaceFolder,
+        p.turnIndex,
+        p.before
+      )
+  );
+
+  ipcMain.handle('agent:save_image', (_e, p: { data: Uint8Array; type: string; workspaceFolder: string | null }) =>
+    saveChatImage(p.data, p.type, p.workspaceFolder)
+  );
+
+  ipcMain.handle(
+    'agent:answer_question',
+    (_e, p: { sessionId: string; questionId: string; answers: AgentAnswers; agentContext: Context }) =>
+      getProvider(normalizeAgentContext(p.agentContext).providerKind).answerQuestion(p.sessionId, p.questionId, p.answers)
   );
 
   ipcMain.handle('agent:cancel', async (_e, ctx: Context) => {
@@ -123,7 +157,7 @@ export function registerAgentIpc(): void {
     async (_e, p: { agentContext: Context; refresh?: boolean }): Promise<ProviderStatus[]> => {
       const ctx = normalizeAgentContext(p.agentContext);
       if (p.refresh) await refreshToolPath();
-      const kinds: AgentProviderKind[] = ['claude', 'codex', 'opencode'];
+      const kinds: AgentProviderKind[] = ['claude', 'codex'];
       return Promise.all(kinds.map((kind) => checkProviderStatus(kind, ctx)));
     }
   );

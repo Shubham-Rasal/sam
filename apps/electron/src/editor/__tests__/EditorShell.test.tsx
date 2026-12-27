@@ -11,6 +11,7 @@ vi.mock('../../shell/ProjectSidebar', () => ({
 
 it('keeps Back to agent available during loading and preserves the chat draft', () => {
   const onToggleMode = vi.fn();
+  const onChatWidthChange = vi.fn();
   const shell = (manual: boolean, loaded: boolean, handEditing = true) => (
     <EditorShell
       title="Video"
@@ -30,6 +31,8 @@ it('keeps Back to agent available during loading and preserves the chat draft', 
       onToggleMode={handEditing ? onToggleMode : undefined}
       manualEditor={manual ? <div>Timeline</div> : null}
       showChat={!manual}
+      chatWidth={420}
+      onChatWidthChange={onChatWidthChange}
       onExport={vi.fn()}
       exporting={false}
       isPlaying={false}
@@ -39,7 +42,17 @@ it('keeps Back to agent available during loading and preserves the chat draft', 
       review={null}
     />
   );
-  const { rerender } = render(shell(false, true));
+  const { rerender, container } = render(shell(false, true));
+  const chatPanel = screen.getByRole('region', { name: 'Chat' });
+  expect(chatPanel.style.flexBasis).toContain('420px');
+  // jsdom has no PointerEvent, so these carry the position as mouse events.
+  const pointer = (type: string, clientX: number) => new MouseEvent(type, { bubbles: true, button: 0, clientX });
+  fireEvent(container.querySelector('.sam-panel-divider')!, pointer('pointerdown', 420));
+  fireEvent(window, pointer('pointermove', 470));
+  expect(chatPanel.style.flexBasis).toContain('470px');
+  expect(onChatWidthChange).not.toHaveBeenCalled();
+  fireEvent(window, pointer('pointerup', 470));
+  expect(onChatWidthChange).toHaveBeenCalledWith(470);
   fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Trim intro' } });
   fireEvent.click(screen.getByRole('button', { name: 'Edit by hand' }));
   expect(onToggleMode).toHaveBeenCalledTimes(1);

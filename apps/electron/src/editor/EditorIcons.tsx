@@ -418,3 +418,9 @@ export const IconSidebar: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
     <path d="M9 4v16" />
   </svg>
 );
+
+export const IconPen: React.FC<React.SVGProps<SVGSVGElement>> = (props) => (
+  <svg {...defaultProps} {...props} viewBox="0 0 24 24">
+    <path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16v4z" />
+  </svg>
+);

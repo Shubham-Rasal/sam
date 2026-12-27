@@ -1,0 +1,29 @@
+{
+ "phrases": [
+  {
+   "t": "So how should a freelancer set a price?",
+   "s": 0.4,
+   "e": 2.835
+  },
+  {
+   "t": "Charge for the result, not for your hours.",
+   "s": 3.435,
+   "e": 5.879
+  },
+  {
+   "t": "If you save a client ten thousand dollars, two thousand is a bargain.",
+   "s": 6.229,
+   "e": 10.168
+  },
+  {
+   "t": "That is a great way to look at it. Let us take a short break.",
+   "s": 10.868,
+   "e": 14.45
+  }
+ ],
+ "keep": [
+  3.435,
+  10.168
+ ],
+ "dur": 15.049729166666667
+}

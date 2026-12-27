@@ -1,40 +1,43 @@
 import type { CSSProperties } from 'react';
-import type { EditSpec, TextClip, TextAlign, TextPosition } from './types';
+import { ASPECT_RATIO_PRESETS, type EditSpec, type TextClip, type TextPosition } from './types';
 import { getCaptionStyleProps } from './caption-styles';
 import { resolveFontFamilyCss } from './project-fonts';
 
 /** Preset layout → anchor point (% of composition), used when migrating legacy clips. */
-function presetToPercent(
-  position: TextPosition,
-  align: TextAlign
+export function presetToPercent(
+  position: TextPosition
 ): { x: number; y: number } {
   const yMap: Record<TextPosition, number> = {
     top: 8,
     center: 50,
     bottom: 92,
   };
-  const xMap: Record<TextAlign, number> = {
-    left: 15,
-    center: 50,
-    right: 85,
-  };
-  return { x: xMap[align], y: yMap[position] };
+  // The frame is as wide as the video and lines its text up inside itself. Moving it as well would push the text out of the picture.
+  return { x: 50, y: yMap[position] };
 }
 
 /** Legacy anchor from position / align / x / y only (no previewX / previewY). */
 function legacyTextClipAnchorPercent(tc: TextClip): { x: number; y: number } {
   const position = tc.position ?? 'bottom';
-  const align = tc.align ?? 'center';
   if (tc.x != null && tc.y != null) {
     return { x: tc.x, y: tc.y };
   }
   if (tc.x != null && tc.y == null) {
-    return { x: tc.x, y: presetToPercent(position, align).y };
+    return { x: tc.x, y: presetToPercent(position).y };
   }
   if (tc.x == null && tc.y != null) {
-    return { x: presetToPercent(position, align).x, y: tc.y };
+    return { x: presetToPercent(position).x, y: tc.y };
   }
-  return presetToPercent(position, align);
+  return presetToPercent(position);
+}
+
+/**
+ * How much larger than the preview a video of this size is. Text is measured in pixels of the preview,
+ * so a larger export has to enlarge it by this much to look the same.
+ */
+export function getTextScale(width: number, height: number): number {
+  const shape = Object.values(ASPECT_RATIO_PRESETS).find((p) => Math.abs(p.width / p.height - width / height) < 0.01);
+  return shape ? width / shape.width : 1;
 }
 
 /** Resolved anchor for editor overlay and migration (prefers previewX / previewY). */
@@ -57,7 +60,8 @@ export function migrateTextClipToPreviewLayout(tc: TextClip): TextClip {
     return tc.previewScale === sc ? tc : { ...tc, previewScale: sc };
   }
   const anchor = legacyTextClipAnchorPercent(tc);
-  return { ...tc, previewX: anchor.x, previewY: anchor.y, previewScale: sc };
+  const given = (n: number | undefined, otherwise: number) => (n != null && Number.isFinite(n) ? n : otherwise);
+  return { ...tc, previewX: given(tc.previewX, anchor.x), previewY: given(tc.previewY, anchor.y), previewScale: sc };
 }
 
 /**
@@ -96,9 +100,15 @@ export function getTextClipTypographyStyle(tc: TextClip, spec?: EditSpec): CSSPr
     fontSize,
     maxWidth: '100%',
     textAlign: (tc.align ?? 'center') as CSSProperties['textAlign'],
+    // Lines of about the same length, instead of a single word left over on the last one.
+    textWrap: 'balance',
   };
-  if (tc.captionStyle == null) {
+  if (tc.captionStyle == null && !tc.highlightColor) {
     base.backgroundColor = 'transparent';
   }
+  if (tc.fontWeight) base.fontWeight = tc.fontWeight;
+  if (tc.italic) base.fontStyle = 'italic';
+  if (tc.letterSpacing != null) base.letterSpacing = `${tc.letterSpacing}em`;
+  if (tc.lineHeight) base.lineHeight = tc.lineHeight;
   return base;
 }

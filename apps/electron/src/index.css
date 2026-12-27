@@ -5442,8 +5442,233 @@ body {
 }
 
 /* Thoughts and steps in a row read as one list */
-:is(.sam-step, .sam-thought) + :is(.sam-step, .sam-thought) {
-  margin-top: -8px;
+.sam-steps,
+.sam-steps-list {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 2px;
+}
+
+.sam-steps-list:not(.is-flat) {
+  margin-left: 6px;
+  padding-left: 14px;
+  border-left: 1px solid var(--s-line);
+}
+
+.sam-steps-head small {
+  flex-shrink: 0;
+  color: var(--s-faint);
+  font-size: inherit;
+}
+
+.sam-steps-head em {
+  flex-shrink: 0;
+  color: var(--s-bad);
+  font-style: normal;
+}
+
+.sam-steps-head > button .sam-step-chevron {
+  opacity: 1;
+}
+
+/* Pictures and video from a step */
+.sam-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 6px;
+  margin: 4px 0 6px 21px;
+  list-style: none;
+}
+
+.sam-tiles:empty {
+  display: none;
+}
+
+.sam-tiles button {
+  display: block;
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: var(--s-well);
+  color: #fff;
+  cursor: zoom-in;
+}
+
+.sam-tiles :is(img, video) {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* The height is fixed, so a picture that loads late does not push the chat down */
+.sam-tiles.is-single {
+  display: flex;
+}
+
+.sam-tiles.is-single button {
+  width: auto;
+  max-width: 100%;
+  min-width: 60px;
+  height: 150px;
+  aspect-ratio: auto;
+}
+
+.sam-steps-list:not(.is-flat) .sam-tiles.is-single button {
+  height: 110px;
+}
+
+.sam-tiles.is-single :is(img, video) {
+  width: auto;
+  max-width: 100%;
+}
+
+.sam-tiles button::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--s-line);
+}
+
+.sam-tiles button > svg {
+  position: absolute;
+  inset: 0;
+  width: 20px;
+  height: 20px;
+  margin: auto;
+  fill: currentColor;
+  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 60%));
+}
+
+.sam-tiles button > span {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  inset: 0;
+  background: rgb(0 0 0 / 55%);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.sam-step-details .sam-tiles {
+  margin-left: 0;
+}
+
+.sam-sound {
+  width: calc(100% - 21px);
+  height: 32px;
+  margin: 4px 0 6px 21px;
+}
+
+/* A picture in full */
+dialog.sam-viewer {
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: rgb(0 0 0 / 93%);
+  color: #fff;
+  font-family: var(--s-font);
+  font-size: 13px;
+}
+
+dialog.sam-viewer[open] {
+  display: flex;
+}
+
+.sam-viewer::backdrop {
+  background: transparent;
+}
+
+/* Clear of the window buttons, which stay on top */
+.sam-viewer header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px 10px 90px;
+}
+
+.sam-viewer header > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sam-viewer header > small {
+  flex-shrink: 0;
+  opacity: 0.6;
+}
+
+.sam-viewer header > button {
+  margin-left: auto;
+}
+
+.sam-viewer button {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(255 255 255 / 12%);
+  color: inherit;
+  cursor: pointer;
+}
+
+.sam-viewer button:hover:not(:disabled) {
+  background: rgb(255 255 255 / 24%);
+}
+
+.sam-viewer button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.sam-viewer button:disabled {
+  opacity: 0.3;
+  cursor: default;
+}
+
+.sam-viewer-stage {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  min-height: 0;
+  padding: 0 56px 24px;
+}
+
+.sam-viewer-stage :is(img, video) {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+}
+
+.sam-viewer > button {
+  position: absolute;
+  top: 50%;
+}
+
+.sam-viewer-previous {
+  left: 12px;
+}
+
+.sam-viewer-previous svg {
+  transform: rotate(180deg);
+}
+
+.sam-viewer-next {
+  right: 12px;
 }
 
 .sam-step > button {
@@ -5521,6 +5746,42 @@ body {
 
 .sam-step-details {
   padding: 4px 0 6px 21px;
+}
+
+.sam-step-command::before {
+  content: '$ ';
+  color: var(--s-faint);
+}
+
+.sam-step-details pre.is-error {
+  color: var(--s-bad);
+}
+
+.sam-fields {
+  display: grid;
+  gap: 3px;
+  max-height: 180px;
+  overflow: auto;
+  margin-bottom: 4px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  background: var(--s-well);
+  font-size: 11.5px;
+}
+
+.sam-fields > div {
+  display: grid;
+  grid-template-columns: minmax(70px, 30%) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.sam-fields dt {
+  color: var(--s-dim);
+}
+
+.sam-fields dd {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .sam-step-details pre,
@@ -5643,6 +5904,11 @@ body {
   resize: none;
 }
 
+/* The box around it already shows where typing goes. */
+.sam-chat .sam-composer textarea:focus-visible {
+  outline: none;
+}
+
 .sam-composer textarea::placeholder {
   color: var(--s-dim);
 }
@@ -5702,6 +5968,453 @@ body {
   cursor: default;
 }
 
+/* Messages that wait for the agent */
+.sam-queue {
+  flex-shrink: 0;
+  margin: 0 8px;
+  padding: 6px 6px 14px;
+  margin-bottom: -8px;
+  border-radius: 11px 11px 0 0;
+  background: var(--s-well);
+  box-shadow: 0 0 0 1px var(--s-line);
+}
+
+.sam-queue > header {
+  display: flex;
+  justify-content: space-between;
+  padding: 2px 6px 4px;
+  color: var(--s-dim);
+  font-size: 12px;
+}
+
+.sam-queue ol {
+  max-height: 168px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.sam-queue li {
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+}
+
+.sam-queue li:hover {
+  background: var(--s-hover);
+}
+
+.sam-queue li[aria-busy='true'] {
+  opacity: 0.5;
+}
+
+.sam-queue li > button:first-child {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 6px;
+  border: 0;
+  background: none;
+  color: var(--s-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sam-queue li > button:first-child > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sam-queue small {
+  color: var(--s-dim);
+  font-size: 11px;
+}
+
+.sam-queue .sam-icon-btn {
+  width: 24px;
+  height: 24px;
+}
+
+.sam-queue .sam-icon-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.sam-queue + .sam-composer {
+  position: relative;
+  background: linear-gradient(var(--s-hover), var(--s-hover)), var(--s-ground);
+}
+
+.sam-send--quiet {
+  background: var(--s-press);
+  color: var(--s-text);
+}
+
+/* What the agent asks, and what it proposes */
+.sam-question,
+.sam-plan {
+  padding: 12px;
+  border-radius: 11px;
+  background: var(--s-hover);
+}
+
+.sam-question > strong,
+.sam-plan > strong {
+  display: block;
+  margin-bottom: 8px;
+  font-weight: 600;
+}
+
+.sam-question > div {
+  display: grid;
+  gap: 4px;
+}
+
+.sam-question > div button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--s-press);
+  color: var(--s-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sam-question > div button:hover {
+  box-shadow: 0 0 0 1px var(--s-line-strong);
+}
+
+.sam-question > div button[aria-checked='true'] {
+  box-shadow: 0 0 0 1px var(--s-accent);
+}
+
+.sam-question small {
+  display: block;
+  color: var(--s-dim);
+  font-size: 12px;
+}
+
+.sam-question svg {
+  flex-shrink: 0;
+  width: 14px;
+  height: 14px;
+}
+
+.sam-question > input,
+.sam-add-model input {
+  width: 100%;
+  height: 30px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--s-well);
+  color: var(--s-text);
+  font: inherit;
+}
+
+.sam-question > footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.sam-question > footer small {
+  margin-right: auto;
+}
+
+.sam-question .is-primary,
+.sam-plan .is-primary {
+  height: 28px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--s-button);
+  color: var(--s-on-button);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.sam-question .is-primary:disabled {
+  background: var(--s-press);
+  color: var(--s-faint);
+  cursor: default;
+}
+
+.sam-plan ol {
+  display: grid;
+  gap: 5px;
+  padding-left: 18px;
+  overflow-wrap: anywhere;
+}
+
+.sam-plan li::marker {
+  color: var(--s-dim);
+}
+
+.sam-plan .is-primary {
+  margin-top: 12px;
+}
+
+.sam-answers {
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.sam-answers dt {
+  color: var(--s-dim);
+}
+
+/* Pictures in a message */
+.sam-pictures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+}
+
+.sam-composer > .sam-pictures {
+  padding: 8px 8px 0;
+}
+
+.sam-msg-user > .sam-pictures {
+  margin: 2px 0 6px;
+}
+
+.sam-pictures li {
+  position: relative;
+}
+
+.sam-pictures img {
+  display: block;
+  max-width: 120px;
+  height: 56px;
+  border-radius: 7px;
+  object-fit: cover;
+}
+
+.sam-pictures .sam-picture {
+  display: block;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  cursor: zoom-in;
+}
+
+.sam-pictures button:not(.sam-picture) {
+  display: grid;
+  place-items: center;
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 18px;
+  height: 18px;
+  border: 0;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 65%);
+  color: #fff;
+  cursor: pointer;
+}
+
+.sam-pictures button:not(.sam-picture) svg {
+  width: 10px;
+  height: 10px;
+}
+
+/* Small actions that show up on a message under the pointer */
+.sam-msg-user,
+.sam-msg-agent {
+  position: relative;
+}
+
+.sam-copy,
+.sam-rewind {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  opacity: 0;
+}
+
+/* Under the answer, on the side the person's own messages leave free */
+.sam-copy {
+  bottom: -21px;
+  left: -6px;
+  z-index: 1;
+}
+
+.sam-rewind {
+  top: 50%;
+  right: calc(100% + 4px);
+  transform: translateY(-50%);
+}
+
+.sam-copy svg,
+.sam-rewind svg {
+  width: 13px;
+  height: 13px;
+}
+
+:is(.sam-msg-user, .sam-msg-agent):is(:hover, :focus-within) > :is(.sam-copy, .sam-rewind) {
+  opacity: 1;
+}
+
+.sam-step-label small {
+  color: var(--s-dim);
+  font-size: inherit;
+}
+
+/* How full the chat is */
+.sam-meter circle {
+  fill: none;
+  stroke: var(--s-line-strong);
+  stroke-width: 2.5;
+}
+
+.sam-meter circle + circle {
+  stroke: currentcolor;
+  transform: rotate(-90deg);
+  transform-origin: center;
+}
+
+.sam-meter.is-full {
+  color: var(--s-bad);
+}
+
+.sam-usage {
+  display: grid;
+  gap: 8px;
+  padding: 6px;
+  font-size: 12px;
+}
+
+.sam-usage > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.sam-usage dt,
+.sam-usage small {
+  color: var(--s-dim);
+}
+
+.sam-usage small {
+  font-size: 11px;
+}
+
+.sam-popover .sam-usage + .sam-link {
+  padding: 4px 6px 6px;
+}
+
+/* Thinking and speed */
+.sam-options {
+  display: grid;
+  gap: 2px;
+  padding: 8px;
+  border-top: 1px solid var(--s-line);
+}
+
+.sam-options label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 30px;
+}
+
+.sam-options small {
+  display: block;
+  color: var(--s-dim);
+  font-size: 11px;
+}
+
+.sam-options [role='switch'] {
+  appearance: none;
+  flex: none;
+  width: 28px;
+  padding: 2px;
+  border-radius: 12px;
+  background: var(--s-line-strong);
+  cursor: pointer;
+}
+
+.sam-options [role='switch']::before {
+  content: '';
+  display: block;
+  width: 12px;
+  height: 12px;
+  background: white;
+  border-radius: 50%;
+  box-shadow: var(--s-shadow);
+}
+
+.sam-options [role='switch']:checked {
+  background: var(--s-accent);
+}
+
+.sam-options [role='switch']:checked::before {
+  transform: translateX(12px);
+}
+
+.sam-options select {
+  height: 26px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--s-press);
+  color: var(--s-text);
+  font: inherit;
+  font-size: 12px;
+}
+
+.sam-add-model {
+  display: flex;
+  gap: 6px;
+  padding: 0 8px 6px;
+}
+
+.sam-add-model button {
+  height: 30px;
+  margin-top: 6px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--s-press);
+  color: var(--s-text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.sam-settings-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 14px 0;
+  border: 0;
+}
+
+.sam-settings-checks legend {
+  margin-bottom: 6px;
+  color: var(--s-dim);
+}
+
+.sam-settings-checks label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
 /* Choosing an agent */
 .sam-agent.is-selected {
   border-radius: 8px;
@@ -5734,7 +6447,6 @@ body {
 }
 
 .sam-agent-name {
-  flex: 1;
   font-weight: 500;
 }
 
@@ -5938,11 +6650,21 @@ svg.sam-provider-mark--codex {
   outline-offset: -2px;
 }
 
+.sam-model-actions {
+  border-top: 1px solid var(--s-line);
+  padding-top: 5px;
+}
+
+.sam-model-actions > button[type],
 .sam-models button.sam-models-more {
   justify-content: flex-start;
   gap: 8px;
   color: var(--s-dim);
   font-size: 12px;
+}
+
+.sam-model-actions input {
+  min-width: 0;
 }
 
 .sam-models p,
@@ -5951,6 +6673,7 @@ svg.sam-provider-mark--codex {
   color: var(--s-dim);
 }
 
+.sam-model-actions > button,
 .sam-models button,
 .sam-sessions button {
   display: flex;
@@ -5969,12 +6692,14 @@ svg.sam-provider-mark--codex {
   cursor: pointer;
 }
 
+.sam-model-actions > button:hover,
 .sam-models button:hover,
 .sam-sessions button:hover,
 .sam-sessions button[aria-current] {
   background: var(--s-hover);
 }
 
+.sam-model-actions svg,
 .sam-model-search svg,
 .sam-models svg {
   flex-shrink: 0;
@@ -6192,10 +6917,17 @@ dialog.sam-settings-overlay {
 }
 
 .sam-settings h3,
-.sam-theme-options legend {
+.sam-theme-options legend,
+.sam-settings .sam-settings-checks legend {
   font-size: 13px;
   font-weight: 600;
   color: var(--s-text);
+}
+
+.sam-settings .sam-settings-checks {
+  margin: 0;
+  padding: 12px 0 0;
+  accent-color: var(--s-ember);
 }
 
 .sam-settings .sam-agent-row {

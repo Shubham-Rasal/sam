@@ -4,6 +4,12 @@
 import { spawn } from 'node:child_process';
 import fsSync from 'node:fs';
 
+const NO_SOUND = 'This file has no sound, so there are no pauses to find.';
+
+/** Stopped halfway: what ffmpeg found so far is not the whole answer, and the answer is kept on disk. */
+const stopped = (signal: NodeJS.Signals | null) =>
+  new Error(`ffmpeg was stopped before it had read the whole file (${signal})`);
+
 export interface SilenceDetectOptions {
   filePath: string;
   noiseThresholdDb?: number;   // default -30
@@ -72,7 +78,11 @@ export async function detectSilenceRegions(
     proc.stdout.resume(); // drain stdout (it's /dev/null output but let's be safe)
 
     proc.on('error', reject);
-    proc.on('close', (code) => {
+    proc.on('close', (code, signal) => {
+      if (code === null) {
+        reject(stopped(signal));
+        return;
+      }
       const stderr = Buffer.concat(stderrChunks).toString('utf-8');
       const regions: SilenceRegion[] = [];
 
@@ -102,6 +112,10 @@ export async function detectSilenceRegions(
 
       // Some ffmpeg versions exit non-zero with -f null, but the silencedetect output is still there.
       if (code && regions.length === 0) {
+        if (/does not contain any stream/i.test(stderr)) {
+          reject(new Error(NO_SOUND));
+          return;
+        }
         reject(new Error(stderr.trim().split('\n').pop() || `ffmpeg exited ${code}`));
         return;
       }
@@ -143,8 +157,9 @@ export async function measureSilenceLevel(ffmpegBinary: string, filePath: string
     });
     proc.stderr.on('data', (chunk) => (err += String(chunk)));
     proc.on('error', reject);
-    proc.on('close', (code) => {
-      if (code) reject(new Error(/matches no streams/.test(err) ? 'This file has no sound, so there are no pauses to find.' : err.trim()));
+    proc.on('close', (code, signal) => {
+      if (code === null) reject(stopped(signal));
+      else if (code) reject(new Error(/matches no streams/.test(err) ? NO_SOUND : err.trim()));
       else resolve();
     });
   });

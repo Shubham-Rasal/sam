@@ -27,6 +27,7 @@ With `perf=1`, the renderer emits `performance.mark('sam:…')` entries (see `sr
 
 - **Renderer**: DevTools on the **editor** window (same as Chromium).  
 - **Main process**: macOS **Activity Monitor** → filter `SAM` / `Electron` → CPU % during export and AI analysis.  
+- **Export**: Remotion renders on the GPU (`gl: 'angle'`) and encodes with x264 `veryfast` at the default quality target (`editor:render` in `src/main.ts`).
 
 ## Automated benchmarks
 

@@ -19,6 +19,13 @@ export function clearWaveformRendererCache(): void {
   loading.clear();
 }
 
+/** For a file that was written again. */
+export function forgetPeaks(filePath: string): void {
+  for (const map of [chunks, loading]) {
+    for (const key of map.keys()) if (key.startsWith(`${filePath}#`)) map.delete(key);
+  }
+}
+
 function chunkRange(from: number, to: number): [number, number] {
   const first = Math.max(0, Math.floor(from / WAVEFORM_CHUNK_SECONDS));
   return [first, Math.max(first, Math.ceil(to / WAVEFORM_CHUNK_SECONDS) - 1)];

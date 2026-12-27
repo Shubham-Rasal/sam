@@ -12,6 +12,7 @@ import 'dockview/dist/styles/dockview.css';
 
 import {
   clearSavedDockLayout,
+  loadAppliedSizes,
   loadSavedDockLayout,
   saveDockLayout,
 } from './dock-layout-persistence';
@@ -102,8 +103,11 @@ export interface EditorLayoutProps {
   onDockApiReady?: (api: DockviewApi) => void;
 
   panelVisibility: EditorLayoutPanelVisibility;
+  /** From Settings. Applied when they change; in between, dividers stay where they were dragged. */
   mediaWidth: number;
   timelineHeight: number;
+  /** Increment to apply both again, over dividers moved by hand. */
+  sizesResetSeq?: number;
 
   /** Increment (e.g. parent `setSeq(s => s + 1)`) to clear DockView and restore default panels. */
   layoutResetSeq?: number;
@@ -122,6 +126,7 @@ export function EditorLayout({
   panelVisibility,
   mediaWidth,
   timelineHeight,
+  sizesResetSeq = 0,
   layoutResetSeq = 0,
 }: EditorLayoutProps) {
   const slots: PanelSlots = {
@@ -135,6 +140,9 @@ export function EditorLayout({
 
   const initialSizes = useRef({ mediaWidth, timelineHeight });
   initialSizes.current = { mediaWidth, timelineHeight };
+  const [initialAppliedSizes] = useState(loadAppliedSizes);
+  const appliedSizes = useRef(initialAppliedSizes);
+  const appliedSizesResetSeq = useRef(sizesResetSeq);
   const appliedResetSeq = useRef(layoutResetSeq);
   const dockApiRef = useRef<DockviewApi | null>(null);
   const suppressPersistUntilRef = useRef(0);
@@ -146,6 +154,8 @@ export function EditorLayout({
 
   const applyEditorPanels = useCallback((api: DockviewApi) => {
     const { mediaWidth, timelineHeight } = initialSizes.current;
+    // The first panel gets the whole height, whatever is asked for here, so both are set again once it is built.
+    appliedSizes.current = {};
     api.addPanel({
       id: 'timeline',
       component: 'timeline',
@@ -252,7 +262,7 @@ export function EditorLayout({
       debounceTimer = setTimeout(() => {
         if (Date.now() < suppressPersistUntilRef.current) return;
         try {
-          saveDockLayout(api.toJSON());
+          saveDockLayout(api.toJSON(), appliedSizes.current);
         } catch {
           /* ignore */
         }
@@ -286,6 +296,24 @@ export function EditorLayout({
       }
     }
   }, [layoutReady, layoutResetSeq, media, transcript, showTimeline]);
+
+  /** A hidden panel cannot be resized, so its size waits until it is shown. */
+  useEffect(() => {
+    const api = dockApiRef.current;
+    if (!layoutReady || !api) return;
+    if (appliedSizesResetSeq.current !== sizesResetSeq) {
+      appliedSizesResetSeq.current = sizesResetSeq;
+      appliedSizes.current = {};
+    }
+    if (showTimeline && appliedSizes.current.timelineHeight !== timelineHeight) {
+      api.getPanel('timeline')?.group.api.setSize({ height: timelineHeight });
+      appliedSizes.current = { ...appliedSizes.current, timelineHeight };
+    }
+    if (media && appliedSizes.current.mediaWidth !== mediaWidth) {
+      api.getPanel('clipbin')?.group.api.setSize({ width: mediaWidth });
+      appliedSizes.current = { ...appliedSizes.current, mediaWidth };
+    }
+  }, [layoutReady, layoutResetSeq, sizesResetSeq, media, showTimeline, mediaWidth, timelineHeight]);
 
   return (
     <PanelSlotsContext.Provider value={slots}>

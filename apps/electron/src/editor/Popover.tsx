@@ -52,7 +52,7 @@ export function Popover({ anchor, onClose, align = 'start', width, label, childr
         return;
       }
       if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLSelectElement || e.target instanceof HTMLInputElement) return;
       const rows = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled)') ?? [])];
       if (!rows.length) return;
       e.preventDefault();

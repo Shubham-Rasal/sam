@@ -1,5 +1,6 @@
 import './index.css';
 import './simple.css';
+import './shell/welcome.css';
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { Agentation } from 'agentation';
@@ -8,7 +9,7 @@ import { SettingsModal } from './editor/SettingsModal';
 import type { AgentChatApi } from './shared/agent-api';
 import type { Theme } from './shared/theme';
 import { navIcons } from './nav-icons';
-import { StartScreen } from './shell/StartScreen';
+import { Home, welcomeAgain } from './shell/Home';
 import { nameFor, type FirstRun, type NewProject, type ProjectsApi } from './shell/projects';
 
 
@@ -17,6 +18,8 @@ declare global {
   interface Window {
     electronAPI: {
       selectFolder: () => Promise<string | null>;
+      /** Mac only; does nothing elsewhere. */
+      openTerminal?: () => Promise<void>;
       readDirectoryRecursive?: (folderPath: string) => Promise<Array<{
         name: string;
         path: string;
@@ -136,6 +139,9 @@ declare global {
         onProgress: (callback: (data: import('./editor/types').RenderProgress) => void) => () => void;
         selectOutputPath: (name?: string) => Promise<string | null>;
         showItemInFolder: (filePath: string) => Promise<void>;
+        listFonts?: () => Promise<string[]>;
+        watchMedia?: (files: string[]) => Promise<Record<string, string>>;
+        onMediaChanged?: (callback: (stamps: Record<string, string>) => void) => () => void;
         importProjectFont?: (
           workspaceFolder: string | null
         ) => Promise<{ entry: import('./editor/types').ProjectFontEntry } | null>;
@@ -528,6 +534,12 @@ class SamApp {
     });
 
     // Help menu
+    window.electronAPI.on?.('menu:showWelcome', () => {
+      welcomeAgain();
+      this.closeStartScreen();
+      void this.goToStart();
+    });
+
     window.electronAPI.on?.('menu:showShortcuts', () => {
       alert(`Keyboard Shortcuts:
 
@@ -585,7 +597,7 @@ View:
       app.innerHTML = '<div id="start-root"></div>';
       this.startRoot = createRoot(document.getElementById('start-root')!);
     }
-    this.startRoot.render(React.createElement(StartScreen, { projects: this.projectsApi() }));
+    this.startRoot.render(React.createElement(Home, { projects: this.projectsApi() }));
   }
 
   private closeStartScreen(): void {

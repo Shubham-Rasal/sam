@@ -1,0 +1,1 @@
+{ "name": "edit", "private": true, "version": "1.0.0", "scripts": { "render": "remotion render src/index.ts Main ../out.mp4" } }

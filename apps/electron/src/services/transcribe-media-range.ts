@@ -1,6 +1,6 @@
 /**
  * Extract a time range from video/audio to 16 kHz mono WAV and run local Whisper.
- * Shared by main-process IPC and the OpenCode HTTP bridge.
+ * Shared by main-process IPC and the editor's HTTP bridge.
  */
 import path from 'node:path';
 import os from 'node:os';

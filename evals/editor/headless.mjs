@@ -42,7 +42,8 @@ export async function applyEdit(type: string, p: any, ctx: any) {
 }
 
 const stub = {
-  electron: `export const handlers = (globalThis as any).__ipc ??= new Map(); export const ipcMain = { handle: (c, f) => handlers.set(c, f) };`,
+  electron: `export const handlers = (globalThis as any).__ipc ??= new Map(); export const ipcMain = { handle: (c, f) => handlers.set(c, f) };
+export const app = { getPath: () => ${JSON.stringify(join(import.meta.dirname, '../.cache/editor', port))} };`,
   database: `export const hybridSearch = () => []; export const getAssetByPath = () => undefined; export const getTranscriptsForAsset = () => [];`,
   embedding: `export const generateEmbedding = async () => { throw new Error('off'); };`,
   transcribe: `export const transcribeMediaFileRange = async () => { throw new Error('Transcription is not available in this eval.'); };`,
@@ -54,7 +55,7 @@ const out = join(import.meta.dirname, '../.cache/editor', `${port}.mjs`);
 mkdirSync(dirname(out), { recursive: true });
 await esbuild.build({
   stdin: {
-    contents: `export * from './services/opencode-bridge'; export { applyEdit } from 'sam:edits'; export { createEditStore } from './editor/edit-store';
+    contents: `export * from './services/editor-bridge'; export { applyEdit } from 'sam:edits'; export { createEditStore } from './editor/edit-store';
 export { computeSpecMetrics } from './shared/spec-metrics'; export { normalizeSpec } from './editor/spec-utils'; export { handlers } from 'electron';
 export { getTextTracks } from './editor/spec-utils';`,
     resolveDir: src, loader: 'ts',
@@ -70,7 +71,7 @@ export { getTextTracks } from './editor/spec-utils';`,
       b.onLoad({ filter: /.*/, namespace: 'stub' }, (a) => ({ contents: stub[a.path], loader: 'ts', resolveDir: src }));
       b.onResolve({ filter: /^sam:edits$/ }, () => ({ path: 'edits', namespace: 'edits' }));
       b.onLoad({ filter: /.*/, namespace: 'edits' }, () => ({ contents: agentEditModule(), loader: 'ts', resolveDir: join(src, 'editor') }));
-      b.onLoad({ filter: /(opencode-bridge|bridge-mcp|bridge-port)\.ts$/ }, (a) => ({ contents: readFileSync(a.path, 'utf8').replace(/= 7824\b/g, `= ${Number(port)}`), loader: 'ts' }));
+      b.onLoad({ filter: /bridge-port\.ts$/ }, (a) => ({ contents: readFileSync(a.path, 'utf8').replace('|| 7824', `|| ${Number(port)}`), loader: 'ts' }));
     },
   }],
 });
