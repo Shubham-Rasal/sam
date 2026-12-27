@@ -62,6 +62,7 @@ title needs the space. `write()` prints `pacing:` lines for every rule above tha
 ## 4. Check, render, look, fix
 
 1. `check_composition` on `work/hf`. Fix errors and warnings; `text_over_face` over 10 % needs a move.
+   Re-check a fix with `quick: true` and `at` set to the reported times, then check once more in full.
 2. `render_composition` to `exports/v1.mp4`.
 3. `review_effects` with the render and `work/hf/timing.json`: three frames of every effect. For each ask:
    is the text inside the frame? readable? clear of eyes and mouth? does it say what is being said? is

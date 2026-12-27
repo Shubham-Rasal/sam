@@ -531,14 +531,21 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Check a HyperFrames composition',
       description:
-        'Run hyperframes check on a composition folder: lint, runtime errors, missing assets, text that overflows or is too small, contrast. Fix what it reports before rendering. Runs as a task.',
-      inputSchema: z.object({ dir: z.string(), at: z.array(z.number()).optional().describe('Also sample these times (s)') }),
+        'Run hyperframes check on a composition folder: lint, runtime errors, missing assets, text that overflows or is too small, contrast. Fix what it reports before rendering. It looks at the start and end of every movement, which takes minutes on a busy film: while fixing, pass quick with the reported times, then run it once in full before rendering. Runs as a task.',
+      inputSchema: z.object({
+        dir: z.string(),
+        at: z.array(z.number()).optional().describe('Also sample these times (s)'),
+        quick: z.boolean().default(false).describe('Look only around the times in `at` (or at nine spread over the film without it). For re-checking a fix, not for passing a film'),
+      }),
     },
-    async ({ dir, at }, ctx) =>
+    async ({ dir, at, quick }, ctx) =>
       runJob(ctx, 'check', async (job) => {
         const d = exists(dir);
-        const args = ['check', d, '--json', '--at-transitions'];
-        if (at?.length) args.push('--at', at.join(','));
+        const args = ['check', d, '--json'];
+        if (!quick) args.push('--at-transitions');
+        // A problem seen in a single sample is reported as a passing one, so look at the moment just after each time too.
+        const times = quick ? at?.flatMap((t) => [t, t + 0.05, t + 0.1]) : at;
+        if (times?.length) args.push('--at', times.map((t) => Number(t.toFixed(3))).join(','));
         const r = await run(need('hyperframes'), args, { signal: job.signal, allowFail: true });
         const body = (r.stdout || r.stderr).trim();
         let text: string;
@@ -547,6 +554,7 @@ export function registerTools(mcp: McpServer) {
         } catch {
           text = body.length > 20_000 ? body.slice(0, 20_000) + '\n...(cut)' : body;
         }
+        if (quick) text += '\n\nQuick check: most movements were not looked at. Run it without quick before rendering.';
         return { content: [{ type: 'text', text }], structuredContent: { exitCode: r.code } };
       }),
   );
