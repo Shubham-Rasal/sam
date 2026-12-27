@@ -43,9 +43,11 @@ if (r.error) {
 }
 if (result?.resultType === 'task') {
   let last = '';
+  let wait = result.pollIntervalMs ?? 250;
   for (;;) {
-    await new Promise((s) => setTimeout(s, 1500));
+    await new Promise((s) => setTimeout(s, wait));
     const g = (await rpc('tasks/get', { taskId: result.taskId })).result;
+    wait = g.pollIntervalMs ?? wait;
     if (g.statusMessage && g.statusMessage !== last) process.stderr.write(`  ${(last = g.statusMessage)}\n`);
     if (g.status === 'working') continue;
     if (g.status !== 'completed') {

@@ -133,6 +133,7 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
     return {
       version: 1,
       performanceOverlayEnabled: Boolean(o.performanceOverlayEnabled),
+      handEditingEnabled: o.handEditingEnabled === true,
       editorLayout: clampEditorLayoutPrefs(o.editorLayout ?? DEFAULT_EDITOR_LAYOUT),
       agentProvider: parseAgentProvider(o.agentProvider),
       // OpenCode was the default, so only another agent was certainly picked by hand.
@@ -158,8 +159,8 @@ export function readGlobalSettings(): GlobalSettings {
   }
 }
 
-export function writeGlobalSettings(settings: GlobalSettings): void {
-  if (typeof window === 'undefined') return;
+export function writeGlobalSettings(settings: GlobalSettings): boolean {
+  if (typeof window === 'undefined') return false;
   try {
     const normalized: GlobalSettings = {
       ...settings,
@@ -167,8 +168,9 @@ export function writeGlobalSettings(settings: GlobalSettings): void {
     };
     localStorage.setItem(GLOBAL_SETTINGS_STORAGE_KEY, JSON.stringify(normalized));
     syncLegacyPerfKey(normalized.performanceOverlayEnabled);
+    return true;
   } catch {
-    /* quota */
+    return false;
   }
 }
 

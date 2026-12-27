@@ -6,6 +6,8 @@ import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
 import { capturePage, renderStill } from './browser.js';
 import { cut } from './cut.js';
+import { SLOTS } from './heavy.js';
+import { findPicture, pictureKey, rememberPicture, renderSoundOnly } from './picture.js';
 import { makeSfx } from './sfx.js';
 import { EFFECTS, makeScore } from './score.js';
 import { analyze, stillsSheet } from './analyze.js';
@@ -95,6 +97,7 @@ export function registerTools(mcp: McpServer) {
         hyperframes: { path: bins.hyperframes(), version: await ver(bins.hyperframes(), ['--version'], /(\d+\.\d+\.\d+)/) },
         clips: clipsFolder(),
         samHome: SAM_HOME,
+        heavy: { command: `node ${join(import.meta.dirname, 'heavy.js')}`, use: 'put before a long ffmpeg, whisper-cli, hyperframes or remotion command', atOnce: SLOTS },
       };
       const fixes: string[] = [];
       if (!s.ffmpeg.path || !s.ffprobe.path) fixes.push('brew install ffmpeg');
@@ -584,14 +587,21 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Check a HyperFrames composition',
       description:
-        'Run hyperframes check on a composition folder: lint, runtime errors, missing assets, text that overflows or is too small, contrast. Fix what it reports before rendering. Runs as a task.',
-      inputSchema: z.object({ dir: z.string(), at: z.array(z.number()).optional().describe('Also sample these times (s)') }),
+        'Run hyperframes check on a composition folder: lint, runtime errors, missing assets, text that overflows or is too small, contrast. Fix what it reports before rendering. It looks at the start and end of every movement, which takes minutes on a busy film: while fixing, pass quick with the reported times, then run it once in full before rendering. Runs as a task.',
+      inputSchema: z.object({
+        dir: z.string(),
+        at: z.array(z.number()).optional().describe('Also sample these times (s)'),
+        quick: z.boolean().default(false).describe('Look only around the times in `at` (or at nine spread over the film without it). For re-checking a fix, not for passing a film'),
+      }),
     },
-    async ({ dir, at }, ctx) =>
+    async ({ dir, at, quick }, ctx) =>
       runJob(ctx, 'check', async (job) => {
         const d = exists(dir);
-        const args = ['check', d, '--json', '--at-transitions'];
-        if (at?.length) args.push('--at', at.join(','));
+        const args = ['check', d, '--json'];
+        if (!quick) args.push('--at-transitions');
+        // A problem seen in a single sample is reported as a passing one, so look at the moment just after each time too.
+        const times = quick ? at?.flatMap((t) => [t, t + 0.05, t + 0.1]) : at;
+        if (times?.length) args.push('--at', times.map((t) => Number(t.toFixed(3))).join(','));
         const r = await run(need('hyperframes'), args, { signal: job.signal, allowFail: true });
         const body = (r.stdout || r.stderr).trim();
         let found: string;
@@ -600,6 +610,7 @@ export function registerTools(mcp: McpServer) {
         } catch {
           found = body.length > 20_000 ? body.slice(0, 20_000) + '\n...(cut)' : body;
         }
+        if (quick) found += '\n\nQuick check: most movements were not looked at. Run it without quick before rendering.';
         return text(found, { exitCode: r.code });
       }),
   );
@@ -609,7 +620,7 @@ export function registerTools(mcp: McpServer) {
     {
       title: 'Render a HyperFrames composition',
       description:
-        'Render a HyperFrames project (index.html with the cut, graphics, captions and sound placed on it) to an MP4. Use quality "draft" for a quick look and "looks" for the version you show. Runs as a task; a 3-minute video takes a few minutes.',
+        'Render a HyperFrames project (index.html with the cut, graphics, captions and sound placed on it) to an MP4. Use quality "draft" for a quick look and "looks" for the version you show. Runs as a task; a 3-minute video takes a few minutes. When only <audio> tags or their files changed since an earlier render with the same settings, the picture is reused and only the sound is mixed again, which is much faster.',
       inputSchema: z.object({
         dir: z.string(),
         out: z.string().describe('Output .mp4, e.g. <project>/exports/v1.mp4'),
@@ -617,13 +628,29 @@ export function registerTools(mcp: McpServer) {
         fps: z.number().int().optional(),
         start: z.number().optional(),
         end: z.number().optional(),
+        fresh: z.boolean().default(false).describe('Draw every frame again even if only the sound changed'),
       }),
     },
-    async ({ dir, out, quality, fps, start, end }, ctx) =>
+    async ({ dir, out, quality, fps, start, end, fresh }, ctx) =>
       runJob(ctx, 'render', async (job) => {
         const d = exists(dir);
         const o = expand(out);
         mkdirSync(dirname(o), { recursive: true });
+        const done = async (note = '') => {
+          const p = await probe(o);
+          const l = p.acodec ? await loudness(o) : undefined;
+          return text(`Rendered ${o}: ${fmtTime(p.duration)}, ${p.width}x${p.height}, ${fmtBytes(p.sizeBytes)}${l ? `, ${l.lufs} LUFS` : ''}${note}`, { out: o, duration: p.duration, loudness: l });
+        };
+        const version = (await run(need('hyperframes'), ['--version'], { signal: job.signal, allowFail: true })).stdout.trim();
+        const key = start === undefined && end === undefined && /\.mp4$/i.test(o) ? await pictureKey(d, o, { version, quality, fps }).catch(() => undefined) : undefined;
+        const picture = key && !fresh ? findPicture(key) : undefined;
+        if (key && picture) {
+          job.progress('only the sound changed, mixing it');
+          if (await renderSoundOnly(d, picture, o, job.signal)) {
+            rememberPicture(key, o);
+            return done(`\nOnly the sound changed: kept the picture of ${picture}. Pass fresh: true to draw it again.`);
+          }
+        }
         const args = ['render', d, '-o', o, '-q', quality, '--quiet'];
         if (fps) args.push('-f', String(fps));
         if (start !== undefined) args.push('--start', String(start));
@@ -635,9 +662,9 @@ export function registerTools(mcp: McpServer) {
             if (m) job.progress(`${m[1]}%`);
           },
         });
-        const p = await probe(o);
-        const l = p.acodec ? await loudness(o) : undefined;
-        return text(`Rendered ${o}: ${fmtTime(p.duration)}, ${p.width}x${p.height}, ${fmtBytes(p.sizeBytes)}${l ? `, ${l.lufs} LUFS` : ''}`, { out: o, duration: p.duration, loudness: l });
+        // Edits made while it rendered are not in this video.
+        if (key && key === (await pictureKey(d, o, { version, quality, fps }).catch(() => undefined))) rememberPicture(key, o);
+        return done();
       }),
   );
 

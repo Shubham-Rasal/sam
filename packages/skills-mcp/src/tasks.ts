@@ -14,8 +14,12 @@
 import { randomUUID } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/server';
 import * as z from 'zod';
+import { heavy } from './heavy.js';
 
 const TASKS_EXTENSION = 'io.modelcontextprotocol/tasks';
+
+/** Jobs that keep every core or the GPU busy: a few run at once on this computer, the rest wait. */
+const HEAVY = new Set(['transcribe', 'cut', 'analyze', 'check', 'render', 'cutout', 'export']);
 
 type Status = 'working' | 'input_required' | 'completed' | 'failed' | 'cancelled';
 
@@ -77,9 +81,9 @@ function wire(t: TaskRecord, pollIntervalMs: number) {
 }
 
 function pollFor(t: TaskRecord) {
-  // Short jobs answer sooner; long renders don't need chatter.
+  // A finished job sits unseen until the next poll, so ask often at first and never wait more than 2 s.
   const age = Date.now() - Date.parse(t.createdAt);
-  return age < 60_000 ? 2000 : 10_000;
+  return Math.min(2000, Math.max(250, Math.round(age / 10)));
 }
 
 /** Whether the request that reached this handler may be answered with a task. */
@@ -99,6 +103,8 @@ export async function runJob(
   work: (job: JobContext) => Promise<CallToolResult>,
 ): Promise<any> {
   const abort = new AbortController();
+  const turn = (job: JobContext) =>
+    HEAVY.has(label) ? heavy(() => work(job), { signal: job.signal, onWait: (n) => job.progress(`waiting, ${n} job(s) ahead on this computer`) }) : work(job);
   const inline: JobContext = { signal: abort.signal, progress: () => {} };
   if (!clientAcceptsTasks(ctx)) {
     // The client cancels the request itself (a timeout, the person pressing stop).
@@ -108,7 +114,7 @@ export async function runJob(
     request?.addEventListener('abort', stop, { once: true });
     running.add(abort);
     try {
-      return await work(inline);
+      return await turn(inline);
     } catch (e) {
       return errorResult(e);
     } finally {
@@ -140,7 +146,7 @@ export async function runJob(
   // Answer first, then work (Claude Code needs the task answer inside its request timer).
   setImmediate(async () => {
     try {
-      const result = await work(job);
+      const result = await turn(job);
       if (abort.signal.aborted) return touch({ status: 'cancelled', statusMessage: `${label}: cancelled` });
       touch({ status: 'completed', statusMessage: `${label}: done`, result });
     } catch (e) {
@@ -151,7 +157,7 @@ export async function runJob(
       running.delete(abort);
     }
   });
-  return { resultType: 'task', ...wire(t, 2000) };
+  return { resultType: 'task', ...wire(t, pollFor(t)) };
 }
 
 export function errorResult(e: unknown): CallToolResult {

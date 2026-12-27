@@ -63,6 +63,11 @@ filter hides is what the person finds. If a warning stays, fix it or tell them; 
 `export_for` answer with a task when the client supports MCP tasks; the result arrives when it finishes. Keep
 working on the next step (writing the build script, finding b-roll) while a render runs.
 
+Only a few of these run at once on this computer, counting every other agent's; the rest wait their turn, and the
+task says how many are ahead. Do not start a second copy of a job that is waiting. When you run ffmpeg,
+whisper-cli, HyperFrames or Remotion yourself on more than a few seconds of video, put the `heavy` command from
+`sam_status` in front of it, so it takes a turn too.
+
 ## Facts and credit
 
 - If the speaker states something the sources you found contradict, tell the person and offer to cut or caption

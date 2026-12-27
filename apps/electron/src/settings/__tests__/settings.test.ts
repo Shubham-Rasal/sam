@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../workspace-merge';
-import { CHAT_WIDTH_MAX, DEFAULT_EDITOR_LAYOUT } from '../types';
-import { clampPartialEditorLayout } from '../global-settings';
+import { CHAT_WIDTH_MAX, DEFAULT_EDITOR_LAYOUT, GLOBAL_SETTINGS_STORAGE_KEY } from '../types';
+import { clampPartialEditorLayout, patchGlobalSettings, readGlobalSettings } from '../global-settings';
 
 describe('mergeLayoutWithGlobal', () => {
   it('returns global clone when no override', () => {
@@ -46,5 +46,14 @@ describe('normalizeWorkspaceSettingsFile', () => {
 describe('clampPartialEditorLayout', () => {
   it('only includes defined keys', () => {
     expect(clampPartialEditorLayout({ chatWidth: 9999 })).toEqual({ chatWidth: CHAT_WIDTH_MAX });
+  });
+});
+
+describe('Edit by hand', () => {
+  it('stays off for settings saved before it existed, until it is turned on', () => {
+    localStorage.setItem(GLOBAL_SETTINGS_STORAGE_KEY, JSON.stringify({ version: 1 }));
+    expect(readGlobalSettings().handEditingEnabled).toBe(false);
+    patchGlobalSettings({ handEditingEnabled: true });
+    expect(readGlobalSettings().handEditingEnabled).toBe(true);
   });
 });

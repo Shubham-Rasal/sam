@@ -69,6 +69,13 @@ export function snapRanges(ranges: Range[], words: Word[], tail = 0.6): Range[] 
   });
 }
 
+/** Constant-quality H.264 on the video hardware: Apple silicon only (Intel Macs take a bitrate, not a quality). */
+async function hasVideoToolbox(ff: string, signal?: AbortSignal) {
+  if (process.platform !== 'darwin' || process.arch !== 'arm64') return false;
+  const { stdout } = await run(ff, ['-hide_banner', '-encoders'], { signal, allowFail: true });
+  return stdout.includes('h264_videotoolbox');
+}
+
 const even = (x: number) => Math.max(2, Math.round(x / 2) * 2);
 
 function outSize(aspect: CutOptions['aspect'], size: number, srcW: number, srcH: number) {
@@ -183,6 +190,10 @@ export async function cut(o: CutOptions) {
     const frames = Math.max(1, Math.round((r.to - r.from) * fps));
     return { ...r, i, d: frames / fps, z: r.zoom ?? (punch && punch > 1 && i % 2 === 1 ? punch : 1), file: join(parts, `p${String(i).padStart(4, '0')}.mov`) };
   });
+  // The pieces are only read once, by the join below. The Mac's video hardware writes them for a fraction of the
+  // CPU; elsewhere (or if it refuses) x264 does, with settings that spend disk space instead of time.
+  const software = ['-c:v', 'libx264', '-preset', 'superfast', '-crf', '13', '-threads', '4'];
+  const hardware = ['-c:v', 'h264_videotoolbox', '-q:v', '80'];
   const total = pieces.reduce((s, x) => s + x.d, 0);
   let exposure: { before: number; level: number } | undefined;
   if (o.steadyExposure) {
@@ -195,7 +206,7 @@ export async function cut(o: CutOptions) {
     for (const x of pieces) writeFileSync(x.file.replace(/\.mov$/, '.cmd'), steadyCommands(track, level, fps, x.from, Math.round(x.d * fps)));
   }
   let done = 0;
-  const one = async (x: (typeof pieces)[number]) => {
+  const one = async (x: (typeof pieces)[number], codec: string[], signal: AbortSignal) => {
     const grade = o.grade ? `,${o.grade}` : '';
     const steady = exposure ? `sendcmd=f=${basename(x.file, '.mov')}.cmd,eq@steady=eval=frame,` : '';
     await run(ff, [
@@ -205,17 +216,36 @@ export async function cut(o: CutOptions) {
       '-map', '0:v:0', '-map', '1:a:0', '-t', x.d.toFixed(4),
       '-vf', `fps=${fps},${steady}${baseCrop(x.z)}${grade}`,
       '-af', `apad,atrim=end=${x.d.toFixed(4)},afade=t=in:d=${XF},afade=t=out:st=${Math.max(0, x.d - XF).toFixed(4)}:d=${XF}`,
-      '-c:v', 'libx264', '-preset', 'fast', '-crf', '15', '-pix_fmt', 'yuv420p', '-r', String(fps),
+      ...codec, '-pix_fmt', 'yuv420p', '-r', String(fps),
       '-c:a', 'pcm_s16le', '-ar', '48000', x.file,
-    ], { signal: o.signal, cwd: parts });
+    ], { signal, cwd: parts });
     done++;
     o.progress?.(`${done}/${pieces.length} pieces`);
   };
-  const queue = [...pieces];
-  const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
-    for (let x; (x = queue.shift()); ) await one(x);
-  });
-  await Promise.all(workers);
+  const all = async (codec: string[]) => {
+    done = 0;
+    const queue = [...pieces];
+    const failed = new AbortController(); // one bad piece stops the others
+    const signal = o.signal ? AbortSignal.any([o.signal, failed.signal]) : failed.signal;
+    const workers = Array.from({ length: Math.min(4, queue.length) }, async () => {
+      for (let x; (x = queue.shift()); ) await one(x, codec, signal);
+    });
+    try {
+      await Promise.all(workers);
+    } catch (e) {
+      failed.abort();
+      await Promise.allSettled(workers);
+      throw e;
+    }
+  };
+  if (await hasVideoToolbox(ff, o.signal)) {
+    try {
+      await all(hardware);
+    } catch (e) {
+      if (o.signal?.aborted) throw e;
+      await all(software); // every piece again, so one cut never mixes two encoders
+    }
+  } else await all(software);
 
   // 3. Join, even out loudness, encode once.
   o.progress?.('joining');

@@ -23,9 +23,9 @@ export function useTheme() {
     };
   }, []);
 
-  const choose = useCallback((next: Theme) => {
+  const choose = useCallback(async (next: Theme) => {
+    await window.electronAPI.theme?.set(next);
     window.dispatchEvent(new CustomEvent(CHANGED, { detail: next }));
-    void window.electronAPI.theme?.set(next);
   }, []);
 
   return { theme, dark, choose };
