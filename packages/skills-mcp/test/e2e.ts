@@ -242,6 +242,13 @@ ok(!mpr.result?.isError && ['film.py', 'engine.py', 'render.py', 'requirements.t
 ok(/usage: render\.py/.test(execFileSync(PYTHON, ['render.py', '-h'], { cwd: manim, encoding: 'utf8' })), 'the Manim kit renderer starts');
 const skr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'sketch', root: OUT, template: 'sketch-slides' } });
 ok(!skr.result?.isError && ['index.html', 'slides.js', 'sketch.js', 'draw.js', 'font.js', 'Excalifont.woff2', 'Excalifont.LICENSE.txt', 'rough.js', 'rough.LICENSE.txt'].every((f) => existsSync(join(OUT, 'sketch', 'work', 'sketch', f))), 'new_project copies the sketch slides kit');
+const ipr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'ink', root: OUT, template: 'comic-ink' } });
+const ink = join(OUT, 'ink', 'work', 'comic-ink');
+ok(!ipr.result?.isError && ['film.py', 'ink_kit.py', 'ink_runtime.js', 'examples/snip.py'].every((f) => existsSync(join(ink, f))), 'new_project copies the comic-ink kit');
+for (const f of ['film.py', 'examples/snip.py', 'examples/gaps.py', 'examples/duck_edit.py']) execFileSync(PYTHON, [f], { cwd: ink, encoding: 'utf8' });
+ok(['hf', 'hf-snip', 'hf-gaps', 'hf-duck'].every((d) => JSON.parse(readFileSync(join(ink, d, 'cues.json'), 'utf8')).cues.length > 5), 'the comic-ink starter and examples write their films and cues');
+const inkCheck: any = await asTask('check_composition', { dir: join(ink, 'hf') });
+ok(/ok: true/.test(JSON.stringify(inkCheck.final ?? inkCheck.inline ?? '')), 'and the starter passes the layout check');
 const rs: any = await rpc('tools/call', { name: 'read_skill', arguments: { name: 'known-face-reel' } });
 const rt: string = rs.result?.content?.[0]?.text ?? '';
 ok(rt.includes('templates/reel/') && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
