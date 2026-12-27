@@ -18,6 +18,7 @@ or a product demo use `motion-film`. For a launch film built on type use `cineti
 cd <project>/work/manim && uv venv --python 3.12 .venv && uv pip install --python .venv/bin/python -r requirements.txt
 ```
 
+   On Windows the environment's Python is `.venv\Scripts\python.exe`, everywhere this skill says `.venv/bin/python`.
 3. Prove it: `.venv/bin/python render.py film.py --height 540 --still 0.2 1.5 2.6 3.9`, and look at the stills.
 
 | File | What it is |

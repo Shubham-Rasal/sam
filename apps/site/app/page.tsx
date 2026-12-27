@@ -13,8 +13,12 @@ import { ALL_SAMPLES } from "@/lib/samples";
 
 const FAQ = [
   [
-    "Which one should I get?",
-    "If you already use an agent like Claude Code or Codex, add Sam to it. If you want to see a timeline and move things by hand, get the Mac app. You can use both.",
+    "Do I need the Mac app?",
+    "No. Sam for your agent is an MCP server with its editing skills built in, and it works on its own. The Mac app is a separate download for people who want a timeline to edit by hand. You can use one or both.",
+  ],
+  [
+    "Does it work on Windows and Linux?",
+    "Sam for your agent supports Mac, Windows and Linux. Windows and Linux are new, and we have tested most on a Mac. The app with the timeline is only for Macs with Apple silicon.",
   ],
   [
     "Do I need an account?",
@@ -26,7 +30,7 @@ const FAQ = [
   ],
   [
     "What does Sam need to run in my agent?",
-    "Node 22.19 or newer, plus free tools for video, speech and graphics. Sam checks for the video, speech and graphics tools and tells your agent what is missing, so you can say yes to each install. On a Mac with Homebrew, one command can install them all.",
+    "Node 22.19 or newer, plus free tools for video, speech and graphics. Sam checks for the video, speech and graphics tools and tells your agent what is missing, so you can say yes to each install. On a Mac with Homebrew, one command can install them all. On Linux the same command installs most of them and tells you the rest.",
   ],
   [
     "What can Sam do to a video?",
@@ -52,7 +56,7 @@ export default function Home() {
             <InstallButton />
             <DownloadButton />
           </div>
-          <p className="proof"><span><b>Free</b> with the agent you have</span><span><b>No login</b></span></p>
+          <p className="proof"><span><b>Free</b> with the agent you have</span><span><b>No login</b></span><span>No Mac app needed</span></p>
           <Demo />
         </section>
 
@@ -72,8 +76,10 @@ export default function Home() {
         <section className="agent" id="agent">
           <div>
             <h2>Install it in your agent.</h2>
-            <p className="lead">Paste one message and start working. Sam brings its own editing skills and runs on your computer.</p>
+            <p className="lead">Paste one message and start working. It adds Sam’s MCP server, which brings its own editing skills and runs on your computer.</p>
             <ul className="ticks">
+              <li>No Mac app needed</li>
+              <li>For Mac, Windows and Linux</li>
               <li>No login</li>
               <li>Free to use with the agent you have</li>
               <li>Finished files land in your folder</li>
@@ -89,7 +95,7 @@ export default function Home() {
             <Image src="/images/editor.webp" alt="Sam for Mac, with the chat on the left and the timeline under the preview" width={2000} height={1256} />
           </div>
           <DownloadButton />
-          <p className="note">For Apple silicon, macOS 14 or later</p>
+          <p className="note">For Apple silicon, macOS 14 or later. The app is optional: <a href="#agent">Sam in your agent</a> works without it.</p>
           <details className="first-open">
             <summary>Opening it the first time</summary>
             <p>

@@ -12,6 +12,7 @@ version quickly, show it, change what they say. Do not grade your own work in a 
 
 1. Call `sam_status`. If something is missing, show the person the install command it gives and wait; never
    download models or software without asking.
+   Its commands fit this computer: on Windows they are for PowerShell. It also names the Python command.
 2. If you do not know where their clips are, ask once and call `set_clips_folder`. `list_footage` finds clips.
 3. Ask only what you cannot decide: what the video is for (YouTube long-form, a reel, an ad) and any style they
    point to. Otherwise pick sensible defaults and say what you picked.
@@ -28,6 +29,7 @@ version quickly, show it, change what they say. Do not grade your own work in a 
 | A motion-graphics film from scratch: product demo, launch, how it works | `motion-film` |
 | A cinematic launch film or feature reveal at 60 fps: kinetic type, motion blur, custom effects | `cinetic` |
 | An animated explainer of maths, machine learning or an algorithm; a film made with Manim | `manim-film` |
+| Excalidraw-style hand-drawn slides or diagrams that a pencil draws on screen | `sketch-slides` |
 | A narrated 73 s reel about a famous person or company, from just a name: script, voice, photos, sound | `known-face-reel` |
 | Stock b-roll from the internet | `broll` |
 | Screenshots of an article, docs or a post with highlighted lines | `web-references` |

@@ -8,7 +8,7 @@ It uses two MCP extensions:
 
 - **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `talking-cut`,
   `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `motion-film`,
-  `cinetic`, `manim-film`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
+  `cinetic`, `manim-film`, `sketch-slides`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
   installing the server installs the skills. In Claude Code they appear as `sam:<skill>`.
 - **Tasks** (`io.modelcontextprotocol/tasks`): transcribing, cutting, checking and rendering return a task
   right away and run in the background; Claude Code polls them and shows progress in `/tasks`. Clients
@@ -16,19 +16,29 @@ It uses two MCP extensions:
 
 ## Install
 
-On a Mac with [Homebrew](https://brew.sh), one command sets up everything:
+Sam runs on Mac, Windows and Linux, and does not need the Sam Mac app. On a Mac with [Homebrew](https://brew.sh), or on
+Linux, one command sets it up:
 
 ```bash
-curl -fsSL https://sam.shubhamrasal.com/install.sh | bash
+curl -fsSL https://samedits.dev/install.sh | bash
 ```
 
 It adds only what is missing (Node, `ffmpeg`, `whisper-cpp`, a 574 MB speech model, HyperFrames), then connects Sam to
 Claude Code and Codex. It never uses `sudo` and leaves an existing `sam` connection as it is. Add `-s -- --check` after
-`bash` to see what is missing without changing anything. The script is `apps/site/public/install.sh`.
+`bash` to see what is missing without changing anything. On Linux without Homebrew it shows the `sudo` commands for Node,
+`ffmpeg` and Python instead of running them, and keeps its own `whisper-cli` in `~/.sam/bin`. The script is `apps/site/public/install.sh`.
+
+### Windows
+
+Install [Node](https://nodejs.org/en/download) 22.19 or newer, add Sam to your agent with the command under "By hand", then ask
+the agent to call `sam_status`. It lists what is missing with PowerShell commands that fit your computer: `winget` for
+`ffmpeg` and Python, and checked downloads for `whisper-cli` and the model, which go in `~/.sam`.
 
 ### By hand
 
-Needs Node 22.19+, `ffmpeg`, `whisper-cpp` and (for graphics) the HyperFrames CLI.
+Needs Node 22.19+, `ffmpeg` with H.264, `whisper-cli` from whisper.cpp, and Python 3 and the HyperFrames CLI for graphics.
+Sam looks on the `PATH`, then in `~/.sam/bin`. `SAM_FFMPEG`, `SAM_FFPROBE`, `SAM_WHISPER`, `SAM_HYPERFRAMES` and
+`SAM_CHROME` point at one directly. On a Mac:
 
 ```bash
 brew install ffmpeg whisper-cpp
@@ -41,11 +51,11 @@ npm i -g hyperframes
 Add Sam to your agent. There is no login:
 
 ```bash
-claude mcp add sam -s user -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+claude mcp add sam -s user -- npx -y https://samedits.dev/sam-mcp.tgz
 ```
 
 ```bash
-codex mcp add sam -- npx -y https://sam.shubhamrasal.com/sam-mcp.tgz
+codex mcp add sam -- npx -y https://samedits.dev/sam-mcp.tgz
 ```
 
 Any other client that runs local MCP servers takes the same `npx -y …` command.
@@ -58,9 +68,9 @@ prints the command to download a whisper model into `~/.sam/models` (large-v3-tu
 | Tool | What it does |
 | --- | --- |
 | `read_skill` | Reads a skill as text, for agents that don't support skills over MCP |
-| `sam_status` | Checks ffmpeg, whisper, model, HyperFrames, Chrome; prints install commands |
+| `sam_status` | Checks ffmpeg, whisper, model, Python, HyperFrames; prints install commands for this computer |
 | `set_clips_folder`, `list_footage`, `probe_media` | Find and inspect footage |
-| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit, `"manim-film"` the Manim kit |
+| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kit; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit, `"manim-film"` the Manim kit, `"sketch-slides"` the hand-drawn slide kit |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
 | `cut_video` *(task)* | Keeps ranges, snaps to whole words, tightens pauses, punch-in on alternate shots, grade, denoise, voice compression, -14 LUFS, lines up a separate phone or lav recording, steadies a pumping exposure, crops that find the face; writes an edit map on the export clock |
@@ -106,6 +116,12 @@ The `manim-film` skill explains an idea (maths, machine learning, an algorithm) 
 [Manim](https://www.manim.community). It ships a small camera and text engine, a parallel renderer, a 4-second starter and
 a finished 10-second film about JEPA in `skills/manim-film/templates/manim`. It needs Python 3.12, not LaTeX.
 
+## Sketch slides
+
+The `sketch-slides` skill makes Excalidraw-style slides that a pencil draws stroke by stroke, rendered with HyperFrames.
+The kit is in `skills/sketch-slides/templates/sketch`; you write the pages in `slides.js`. It follows
+Excalidraw's own numbers for lines, hatching, corners and arrowheads, and bundles its font, Excalifont.
+
 ## Develop
 
 To run it from a checkout:
@@ -125,10 +141,11 @@ claude mcp add sam -s user -- node "$PWD/packages/skills-mcp/dist/index.js"
 pnpm --filter @sam/skills-mcp test
 ```
 
-runs an end-to-end test over stdio: skills list and digests, tools, and tasks (`transcribe`, `cut_video`,
-cancel, unknown id) on a generated clip. `npx tsx scripts/call.ts <tool> '<json>'` calls one tool from a shell.
+runs the platform checks (how programs are found, started and installed on each system) and an end-to-end test over stdio: skills list and digests, tools, and tasks (`transcribe`, `cut_video`,
+cancel, unknown id) on a generated clip. `.github/workflows/skills-mcp.yml` runs both on a Mac, Windows and Linux. `npx tsx scripts/call.ts <tool> '<json>'` calls one tool from a shell.
 
 ## Licence
 
 MIT. Skills and code are original, except Cinetic Studio (MIT, © 2026 Leonxlnx) and the Geist font (SIL Open Font License),
-whose licences are in `skills/cinetic/templates/cinetic`. Stock footage and recorded sound effects are not included; `make_sfx` synthesizes a basic effect kit.
+whose licences are in `skills/cinetic/templates/cinetic`, and rough.js (MIT, © 2019 Preet Shihn) and the Excalifont font
+(SIL Open Font License, © 2024 Excalidraw), whose licences are in `skills/sketch-slides/templates/sketch`. Stock footage and recorded sound effects are not included; `make_sfx` synthesizes a basic effect kit.
