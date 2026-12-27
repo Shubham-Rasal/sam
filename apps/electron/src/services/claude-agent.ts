@@ -531,7 +531,7 @@ export const claudeProvider: AgentProvider = {
   cancelAgent: cancelClaudeAgent,
   steer,
   answerQuestion,
-  rewind: (id, folder, userIndex, before) => rewindChat(folder, id, userIndex, before),
+  rewind: (id, folder, turnIndex, before) => rewindChat(folder, id, turnIndex, before),
   respondToPermission,
   fetchSessionHistory: (folder) => latestChat(folder, 'claude'),
   listWorkspaceSessions: (folder) => listChats(folder, 'claude'),

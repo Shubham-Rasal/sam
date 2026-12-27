@@ -27,8 +27,8 @@ export interface AgentChatApi {
   /** Takes a chat back to just before one of the person's messages and returns what is left of it. */
   rewind(params: {
     sessionId: string;
-    /** Which of the person's messages, counted from 0. */
-    userIndex: number;
+    /** Which turn of the chat the message started, counted from 0. */
+    turnIndex: number;
     before: string;
     workspaceFolder: string | null;
     agentContext: AgentMainContext;

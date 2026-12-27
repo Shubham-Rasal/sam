@@ -9,10 +9,12 @@ export const GLOBAL_SETTINGS_STORAGE_KEY = 'sam.settings.v1';
 /** Legacy keys migrated into {@link GLOBAL_SETTINGS_STORAGE_KEY} once. */
 export const LEGACY_EDITOR_LAYOUT_KEY = 'sam.editorLayout.v1';
 export const LEGACY_PERF_KEY = 'perf';
+/** Where the chat kept its width before it followed the setting. Holds `moved` once that is done. */
+export const LEGACY_CHAT_WIDTH_KEY = 'sam-chat-width';
 
 export const TIMELINE_HEIGHT_MIN = 120;
 export const TIMELINE_HEIGHT_MAX = 480;
-export const CHAT_WIDTH_MIN = 240;
+export const CHAT_WIDTH_MIN = 300;
 export const CHAT_WIDTH_MAX = 600;
 export const LEFT_PANEL_WIDTH_MIN = 180;
 export const LEFT_PANEL_WIDTH_MAX = 420;
@@ -25,7 +27,7 @@ export interface EditorLayoutPrefs {
 
 export const DEFAULT_EDITOR_LAYOUT: EditorLayoutPrefs = {
   timelineHeight: 340,
-  chatWidth: 540,
+  chatWidth: 380,
   leftPanelWidth: 260,
 };
 

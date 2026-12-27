@@ -111,6 +111,7 @@ import {
 import { allProviders } from './services/agent-registry';
 import { noteKeyAddedBySam } from './services/agent-env';
 import { registerAgentIpc } from './services/agent-ipc';
+import { frameTimeoutMs, freeTempSpace, noSpaceMessage, totalFileSize } from './services/export-limits';
 import {
   getMediaDurationSec,
   retryVideoSegment,
@@ -452,6 +453,7 @@ function registerIpcHandlers() {
         'venv',
         '.cache',
         'target',
+        '.sam', // Sam's own files, such as pictures from the chat
       ]);
       const walk = async (dir: string) => {
         const entries = await fs.readdir(dir, { withFileTypes: true });
@@ -1394,6 +1396,7 @@ function registerIpcHandlers() {
         event.sender.send('editor:renderProgress', data);
       };
 
+      let noSpace: string | null = null;
       try {
         sendProgress({
           status: 'processing',
@@ -1426,6 +1429,9 @@ function registerIpcHandlers() {
             : 1;
 
         const explicitPaths = collectExportMediaPaths(normalized, workspaceFolder);
+        const copyBytes = await totalFileSize(explicitPaths);
+        noSpace = noSpaceMessage(copyBytes, await freeTempSpace());
+        const timeoutInMilliseconds = frameTimeoutMs(copyBytes);
         const mediaServer = await startLocalMediaHttpServer(explicitPaths, workspaceFolder);
         try {
           const cancel = new AbortController();
@@ -1441,6 +1447,7 @@ function registerIpcHandlers() {
             ffmpegPath,
             ffprobePath,
             mediaBaseUrl: mediaServer.baseUrl,
+            timeoutInMilliseconds,
             signal: cancel.signal,
             getServeUrl: () => {
               sendProgress({
@@ -1479,13 +1486,14 @@ function registerIpcHandlers() {
           });
           throw error;
         }
-        const msg = error instanceof Error ? error.message : String(error);
+        const msg = noSpace ?? (error instanceof Error ? error.message : String(error));
+        console.error('[Export] Failed:', error);
         sendProgress({
           status: 'failed',
           progress: 0,
           error: msg,
         });
-        throw error;
+        throw noSpace ? new Error(noSpace, { cause: error }) : error;
       }
     }
   );

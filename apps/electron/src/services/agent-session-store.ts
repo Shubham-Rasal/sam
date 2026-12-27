@@ -91,15 +91,15 @@ export async function getResumePoint(workspaceFolder: string | null, id: string)
   return readResumePoint((await read(workspaceFolder)).resumeByUiSession[id]);
 }
 
-/** Cuts a chat off just before one of the person's messages. `before` is where the agent has to go back to. */
+/** Cuts a chat off just before the message that started the nth turn. `before` is where the agent has to go back to. */
 export async function rewindChat(
   workspaceFolder: string | null,
   id: string,
-  userIndex: number,
+  turnIndex: number,
   before: string
 ): Promise<AgentHistory> {
   await update(workspaceFolder, (data) => {
-    data.messagesByUiSession[id] = itemsBeforeMessage(readStoredItems(data.messagesByUiSession[id]), userIndex);
+    data.messagesByUiSession[id] = itemsBeforeMessage(readStoredItems(data.messagesByUiSession[id]), turnIndex);
     const point = readResumePoint(before);
     if (point) data.resumeByUiSession[id] = writeResumePoint({ ...point, rewound: true });
     else delete data.resumeByUiSession[id];

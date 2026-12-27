@@ -571,6 +571,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
   }, [view]);
 
   const loaded = projectHydrationVersion > 0;
+  const loadedRef = useRef(loaded);
+  loadedRef.current = loaded;
   const comments = useTimedComments(workspaceFolder, spec, loaded);
 
   const hasRenderableMainTimeline =
@@ -2678,7 +2680,12 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     [comments.comments, comments.remove, comments.clear, comments.putBack]
   );
   const chatTimeline = useMemo<ChatTimeline>(
-    () => ({ get: store.getSpec, subscribe: store.subscribe, restore: (spec) => store.commit(spec) }),
+    () => ({
+      get: store.getSpec,
+      subscribe: store.subscribe,
+      loaded: () => loadedRef.current,
+      restore: (spec) => store.commit(spec),
+    }),
     [store]
   );
 
@@ -2799,6 +2806,8 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                   projects={projects}
                   {...footageActions}
                   showChat={!manual || panelVisibility.ai}
+                  chatWidth={chatWidth}
+                  onChatWidthChange={setChatWidth}
                   loaded={loaded}
                   hasCut={hasRenderableMainTimeline}
                   canUndo={canUndo}

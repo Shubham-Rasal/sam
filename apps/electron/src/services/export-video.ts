@@ -21,6 +21,8 @@ export interface ExportVideoOptions {
   mediaBaseUrl: string;
   /** The Remotion bundle; only asked for when the browser is needed. */
   getServeUrl: () => Promise<string>;
+  /** How long the browser may take for one frame. The first waits until the footage is copied. */
+  timeoutInMilliseconds?: number;
   signal: AbortSignal;
   onProgress: (fraction: number, route: 'fast' | 'every-frame') => void;
   browserExecutable?: string;
@@ -39,6 +41,7 @@ export async function exportVideo(o: ExportVideoOptions): Promise<string | null>
   };
   const browser = {
     browserExecutable: o.browserExecutable,
+    timeoutInMilliseconds: o.timeoutInMilliseconds,
     chromiumOptions: {
       disableWebSecurity: true,
       // Draw on the GPU. Without this the renderer paints every frame on the CPU.

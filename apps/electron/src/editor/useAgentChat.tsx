@@ -4,6 +4,7 @@ import type { AgentMainContext, AgentMode } from '../services/agent-provider';
 import { getAgentMainContext, patchGlobalSettings, readGlobalSettings } from '../settings/global-settings';
 import {
   applyAgentEvent,
+  startedTurn,
   supportedOptions,
   type AgentAnswers,
   type AgentModel,
@@ -134,6 +135,8 @@ export interface ChatReview {
 export interface ChatTimeline {
   get: () => EditSpec;
   subscribe: (listener: () => void) => () => void;
+  /** False until the saved project is on the timeline; opening it is not an edit. */
+  loaded: () => boolean;
   /** Puts an earlier cut back as one step that can be undone. */
   restore: (spec: EditSpec) => void;
 }
@@ -149,7 +152,39 @@ export interface QueuedMessage {
 
 type NewMessage = Omit<QueuedMessage, 'id'>;
 
+const queueKey = (folder: string) => `sam-queue:${folder}`;
+
+/** Messages that were still waiting when the project was closed. */
+function readSavedQueue(folder: string | null): QueuedMessage[] {
+  if (!folder) return [];
+  try {
+    const list = JSON.parse(localStorage.getItem(queueKey(folder)) ?? '[]') as QueuedMessage[];
+    return list.filter(
+      (m) => typeof m?.id === 'string' && typeof m.text === 'string' && Array.isArray(m.comments) && Array.isArray(m.images)
+    );
+  } catch {
+    return [];
+  }
+}
+
+function saveQueue(folder: string | null, queue: QueuedMessage[]): void {
+  if (!folder) return;
+  try {
+    if (queue.length) localStorage.setItem(queueKey(folder), JSON.stringify(queue));
+    else localStorage.removeItem(queueKey(folder));
+  } catch (err) {
+    console.error('[Agent] Could not save the waiting messages:', err);
+  }
+}
+
 const isEmpty = (m: NewMessage) => !m.text.trim() && !m.comments.length && !m.images.length;
+
+/** Which turn the nth message on screen started, or null if it never reached the agent. */
+function turnOf(items: ChatItem[], index: number): number | null {
+  const messages = items.filter((i) => i.kind === 'user');
+  const message = messages[index];
+  return message && startedTurn(message) ? messages.slice(0, index).filter(startedTurn).length : null;
+}
 
 /** Adds news about usage to what is known. Limits arrive one at a time. */
 function mergeUsage(before: AgentUsage | null, news: AgentUsage): AgentUsage {
@@ -186,9 +221,12 @@ function useAgentChatState(
   const [sessionId, setSessionId] = useState('');
   const [sessions, setSessions] = useState<AgentSessionSummary[] | null>(null);
   const [images, setImages] = useState<string[]>([]);
-  const [queue, setQueueState] = useState<QueuedMessage[]>([]);
-  /** Set after Stop or a failure: what is waiting may no longer make sense, so the person decides. */
-  const [held, setHeld] = useState(false);
+  const [queue, setQueueState] = useState<QueuedMessage[]>(() => readSavedQueue(workspaceFolder));
+  /**
+   * Set after Stop or a failure, in another chat, and when the project is opened again: what is waiting may no
+   * longer make sense, so the person decides.
+   */
+  const [held, setHeld] = useState(queue.length > 0);
   const [questions, setQuestions] = useState<AgentQuestion[]>([]);
   const question = questions[0] ?? null;
   const [usage, setUsage] = useState<AgentUsage | null>(null);
@@ -209,14 +247,15 @@ function useAgentChatState(
     options: models ? supportedOptions(options ?? {}, modelInfo) : (options ?? {}),
   });
 
-  const queueRef = useRef<QueuedMessage[]>([]);
+  const queueRef = useRef(queue);
   const setQueue = useCallback((change: (list: QueuedMessage[]) => QueuedMessage[]) => {
     const next = change(queueRef.current);
     if (next === queueRef.current) return;
     queueRef.current = next;
     setQueueState(next);
-  }, []);
-  /** The cut as it was before each message, by chat and number of the message. */
+    saveQueue(workspaceFolder, next);
+  }, [workspaceFolder]);
+  /** The cut as it was before each message, by chat and number of the turn it started. */
   const checkpoints = useRef(new Map<string, EditSpec>());
   const itemsRef = useRef<ChatItem[]>([]);
   itemsRef.current = items;
@@ -228,11 +267,14 @@ function useAgentChatState(
   const runRef = useRef<{ view: number; ctx: AgentMainContext; mode: AgentMode; cut: EditSpec; index: number } | null>(null);
   const settingsChangedRef = useRef(false);
 
-  const showChat = useCallback((id: string, next: ChatItem[]) => {
+  const showChat = useCallback((id: string, next: ChatItem[], sameChat = false) => {
     viewRef.current += 1;
     sessionRef.current = id;
     setSessionId(id);
-    setChatModel(null);
+    if (!sameChat) {
+      setChatModel(null);
+      if (queueRef.current.length) setHeld(true);
+    }
     setItems(next);
     setPermissions([]);
     setQuestions([]);
@@ -274,10 +316,9 @@ function useAgentChatState(
   useEffect(
     () => () => {
       if (runRef.current) void window.electronAPI?.agent?.cancel?.(runRef.current.ctx);
-      setQueue(() => []);
       checkpoints.current.clear();
     },
-    [workspaceFolder, setQueue]
+    [workspaceFolder]
   );
 
   // Comments in waiting messages stay on their shot while the agent changes the cut around them.
@@ -288,6 +329,7 @@ function useAgentChatState(
       if (after === before) return;
       const was = before;
       before = after;
+      if (!timeline.loaded()) return;
       setQueue((list) =>
         list.some((m) => m.comments.length)
           ? list.map((m) => ({ ...m, comments: m.comments.map((c) => followRange(c, was, after)) }))
@@ -364,11 +406,10 @@ function useAgentChatState(
         ctx: contextRef.current(),
         mode: message.mode,
         cut: timeline.get(),
-        index: itemsRef.current.filter((i) => i.kind === 'user').length,
+        index: itemsRef.current.filter(startedTurn).length,
       };
       runRef.current = turn;
       setRunning(true);
-      setHeld(false);
       setItems((prev) => [...prev, { kind: 'user', text: prompt, ...(message.images.length ? { images: message.images } : {}) }]);
       let outcome: TurnOutcome = 'failed';
       try {
@@ -410,8 +451,11 @@ function useAgentChatState(
       if (isEmpty(message)) return;
       review.clear();
       setImages([]);
-      if (runRef.current) setQueue((list) => [...list, { ...message, id: crypto.randomUUID() }]);
-      else void run(message);
+      if (runRef.current) {
+        // A hold is about the messages that were waiting then. With none left, a new one just waits its turn.
+        if (!queueRef.current.length) setHeld(false);
+        setQueue((list) => [...list, { ...message, id: crypto.randomUUID() }]);
+      } else void run(message);
     },
     [agentMode, images, review, run, setQueue]
   );
@@ -470,25 +514,29 @@ function useAgentChatState(
   const resumeQueue = useCallback(() => setHeld(false), []);
 
   /** The cut before the nth message, if this window still remembers it. */
-  const canRewind = useCallback((index: number) => checkpoints.current.has(`${sessionRef.current}:${index}`), []);
+  const canRewind = useCallback((index: number) => {
+    const turn = turnOf(itemsRef.current, index);
+    return turn !== null && checkpoints.current.has(`${sessionRef.current}:${turn}`);
+  }, []);
   /** Takes the video and the chat back to just before a message, and puts that message in the box again. */
   const rewind = useCallback(
     async (index: number) => {
-      const cut = checkpoints.current.get(`${sessionRef.current}:${index}`);
+      const turn = turnOf(itemsRef.current, index);
+      const cut = checkpoints.current.get(`${sessionRef.current}:${turn}`);
       const message = itemsRef.current.filter((i) => i.kind === 'user')[index];
-      if (runRef.current || !cut || message?.kind !== 'user' || message.before === undefined) return;
+      if (runRef.current || turn === null || !cut || message?.kind !== 'user' || message.before === undefined) return;
       const view = viewRef.current;
       try {
         const history = await window.electronAPI.agent.rewind({
           sessionId: sessionRef.current,
-          userIndex: index,
+          turnIndex: turn,
           before: message.before,
           workspaceFolder,
           agentContext: contextRef.current(),
         });
         if (viewRef.current !== view) return;
         timeline.restore(cut);
-        showChat(history.sessionId, history.items);
+        showChat(history.sessionId, history.items, true);
         setSessions(null);
         const { text, comments } = readMessage(message.text);
         takeBack({ text, comments, images: (message.images ?? []).filter((i) => !i.startsWith('data:')) });

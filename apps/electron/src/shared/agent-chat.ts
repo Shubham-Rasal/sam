@@ -288,10 +288,16 @@ export function readStoredItems(raw: unknown): ChatItem[] {
   });
 }
 
-/** Everything before the nth message of the person (counted from 0), as it was when they sent it. */
-export function itemsBeforeMessage(items: ChatItem[], userIndex: number): ChatItem[] {
+/**
+ * Did this message start a turn? One that never reached the agent is on screen but not in the saved chat, so
+ * messages are only counted by the turns they started.
+ */
+export const startedTurn = (item: ChatItem) => item.kind === 'user' && item.before !== undefined;
+
+/** Everything before the nth message that started a turn (counted from 0), as it was when it was sent. */
+export function itemsBeforeMessage(items: ChatItem[], turnIndex: number): ChatItem[] {
   let seen = -1;
-  const at = items.findIndex((i) => i.kind === 'user' && ++seen === userIndex);
+  const at = items.findIndex((i) => startedTurn(i) && ++seen === turnIndex);
   return at < 0 ? items : items.slice(0, at);
 }
 

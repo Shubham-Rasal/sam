@@ -37,6 +37,8 @@ export async function connectCodex(
   let nextId = 0;
   let stderr = '';
   let pending = '';
+  /** Why the process ended, once it has. Its exit code says nothing when a signal ended it. */
+  let over = '';
 
   const write = (message: Json) => {
     if (child.stdin.writable) child.stdin.write(`${JSON.stringify(message)}\n`);
@@ -83,6 +85,7 @@ export async function connectCodex(
 
   const ended = new Promise<string>((resolve) => {
     const finish = (reason: string) => {
+      over ||= reason;
       resolve(reason);
       for (const { reject } of waiting.values()) reject(new Error(reason));
       waiting.clear();
@@ -97,8 +100,8 @@ export async function connectCodex(
   const connection: CodexConnection = {
     request: (method, params) =>
       new Promise((resolve, reject) => {
-        if (child.exitCode !== null) {
-          reject(new Error('Codex stopped.'));
+        if (over || child.exitCode !== null) {
+          reject(new Error(over || 'Codex stopped.'));
           return;
         }
         const id = ++nextId;

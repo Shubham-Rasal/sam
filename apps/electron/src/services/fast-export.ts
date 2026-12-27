@@ -124,7 +124,7 @@ function colourMatrix(tag: unknown, full: boolean, height: number): string {
   return full || height <= 576 ? 'smpte170m' : 'bt709';
 }
 
-function probeFile(ffprobe: string, file: string): Promise<Probe | null> {
+export function probeFile(ffprobe: string, file: string): Promise<Probe | null> {
   return new Promise((resolve) => {
     execFile(ffprobe, ['-v', 'error', '-show_streams', '-show_format', '-of', 'json', file], { maxBuffer: 1 << 26, timeout: 30_000 }, (err, out) => {
       if (err) return resolve(null);
@@ -134,7 +134,10 @@ function probeFile(ffprobe: string, file: string): Promise<Probe | null> {
         const a = j.streams?.find((s) => s.codec_type === 'audio');
         const sides = (v?.side_data_list ?? []) as Array<{ rotation?: number }>;
         const turned = Math.abs(Number(sides.find((d) => d.rotation != null)?.rotation ?? (v?.tags as Record<string, unknown> | undefined)?.rotate ?? 0)) % 180 === 90;
-        const pixFmt = String(v?.pix_fmt ?? '');
+        const tags = Object.entries((v?.tags ?? {}) as Record<string, unknown>);
+        // WebM keeps transparency beside the picture: ffprobe calls it plain yuv420p and only a tag tells.
+        const alpha = tags.some(([k, value]) => k.toLowerCase() === 'alpha_mode' && String(value) === '1');
+        const pixFmt = alpha ? 'yuva420p' : String(v?.pix_fmt ?? '');
         const wide = Number(v?.width) * (ratio(v?.sample_aspect_ratio) || 1);
         resolve({
           start: Number(j.format?.start_time) || 0,

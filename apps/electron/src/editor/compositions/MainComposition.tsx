@@ -142,19 +142,24 @@ function presentationForType(type: TransitionType, width: number, height: number
 const transitionPresentationForType = (type: TransitionType, width: number, height: number) =>
   presentationForType(type, width, height) as TransitionPresentation<Record<string, unknown>>;
 
+/** Kinds of video file that can have see-through parts. */
+const MAY_BE_SEE_THROUGH = /\.(webm|mov|mkv)$/i;
+
 /**
  * The export takes each frame straight from the file, which is exact and much faster than waiting for
  * a player in the page to seek. The preview plays the file.
  */
 const ClipVideo: React.FC<{
   src: string;
+  /** Keeps the see-through parts in the export. Drawing such frames is slower, so only where a file can have them. */
+  transparent: boolean;
   trimBefore: number;
   playbackRate: number;
   muted: boolean;
   style: React.CSSProperties;
-}> = (props) =>
+}> = ({ transparent, ...props }) =>
   getRemotionEnvironment().isRendering ? (
-    <OffthreadVideo {...props} />
+    <OffthreadVideo {...props} transparent={transparent} />
   ) : (
     <Video {...props} acceptableTimeShiftInSeconds={0.5} />
   );
@@ -176,6 +181,7 @@ const ClipVideoInner: React.FC<ClipVideoInnerProps> = ({ clip, width, height }) 
     // applied and would cut a sped-up or slowed-down clip at the wrong place.
     <ClipVideo
       src={src}
+      transparent={MAY_BE_SEE_THROUGH.test(clip.videoPath)}
       trimBefore={Math.round(clip.start * FPS)}
       playbackRate={clip.speed != null && clip.speed > 0 ? clip.speed : 1}
       muted

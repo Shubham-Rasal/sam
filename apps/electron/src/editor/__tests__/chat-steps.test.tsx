@@ -36,6 +36,10 @@ describe('steps in words', () => {
     expect(paths(frame(3))).toEqual(['image /p/f3.jpg']);
     expect(paths(tool('Read', { input: { file_path: '/p/x.PNG' } }))).toEqual(['image /p/x.PNG']);
     expect(paths(tool('extract_video_clip', { output: '{"path":"/p/c.mp4"}' }))).toEqual(['video /p/c.mp4']);
+    // The answer names the file that was examined, not a new one.
+    for (const name of ['find_silent_sections', 'get_media_info', 'get_transcript', 'transcribe_clip']) {
+      expect(paths(tool(name, { output: '{"path":"/p/source.mp4"}' }))).toEqual([]);
+    }
     expect(paths(tool('shot', { images: ['/p/s.png'] }))).toEqual(['image /p/s.png']);
     expect(paths(tool('add_clip', { input: { path: '/p/x.jpg' }, output: '{"ok":true}' }))).toEqual([]);
     expect(paths(tool('Read', { input: { file_path: '/p/x.jpg' }, status: 'error' }))).toEqual([]);

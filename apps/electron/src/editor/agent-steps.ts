@@ -187,12 +187,15 @@ function parseObject(text: string | undefined): Input | null {
   }
 }
 
+/** Tools that only examine a file. The path in their answer is the file they were given, not something they made. */
+const EXAMINES = /^(get|find|search|transcribe|list|read)(_|$)/;
+
 /** Pictures the agent looked at, and pictures, video and sound its tools made. */
 export function stepMedia({ id, name, status, input, output, images }: StepItem): StepMedia[] {
   if (status !== 'completed') return [];
   const tool = name.toLowerCase();
   const seen = tool === 'read' ? input?.file_path : tool === 'view_image' ? input?.path : undefined;
-  const paths = [...(images ?? []), ...(isPicture(seen) ? [seen] : []), parseObject(output)?.path];
+  const paths = [...(images ?? []), ...(isPicture(seen) ? [seen] : []), EXAMINES.test(tool) ? undefined : parseObject(output)?.path];
   return [...new Set(paths)].flatMap((path) => {
     const kind = typeof path === 'string' && isFullPath(path) ? mediaKind(path) : null;
     return kind ? [{ path: path as string, kind, step: id }] : [];

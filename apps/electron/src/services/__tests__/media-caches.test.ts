@@ -8,6 +8,7 @@ const dirs = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => dirs.userData } }));
 
 import { cachedMediaResult } from '../media-result-cache';
+import { detectSilenceRegions, measureSilenceLevel } from '../silence-detection';
 import { peaksFromPcm } from '../waveform-peaks';
 
 let root = '';
@@ -52,5 +53,16 @@ describe('loudness of a file', () => {
     expect(peaks).toHaveLength(200);
     expect(peaks[50]).toBe(0);
     expect(peaks[150]).toBeCloseTo(0.5, 4);
+  });
+});
+
+describe('silence in a file', () => {
+  it('is not known when ffmpeg was stopped halfway', async () => {
+    const file = path.join(root, 'stopped.mp4');
+    const ffmpeg = path.join(root, 'ffmpeg');
+    await fs.writeFile(file, '');
+    await fs.writeFile(ffmpeg, '#!/bin/sh\necho "silence_start: 1" >&2\necho "silence_end: 2" >&2\nkill -9 $$\n', { mode: 0o755 });
+    await expect(detectSilenceRegions(ffmpeg, { filePath: file })).rejects.toThrow('SIGKILL');
+    await expect(measureSilenceLevel(ffmpeg, file)).rejects.toThrow('SIGKILL');
   });
 });

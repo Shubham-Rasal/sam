@@ -64,7 +64,7 @@ export function Queue() {
   return (
     <section className="sam-queue" aria-label="Waiting messages">
       <header>
-        <span>{waits ? 'On hold' : 'Up next'}</span>
+        <span>{held ? 'On hold' : 'Up next'}</span>
         {waits && (
           <button type="button" className="sam-link" onClick={resumeQueue}>
             {queue.length === 1 ? 'Send it' : `Send all ${queue.length}`}

@@ -576,7 +576,7 @@ export const codexProvider: AgentProvider = {
   runAgent: runCodexAgent,
   cancelAgent: cancelCodexAgent,
   steer,
-  rewind: (id, folder, userIndex, before) => rewindChat(folder, id, userIndex, before),
+  rewind: (id, folder, turnIndex, before) => rewindChat(folder, id, turnIndex, before),
   answerQuestion: async (_session, id, answers) => {
     asked.get(id)?.(answers);
     asked.delete(id);

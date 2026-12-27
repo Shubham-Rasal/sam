@@ -12,7 +12,7 @@ const PATIENT = { timeout: 10_000 };
 vi.setConfig({ testTimeout: 20_000 });
 
 const review: ChatReview = { comments: [], remove: vi.fn(), clear: vi.fn(), putBack: vi.fn(), open: vi.fn(), show: vi.fn() };
-const timeline: ChatTimeline = { get: () => ({}) as ReturnType<ChatTimeline['get']>, subscribe: () => () => undefined, restore: vi.fn() };
+const timeline: ChatTimeline = { get: () => ({}) as ReturnType<ChatTimeline['get']>, subscribe: () => () => undefined, loaded: () => true, restore: vi.fn() };
 const MODELS = ['saved', 'temporary'].map((id) => ({ id, label: `Model ${id}` }));
 
 function fakeAgent() {

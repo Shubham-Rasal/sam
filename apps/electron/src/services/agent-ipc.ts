@@ -91,12 +91,12 @@ export function registerAgentIpc(): void {
     'agent:rewind',
     (
       _e,
-      p: { sessionId: string; userIndex: number; before: string; workspaceFolder: string | null; agentContext: Context }
+      p: { sessionId: string; turnIndex: number; before: string; workspaceFolder: string | null; agentContext: Context }
     ) =>
       getProvider(normalizeAgentContext(p.agentContext).providerKind).rewind(
         p.sessionId,
         p.workspaceFolder,
-        p.userIndex,
+        p.turnIndex,
         p.before
       )
   );

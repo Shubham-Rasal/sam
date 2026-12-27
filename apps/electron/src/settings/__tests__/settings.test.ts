@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../workspace-merge';
-import { CHAT_WIDTH_MAX, DEFAULT_EDITOR_LAYOUT, GLOBAL_SETTINGS_STORAGE_KEY } from '../types';
+import { CHAT_WIDTH_MAX, DEFAULT_EDITOR_LAYOUT, GLOBAL_SETTINGS_STORAGE_KEY, LEGACY_CHAT_WIDTH_KEY } from '../types';
 import { clampPartialEditorLayout, patchGlobalSettings, readGlobalSettings } from '../global-settings';
 
 describe('mergeLayoutWithGlobal', () => {
@@ -74,5 +74,26 @@ describe('Edit by hand', () => {
     expect(readGlobalSettings().handEditingEnabled).toBe(false);
     patchGlobalSettings({ handEditingEnabled: true });
     expect(readGlobalSettings().handEditingEnabled).toBe(true);
+  });
+});
+
+describe('chat width', () => {
+  const chatWidth = (saved: number, dragged?: string) => {
+    localStorage.clear();
+    if (dragged) localStorage.setItem(LEGACY_CHAT_WIDTH_KEY, dragged);
+    localStorage.setItem(GLOBAL_SETTINGS_STORAGE_KEY, JSON.stringify({ version: 1, editorLayout: { chatWidth: saved } }));
+    return readGlobalSettings().editorLayout.chatWidth;
+  };
+
+  it('keeps the width people see when the setting takes over', () => {
+    expect(chatWidth(540, '455')).toBe(455);
+    expect(chatWidth(540)).toBe(DEFAULT_EDITOR_LAYOUT.chatWidth);
+    expect(chatWidth(500)).toBe(500);
+  });
+
+  it('follows the setting from then on', () => {
+    chatWidth(540, '455');
+    patchGlobalSettings({ editorLayout: { ...DEFAULT_EDITOR_LAYOUT, chatWidth: 540 } });
+    expect(readGlobalSettings().editorLayout.chatWidth).toBe(540);
   });
 });

@@ -62,7 +62,7 @@ export interface AgentProvider {
   /** Adds a message to the turn in progress. False when there is none, or it is about to end. */
   steer(prompt: string, images: string[]): Promise<boolean>;
   /** Makes the agent forget a message and everything after it. `before` came with that message's `turn` event. */
-  rewind(sessionId: string, workspaceFolder: string | null, userIndex: number, before: string): Promise<AgentHistory>;
+  rewind(sessionId: string, workspaceFolder: string | null, turnIndex: number, before: string): Promise<AgentHistory>;
   answerQuestion(sessionId: string, questionId: string, answers: AgentAnswers): Promise<void>;
   respondToPermission(sessionId: string, permissionId: string, response: PermissionResponse): Promise<void>;
   /** The latest chat for this project, or an empty one. */

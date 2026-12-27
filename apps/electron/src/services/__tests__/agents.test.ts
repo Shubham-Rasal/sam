@@ -220,11 +220,13 @@ describe('finding and starting agents', () => {
   });
 
   it('goes back to before a message, for the person and for the agent', async () => {
-    const say = (text: string): ChatItem[] => [{ kind: 'user', text }, { kind: 'text', text: `did ${text}` }];
-    await saveTurn(dir, 'codex', 'a', say('one'), { id: 'thread', at: 'turn1' });
-    await saveTurn(dir, 'codex', 'a', say('two'), { id: 'thread', at: 'turn2' });
+    const say = (text: string, before: string): ChatItem[] => [{ kind: 'user', text, before }, { kind: 'text', text: `did ${text}` }];
     const before = writeResumePoint({ id: 'thread', at: 'turn1' });
-    expect((await rewindChat(dir, 'a', 1, before)).items).toEqual(say('one'));
+    // Handed over while the agent worked, so it did not start a turn.
+    const first: ChatItem[] = [...say('one', ''), { kind: 'user', text: 'and quickly' }];
+    await saveTurn(dir, 'codex', 'a', first, { id: 'thread', at: 'turn1' });
+    await saveTurn(dir, 'codex', 'a', say('two', before), { id: 'thread', at: 'turn2' });
+    expect((await rewindChat(dir, 'a', 1, before)).items).toEqual(first);
     expect(await getResumePoint(dir, 'a')).toEqual({ id: 'thread', at: 'turn1', rewound: true });
     // Before the first message there is nothing to remember.
     expect((await rewindChat(dir, 'a', 0, '')).items).toEqual([]);

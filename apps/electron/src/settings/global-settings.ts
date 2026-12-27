@@ -8,6 +8,7 @@ import {
   GLOBAL_SETTINGS_STORAGE_KEY,
   LEFT_PANEL_WIDTH_MAX,
   LEFT_PANEL_WIDTH_MIN,
+  LEGACY_CHAT_WIDTH_KEY,
   LEGACY_EDITOR_LAYOUT_KEY,
   LEGACY_PERF_KEY,
   TIMELINE_HEIGHT_MAX,
@@ -87,6 +88,20 @@ function parseEditorLayoutFromJson(raw: string | null): EditorLayoutPrefs | null
 }
 
 let migrationRan = false;
+
+/** The default while the setting had no effect. It was saved for everybody, so it says nothing about what they want. */
+const OLD_CHAT_WIDTH = 540;
+
+/** One time: keeps the width the chat was dragged to, now that the setting decides it. */
+function adoptChatWidth(settings: GlobalSettings): GlobalSettings {
+  const old = localStorage.getItem(LEGACY_CHAT_WIDTH_KEY);
+  if (old === 'moved') return settings;
+  const { chatWidth } = settings.editorLayout;
+  const width = Number(old) || (chatWidth === OLD_CHAT_WIDTH ? DEFAULT_EDITOR_LAYOUT.chatWidth : chatWidth);
+  const next = { ...settings, editorLayout: clampEditorLayoutPrefs({ ...settings.editorLayout, chatWidth: width }) };
+  if (writeGlobalSettings(next)) localStorage.setItem(LEGACY_CHAT_WIDTH_KEY, 'moved');
+  return next;
+}
 
 /** One-time migration from legacy localStorage keys into the unified blob. */
 export function migrateLegacyGlobalSettings(): void {
@@ -181,7 +196,7 @@ export function readGlobalSettings(): GlobalSettings {
   if (typeof window === 'undefined') return { ...DEFAULT_GLOBAL_SETTINGS };
   try {
     const parsed = parseGlobalSettings(localStorage.getItem(GLOBAL_SETTINGS_STORAGE_KEY));
-    return parsed ?? { ...DEFAULT_GLOBAL_SETTINGS };
+    return parsed ? adoptChatWidth(parsed) : { ...DEFAULT_GLOBAL_SETTINGS };
   } catch {
     return { ...DEFAULT_GLOBAL_SETTINGS };
   }
