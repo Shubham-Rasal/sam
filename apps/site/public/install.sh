@@ -8,7 +8,7 @@
 # Settings: SAM_HOME (default ~/.sam), SAM_WHISPER_MODEL (use a model you already have).
 set -euo pipefail
 
-MCP_URL="${SAM_MCP_URL:-https://samedits.dev/sam-mcp.tgz}"
+MCP_URL="${SAM_MCP_URL:-https://samedits.dev/mcp}"
 SAM_DIR="${SAM_HOME:-$HOME/.sam}"
 # Ready-made whisper.cpp for Linux without Homebrew. The same list is in packages/skills-mcp/src/platform.ts.
 WHISPER_URL="https://github.com/ggml-org/whisper.cpp/releases/download/b5907"

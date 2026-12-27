@@ -51,11 +51,11 @@ npm i -g hyperframes
 Add Sam to your agent. There is no login:
 
 ```bash
-claude mcp add sam -s user -- npx -y https://samedits.dev/sam-mcp.tgz
+claude mcp add sam -s user -- npx -y https://samedits.dev/mcp
 ```
 
 ```bash
-codex mcp add sam -- npx -y https://samedits.dev/sam-mcp.tgz
+codex mcp add sam -- npx -y https://samedits.dev/mcp
 ```
 
 Any other client that runs local MCP servers takes the same `npx -y …` command.

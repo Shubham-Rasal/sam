@@ -20,6 +20,9 @@ jobs:
         os: [macos-latest, windows-latest, ubuntu-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
+    env:
+      # install.sh fetches this copy: the address on the site only changes once this is merged.
+      SAM_MCP_URL: ${{ github.workspace }}/apps/site/public/sam-mcp.tgz
     defaults:
       run:
         working-directory: packages/skills-mcp
