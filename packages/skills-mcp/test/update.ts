@@ -5,6 +5,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, 
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { stop } from '../src/platform.js';
 
 // The true path: npx reinstalls every time when its cache is behind a link, and macOS's temp folder is.
 const T = realpathSync.native(mkdtempSync(join(tmpdir(), 'sam-update-')));
@@ -55,9 +56,13 @@ function session(extra: NodeJS.ProcessEnv = {}): Promise<{ version: string; sam:
           send({ id: 2, method: 'tools/call', params: { name: 'sam_status', arguments: {} } });
         } else if (m.id === 2) {
           p.removeAllListeners('close');
+          // Ends the way an agent ends it. Windows deletes no folder that a program still runs in, so wait for that.
+          const late = setTimeout(() => stop(p), 10_000);
+          p.on('close', () => {
+            clearTimeout(late);
+            res({ version, sam: m.result.structuredContent.sam });
+          });
           p.stdin.end();
-          p.kill();
-          res({ version, sam: m.result.structuredContent.sam });
         }
       }
     });
