@@ -12,7 +12,8 @@ wiggle, grain and glitch, so you spend your time on the idea and the drawings.
 
 `new_project` with `template: "comic-ink"` puts the kit in `work/comic-ink` (if that template is not offered, copy this skill's
 `templates/comic-ink` there). `film.py` is a starter with all three kinds of shot; `python3 film.py` writes `hf/`. Read
-the docstrings in `ink_kit.py` once: they are the reference.
+the docstrings in `ink_kit.py` once: they are the reference. `examples/` has three finished films, one for each kind of shot
+(`python3 examples/snip.py` writes `hf-snip/`): read the one nearest to your idea, but do not reuse its duck, which is Sam's own.
 
 ## Pick the shot
 

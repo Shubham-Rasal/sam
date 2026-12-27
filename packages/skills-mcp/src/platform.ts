@@ -82,9 +82,9 @@ export function childEnv(sys: System = HOST): NodeJS.ProcessEnv {
 }
 
 /** Stop a program. On Windows a signal ends only the program itself and leaves the ffmpeg or Chrome it started. */
-export function stop(p: ChildProcess): void {
+export function stop(p: ChildProcess, signal: NodeJS.Signals = 'SIGTERM'): void {
   if (process.platform !== 'win32' || p.pid === undefined) {
-    p.kill('SIGTERM');
+    p.kill(signal);
     return;
   }
   spawn('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true }).on('error', () => p.kill());

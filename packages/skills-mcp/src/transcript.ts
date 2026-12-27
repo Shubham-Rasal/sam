@@ -46,7 +46,7 @@ function levels(wav: string): Float64Array {
   return out;
 }
 
-export const FRAME = 0.02;
+const FRAME = 0.02;
 /** Quiet put before the audio, s: whisper drops the first word of a clip that starts talking at 0. With 0.5 it often
  *  leaves out all punctuation, which captions break on; 0.25 kept both in tests. */
 const LEAD = 0.25;
@@ -93,7 +93,7 @@ export async function transcribe(
       lastSegEnd = Math.max(lastSegEnd, seg.offsets.to);
       for (const t of seg.tokens ?? []) {
         const txt: string = t.text ?? '';
-        if (/^\[_.*_?\]$/.test(txt.trim()) || /^\[.*\]$/.test(txt.trim())) continue;
+        if (/^\[.*\]$/.test(txt.trim())) continue;
         const at = t.t_dtw >= 0 ? t.t_dtw / 100 : t.offsets.from / 1000;
         if (txt.startsWith(' ') || !raw.length) raw.push({ w: txt.trim(), s: at, p: t.p ?? 1 });
         else raw[raw.length - 1].w += txt;
@@ -109,8 +109,10 @@ export async function transcribe(
     // Starts must not go backwards. End = the last voiced frame before the next word starts.
     const words: Word[] = [];
     const total = lv.length * FRAME;
+    let before = LEAD - 0.02; // the previous word's start, on this extract's clock (words[] is on the source clock); no word is in the lead
     for (let i = 0; i < ws.length; i++) {
-      const s = Math.max(ws[i].s, words.length ? words[words.length - 1].s - off + 0.02 : LEAD);
+      const s = Math.max(ws[i].s, before + 0.02);
+      before = s;
       const next = i + 1 < ws.length ? Math.max(ws[i + 1].s, s + 0.06) : Math.min(total, s + 1.2);
       // Walk forward from the onset to the first silence of 0.12 s or more (a stop consonant is shorter).
       const nextF = Math.floor(next / FRAME);
@@ -169,7 +171,7 @@ export async function transcribe(
 
 export const round = (x: number, p = 3) => Math.round(x * 10 ** p) / 10 ** p;
 
-export const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9$%']/g, '');
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9$%']/g, '');
 
 /** First place `phrase` is said at or after `after` seconds: start of its first word and end of its last. */
 export function findPhrase(words: Word[], phrase: string, after = 0) {

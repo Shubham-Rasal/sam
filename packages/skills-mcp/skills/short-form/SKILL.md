@@ -33,6 +33,8 @@ the crop finds the face:
   waiting (`punch` in on the hands where they are small), and leave `words_json` out. Cut `aspect: "4:5"`, `punch_in: 1`, then `make_room` (below), so the step cards never
   cover the hands.
 - **Teaching with a board:** the same `4:5`, with `words_json`, then `make_room(..., top=420)`.
+- **Sound from a separate mic or phone:** pass it as `audio: {path}`; `cut_video` lines it up. **Picture that gets lighter and
+  darker by itself:** `steady_exposure: true`.
 - **Dark or flat picture:** add a `grade`: `curves=all='0/0 0.25/0.33 0.5/0.72 1/1',eq=saturation=1.05` lifts it and keeps
   the contrast (gamma alone turns it grey). Look at a frame: the bright parts should look bright, because captions make
   a dim picture look dimmer. `write()` says when it is still dim. Say you did.
@@ -63,7 +65,8 @@ Pick from what the clip is, unless the person named a style. One look for the wh
 
 ## 4. Build
 
-`new_project` put `short_kit.py` and `overlay_kit.py` in `work/`. Write `work/build.py`, and run it with `python3`:
+`new_project` put `short_kit.py` and `overlay_kit.py` in `work/`. Write `work/build.py`, and run it with `python3`
+(`sam_status` names the Python command; on Windows it is usually `python`):
 
 ```python
 import os; os.chdir(os.path.dirname(os.path.abspath(__file__)))
@@ -127,7 +130,8 @@ soft sound. None on `serif`. The default caption size is the look's; raise `size
 1. Read what `write()` prints. Act on each `pacing:` line, and **proofread the caption list** against the
    transcript: names, figures, words that make no sense in context. If a word is unclear, re-listen with `transcribe`
    `from`/`to`; then use `fix`. Keep a list of what you corrected for step 6.
-2. `check_composition` on `work/hf` (it can take some minutes). Fix errors. An `outside_safe_zone` warning about a badge, a
+2. `check_composition` on `work/hf` (it can take some minutes). Fix errors, re-check with `quick: true` and `at` set to the
+   reported times, then once more in full. An `outside_safe_zone` warning about a badge, a
    name tag or a word behind the speaker is fine. On captions or a card it is real: `write()` will have said that the
    face left no room.
 3. `render_composition` to `exports/v1.mp4`, then look at all of it: `view_frames` with `every: 1`. Check that the first
@@ -142,6 +146,6 @@ soft sound. None on `serif`. The default caption size is the look's; raise `size
 
 ## What it does not do
 
-It does not post: give them the file and a caption to paste. No tracking of a moving hand or object, no more than two stacked speakers, no music unless asked (then a quiet bed from
-`make_score`; never a commercial song: the person adds a trending one in the app). A face that fills
+It does not post: give them the file and a caption to paste. No tracking of a moving hand or object, no more than two stacked speakers, no music unless asked (then lay one
+under the finished short with `add_music`: their track, or one from `make_score`; never a commercial song: the person adds a trending one in the app). A face that fills
 the frame leaves little room: captions get small and `wave` is dropped. Say so, and suggest a wider take.

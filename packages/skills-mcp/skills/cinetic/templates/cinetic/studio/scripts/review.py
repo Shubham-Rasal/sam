@@ -913,8 +913,8 @@ def inspect(src, out, args):
     curve = [f"{db:.2f}" for db in values] if audio else [""] * n
     if args.cues:
         report["contacts"] = marks(args.cues, change, values, fps)
-    if getattr(args, "edit", None):
-        report["edit"] = edit_plan(args.edit, n, fps, launch=getattr(args, "launch", False))
+    if args.edit:
+        report["edit"] = edit_plan(args.edit, n, fps, launch=args.launch)
     (out / "delta.csv").write_text(
         "frame,seconds,delta,luma,mono_peak_dbfs\n"
         + "".join(

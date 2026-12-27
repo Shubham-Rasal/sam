@@ -16,7 +16,7 @@ An MCP server is a small program or web service that hands Codex new actions, su
 
 Choose Codex in this tool to copy the command. The example adds Sam, our video editor.
 
-<McpConfig agent="codex" name="sam" command="npx" args={["-y", "https://samedits.dev/sam-mcp.tgz"]} />
+<McpConfig agent="codex" name="sam" command="npx" args={["-y", "https://samedits.dev/mcp"]} />
 
 For your own server, everything after `--` is the command that starts it. Pass secrets as environment variables:
 
@@ -39,7 +39,7 @@ Our three test additions produced exactly this:
 ```toml
 [mcp_servers.sam]
 command = "npx"
-args = ["-y", "https://samedits.dev/sam-mcp.tgz"]
+args = ["-y", "https://samedits.dev/mcp"]
 
 [mcp_servers.context7]
 command = "npx"
@@ -72,7 +72,7 @@ To experiment without touching your real settings, point Codex at an empty folde
 
 ```bash
 export CODEX_HOME=$(mktemp -d)
-codex mcp add sam -- npx -y https://samedits.dev/sam-mcp.tgz
+codex mcp add sam -- npx -y https://samedits.dev/mcp
 codex mcp list
 cat "$CODEX_HOME/config.toml"
 ```
@@ -98,7 +98,7 @@ A server launched with `npx` downloads its packages the first time, which can ta
 ```toml
 [mcp_servers.sam]
 command = "npx"
-args = ["-y", "https://samedits.dev/sam-mcp.tgz"]
+args = ["-y", "https://samedits.dev/mcp"]
 startup_timeout_sec = 120
 tool_timeout_sec = 1800
 ```

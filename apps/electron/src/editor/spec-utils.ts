@@ -7,6 +7,12 @@ export const DEFAULT_AUDIO_TRACK_ID = 'track_audio_0';
 export const DEFAULT_TEXT_TRACK_ID = 'track_text_0';
 export const CAPTIONS_TRACK_ID = 'track_captions_0';
 
+let idCounter = 0;
+export function newItemId(): string {
+  idCounter += 1;
+  return `id_${Date.now()}_${idCounter.toString(36)}${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export function createDefaultTracks(): Track[] {
   return [
     { id: DEFAULT_VIDEO_TRACK_ID, type: 'video', name: 'Video 1', order: 0 },
@@ -43,14 +49,7 @@ export function normalizeSpec(spec: EditSpec): EditSpec {
   // Migrate captions and overlays to TextClips on a dedicated Captions track
   const captionsToMigrate = spec.captions ?? [];
   const overlaysToMigrate = spec.overlays ?? [];
-  const hasCaptionsTrack = tracks.some((t) => t.id === CAPTIONS_TRACK_ID);
-  if ((captionsToMigrate.length > 0 || overlaysToMigrate.length > 0) && !hasCaptionsTrack) {
-    const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
-    tracks = [
-      ...tracks,
-      { id: CAPTIONS_TRACK_ID, type: 'text', name: 'Captions', order: maxOrder + 1 },
-    ];
-  }
+  if (captionsToMigrate.length > 0 || overlaysToMigrate.length > 0) tracks = withCaptionsTrack(tracks);
   const captionsTrackId = tracks.find((t) => t.id === CAPTIONS_TRACK_ID)?.id ?? DEFAULT_TEXT_TRACK_ID;
   const migratedFromCaptions: TextClip[] = captionsToMigrate.map((c: Caption) => ({
     id: c.id,
@@ -190,40 +189,6 @@ export function getAudioTracks(spec: EditSpec): Track[] {
   return (spec.tracks ?? []).filter((t) => t.type === 'audio').sort((a, b) => a.order - b.order);
 }
 
-/**
- * Returns the audio track ID that corresponds to the given video track (by index).
- * Video track 1 → Audio track 1, Video track 2 → Audio track 2, etc.
- * Creates the audio track if it doesn't exist.
- */
-export function getOrCreateAudioTrackForVideoTrack(
-  spec: EditSpec,
-  videoTrackId: string
-): { audioTrackId: string; tracks: Track[] } {
-  const videoTracks = getVideoTracks(spec);
-  const videoIdx = videoTracks.findIndex((t) => t.id === videoTrackId);
-  const audioTracks = getAudioTracks(spec);
-  let tracks = [...(spec.tracks ?? [])];
-
-  if (videoIdx < 0) {
-    return { audioTrackId: audioTracks[0]?.id ?? DEFAULT_AUDIO_TRACK_ID, tracks };
-  }
-
-  let audioTrack = audioTracks[videoIdx];
-  if (!audioTrack) {
-    const maxOrder = Math.max(-1, ...tracks.map((t) => t.order));
-    const newTrack: Track = {
-      id: `track_audio_${Date.now()}`,
-      type: 'audio',
-      name: `Audio ${audioTracks.length + 1}`,
-      order: maxOrder + 1,
-    };
-    tracks = [...tracks, newTrack];
-    audioTrack = newTrack;
-  }
-
-  return { audioTrackId: audioTrack.id, tracks };
-}
-
 export function getClipsForTrack(spec: EditSpec, trackId: string): Clip[] {
   return (spec.clips ?? []).filter((c) => c.trackId === trackId).sort((a, b) => a.timelineStart - b.timelineStart);
 }
@@ -250,10 +215,6 @@ export function isTrackLocked(spec: EditSpec, trackId: string): boolean {
 
 export function isTrackHidden(spec: EditSpec, trackId: string): boolean {
   return getTrack(spec, trackId)?.hidden === true;
-}
-
-export function isTrackMuted(spec: EditSpec, trackId: string): boolean {
-  return getTrack(spec, trackId)?.muted === true;
 }
 
 export type DeleteTrackResult = { ok: true; spec: EditSpec } | { ok: false; reason: string };
@@ -308,31 +269,6 @@ export function deleteTrackFromSpec(spec: EditSpec, trackId: string): DeleteTrac
 }
 
 /**
- * When video clips are removed, drop audio rows that were paired with those clips
- * (`linkedClipId`). Prevents deleted media paths from staying in the saved spec.
- * To keep only the audio, unlink first (see `unlinkAudioForVideoClip`).
- */
-export function unlinkAudioFromDeletedClips(
-  audioClips: AudioClip[] | undefined,
-  removedClipIds: Set<string>
-): AudioClip[] | undefined {
-  if (!audioClips?.length || removedClipIds.size === 0) return audioClips;
-  return audioClips.filter(
-    (a) => !(a.linkedClipId && removedClipIds.has(a.linkedClipId))
-  );
-}
-
-/** Clear `linkedClipId` on the audio row(s) tied to this video clip (keep both clips on the timeline). */
-export function unlinkAudioForVideoClip(spec: EditSpec, videoClipId: string): EditSpec {
-  return {
-    ...spec,
-    audioClips: (spec.audioClips ?? []).map((a) =>
-      a.linkedClipId === videoClipId ? { ...a, linkedClipId: undefined } : a
-    ),
-  };
-}
-
-/**
  * Frames an item occupies. Start and end are rounded separately, so two items that touch in time
  * also touch in frames (rounding the length instead leaves one-frame holes).
  */
@@ -356,4 +292,30 @@ export function getEditSpecDurationFrames(spec: EditSpec): number {
 
 export function getEditSpecDurationSeconds(spec: EditSpec): number {
   return getEditSpecDurationFrames(spec) / TIMELINE_FPS;
+}
+
+/** The tracks with a Captions track, added on top if there is none yet. */
+export function withCaptionsTrack(tracks: Track[] = []): Track[] {
+  if (tracks.some((t) => t.id === CAPTIONS_TRACK_ID)) return tracks;
+  const order = Math.max(-1, ...tracks.map((t) => t.order)) + 1;
+  return [...tracks, { id: CAPTIONS_TRACK_ID, type: 'text', name: 'Captions', order }];
+}
+
+/** Adds a text track holding one text layer per entry. */
+export function addTextTrackWithClips(
+  spec: EditSpec,
+  trackId: string,
+  name: string,
+  entries: Array<{ text: string; start: number; end: number }>
+): EditSpec {
+  const tracks = spec.tracks ?? createDefaultTracks();
+  const order = Math.max(-1, ...tracks.filter((t) => t.type === 'text').map((t) => t.order)) + 1;
+  return {
+    ...spec,
+    tracks: [...tracks, { id: trackId, type: 'text', name, order }],
+    textClips: [
+      ...(spec.textClips ?? []),
+      ...entries.map(({ text, start, end }) => ({ id: newItemId(), trackId, mode: 'block' as const, text, start, end })),
+    ],
+  };
 }

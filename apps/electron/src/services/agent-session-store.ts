@@ -16,6 +16,8 @@ interface SessionsFile {
   resumeByUiSession: Record<string, string>;
   threads: Array<{ id: string; title: string; updatedAt: number; provider: ProviderKind }>;
   messagesByUiSession: Record<string, unknown[]>;
+  /** Never saved. The file exists but could not be read, so these chats are not in it. */
+  unreadable?: true;
 }
 
 const emptyFile = (): SessionsFile => ({ version: 1, resumeByUiSession: {}, threads: [], messagesByUiSession: {} });
@@ -30,10 +32,11 @@ async function read(workspaceFolder: string | null): Promise<SessionsFile> {
   if (!file) return emptyFile();
   try {
     const parsed = JSON.parse(await fs.readFile(file, 'utf-8')) as Partial<SessionsFile>;
-    return parsed.version === 1 ? { ...emptyFile(), ...parsed, version: 1 } : emptyFile();
-  } catch {
-    return emptyFile();
+    if (parsed.version === 1) return { ...emptyFile(), ...parsed, version: 1 };
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return emptyFile();
   }
+  return { ...emptyFile(), unreadable: true };
 }
 
 /** One change at a time: two at once would each write back a file without the other's change. */
@@ -43,6 +46,11 @@ function update(workspaceFolder: string | null, change: (data: SessionsFile) => 
   if (!file) return Promise.resolve();
   const next = writing.then(async () => {
     const data = await read(workspaceFolder);
+    if (data.unreadable) {
+      // Damaged, or from a newer SAM: keep a copy, because the write below replaces it.
+      await fs.copyFile(file, file.replace(/\.json$/, `.${Date.now()}.bak.json`));
+      delete data.unreadable;
+    }
     change(data);
     await fs.mkdir(path.dirname(file), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;

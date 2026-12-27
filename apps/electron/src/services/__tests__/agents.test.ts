@@ -230,6 +230,17 @@ describe('finding and starting agents', () => {
     expect((await rewindChat(dir, 'a', 0, '')).items).toEqual([]);
     expect(await getResumePoint(dir, 'a')).toBeUndefined();
   });
+
+  it('sets a damaged file aside before saving over it', async () => {
+    const sam = path.join(dir, '.sam');
+    fs.mkdirSync(sam, { recursive: true });
+    fs.writeFileSync(path.join(sam, 'agent-sessions.json'), '{ cut off');
+    await saveTurn(dir, 'claude', 'a', [{ kind: 'user', text: 'first' }], undefined);
+    const [backup, ...rest] = fs.readdirSync(sam).filter((name) => name.endsWith('.bak.json'));
+    expect(rest).toEqual([]);
+    expect(fs.readFileSync(path.join(sam, backup!), 'utf-8')).toBe('{ cut off');
+    expect(fs.readFileSync(path.join(sam, 'agent-sessions.json'), 'utf-8')).not.toContain('unreadable');
+  });
 });
 
 describe('what the agent is told', () => {

@@ -22163,32 +22163,48 @@ var StdioServerTransport = class {
   }
 };
 
-// src/sam-mcp-server.ts
-var BRIDGE = process.env.SAM_BRIDGE_URL ?? "http://127.0.0.1:7824";
-async function bridgeFetch(path, init) {
-  let res;
-  try {
-    res = await fetch(`${BRIDGE}${path}`, {
-      ...init,
-      headers: { "Content-Type": "application/json", ...init?.headers }
-    });
-  } catch {
-    throw new Error(
-      `SAM editor is not reachable at ${BRIDGE}. Please open SAM and load a project first.`
-    );
+// ../../apps/electron/src/mcp/compact-timeline.ts
+var DEFAULTS = { mediaType: "video", volume: 1, speed: 1, muted: false, locked: false, hidden: false };
+function compactTimeline(json) {
+  const { spec, ...rest } = JSON.parse(json);
+  if (!spec) return json;
+  const files = /* @__PURE__ */ new Map();
+  const shorten = (item) => {
+    const out = {};
+    for (const [key, value] of Object.entries(item)) {
+      if (value === null || value === void 0 || DEFAULTS[key] === value) continue;
+      if (typeof value === "string" && /^(videoPath|audioPath)$/.test(key)) {
+        if (!files.has(value)) files.set(value, `file${files.size + 1}`);
+        out.file = files.get(value);
+      } else {
+        out[key] = value;
+      }
+    }
+    return out;
+  };
+  const lines = [];
+  for (const [key, value] of Object.entries(spec)) {
+    if (!Array.isArray(value)) {
+      lines.push(`${JSON.stringify(key)}: ${JSON.stringify(value)}`);
+    } else if (value.length > 0) {
+      lines.push(`${JSON.stringify(key)}: [
+${value.map((v) => JSON.stringify(shorten(v))).join(",\n")}
+]`);
+    }
   }
-  const text = await res.text();
-  if (!res.ok) throw new Error(`Bridge ${res.status}: ${text}`);
-  return text;
+  const names = Object.fromEntries([...files].map(([path, name]) => [name, path]));
+  const extra = Object.entries(rest).map(([k, v]) => `${JSON.stringify(k)}: ${JSON.stringify(v)}`);
+  return `{
+${[`"files": ${JSON.stringify(names)}`, ...extra, ...lines].join(",\n")}
+}`;
 }
-function bridgeResult(text) {
-  return { content: [{ type: "text", text }] };
-}
+
+// ../../apps/electron/src/mcp/tools.ts
 var TOOLS = [
-  // ─── Timeline queries ───────────────────────────────────────────────────
+  // ─── Timeline queries ────────────────────────────────────────────────────
   {
     name: "get_timeline",
-    description: "Get full timeline state: tracks (video/audio/text), clips (each has trackId, timelineStart, start, end, videoPath), audioClips, textClips. Call this before any mutation to pick correct trackIds.",
+    description: "Get full timeline state: tracks (video/audio/text), clips (each has trackId, timelineStart, start, end, file), audioClips, textClips. `files` gives the full path behind each file name; tools that take a path need that full path. Volume 1, speed 1 and empty lists are left out. Call this before any mutation to pick correct trackIds.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false }
   },
   {
@@ -22201,9 +22217,7 @@ var TOOLS = [
     description: "Get one clip by id (video or audio). Response includes kind and the clip object.",
     inputSchema: {
       type: "object",
-      properties: {
-        clipId: { type: "string", description: "Clip id from timeline state" }
-      },
+      properties: { clipId: { type: "string", description: "Clip id from timeline state" } },
       required: ["clipId"],
       additionalProperties: false
     }
@@ -22226,27 +22240,23 @@ var TOOLS = [
     description: "Return all audio clips on the timeline (paths, timing, volume, fades, linked video).",
     inputSchema: { type: "object", properties: {}, additionalProperties: false }
   },
-  // ─── Search / Perception ────────────────────────────────────────────────
+  // ─── Search / Perception ─────────────────────────────────────────────────
   {
     name: "search_local_assets",
     description: "Search the workspace for video/audio files by keyword. Returns matching asset paths.",
     inputSchema: {
       type: "object",
-      properties: {
-        query: { type: "string", description: "Search keywords" }
-      },
+      properties: { query: { type: "string", description: "Search keywords" } },
       required: ["query"],
       additionalProperties: false
     }
   },
   {
     name: "get_transcript",
-    description: "Get stored transcript segments for a video file path (from library index). Returns timed segments with text.",
+    description: "Get stored transcript segments for a video file path. Returns timed segments with text.",
     inputSchema: {
       type: "object",
-      properties: {
-        path: { type: "string", description: "Absolute path to the video file" }
-      },
+      properties: { path: { type: "string", description: "Absolute path to the video file" } },
       required: ["path"],
       additionalProperties: false
     }
@@ -22256,9 +22266,7 @@ var TOOLS = [
     description: "Get transcript segments for the file referenced by a timeline clip id.",
     inputSchema: {
       type: "object",
-      properties: {
-        clipId: { type: "string", description: "Video or audio clip id" }
-      },
+      properties: { clipId: { type: "string", description: "Video or audio clip id" } },
       required: ["clipId"],
       additionalProperties: false
     }
@@ -22268,35 +22276,31 @@ var TOOLS = [
     description: "Search indexed assets by phrase; returns matching transcript segments for relevant videos.",
     inputSchema: {
       type: "object",
-      properties: {
-        query: { type: "string", description: "Phrase to search for in transcripts / indexed text" }
-      },
+      properties: { query: { type: "string", description: "Phrase to search for" } },
       required: ["query"],
       additionalProperties: false
     }
   },
   {
     name: "get_media_info",
-    description: "Run ffprobe on a media file; returns JSON with format and stream metadata (duration, resolution, codecs).",
+    description: "Run ffprobe on a media file; returns JSON with format and stream metadata.",
     inputSchema: {
       type: "object",
-      properties: {
-        path: { type: "string", description: "Absolute path to video or audio file" }
-      },
+      properties: { path: { type: "string", description: "Absolute path to video or audio file" } },
       required: ["path"],
       additionalProperties: false
     }
   },
   {
     name: "find_silent_sections",
-    description: "Detect silent regions in a media file using ffmpeg silencedetect (read-only inspection). Use remove_silence to detect AND apply cuts.",
+    description: "Detect silent regions in a media file using ffmpeg silencedetect (read-only). Use remove_silence to detect AND apply cuts.",
     inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "Absolute path to the video or audio file" },
         clipId: { type: "string", description: "Timeline clip id (alternative to path)" },
         minSilenceDuration: { type: "number", description: "Minimum silence length in seconds (default 0.5)" },
-        noiseThresholdDb: { type: "number", description: "dB threshold below which audio is silence (default -50)" }
+        noiseThresholdDb: { type: "number", description: "Peak level under which sound counts as silence, dB. Leave out: it is set from this recording." }
       },
       additionalProperties: false
     }
@@ -22306,21 +22310,17 @@ var TOOLS = [
     description: "Fetch and extract text from a URL (articles, web pages).",
     inputSchema: {
       type: "object",
-      properties: {
-        url: { type: "string", description: "URL to fetch" }
-      },
+      properties: { url: { type: "string", description: "URL to fetch" } },
       required: ["url"],
       additionalProperties: false
     }
   },
   {
     name: "search_web",
-    description: "Search the web for research (b-roll ideas, facts). Requires TAVILY_API_KEY env var.",
+    description: "Search the web for research. Requires TAVILY_API_KEY env var.",
     inputSchema: {
       type: "object",
-      properties: {
-        query: { type: "string", description: "Search query" }
-      },
+      properties: { query: { type: "string", description: "Search query" } },
       required: ["query"],
       additionalProperties: false
     }
@@ -22328,15 +22328,15 @@ var TOOLS = [
   // ─── Clip mutations ──────────────────────────────────────────────────────
   {
     name: "add_clip",
-    description: 'Add a video or image clip to a video track. Call get_timeline first to pick a trackId where type === "video". timelineStart is where the clip begins on the timeline (seconds); omit to append after the last clip.',
+    description: 'Add a video or image clip to a video track. Call get_timeline first to pick a trackId where type === "video". timelineStart omitted = append.',
     inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "Absolute path to the video or image file" },
         start: { type: "number", description: "Trim: start time in source file (seconds)" },
         end: { type: "number", description: "Trim: end time in source file (seconds)" },
-        trackId: { type: "string", description: 'Video track id from spec.tracks (type "video")' },
-        timelineStart: { type: "number", description: "Position on the timeline (seconds). Omit to append." }
+        trackId: { type: "string", description: 'Video track id (type "video")' },
+        timelineStart: { type: "number", description: "Position on the timeline (seconds)" }
       },
       required: ["path"],
       additionalProperties: false
@@ -22344,12 +22344,12 @@ var TOOLS = [
   },
   {
     name: "add_audio_clip",
-    description: 'Add an audio clip to an audio track. start/end are absolute timeline seconds. Call get_timeline first and pick a trackId where type === "audio".',
+    description: "Add an audio clip to an audio track. start/end are absolute timeline seconds.",
     inputSchema: {
       type: "object",
       properties: {
         path: { type: "string", description: "Absolute path to the audio file" },
-        trackId: { type: "string", description: 'Audio track id from spec.tracks (type "audio")' },
+        trackId: { type: "string", description: 'Audio track id (type "audio")' },
         start: { type: "number", description: "Timeline start time (seconds)" },
         end: { type: "number", description: "Timeline end time (seconds)" }
       },
@@ -22359,13 +22359,28 @@ var TOOLS = [
   },
   {
     name: "delete_clip",
-    description: "Delete a video clip from the timeline by id.",
+    description: "Delete a video clip from the timeline by id. Set closeGap to close the space it leaves.",
     inputSchema: {
       type: "object",
       properties: {
-        clipId: { type: "string", description: "ID of the clip to delete" }
+        clipId: { type: "string", description: "Clip ID" },
+        closeGap: { type: "boolean", description: "Slide everything after the clip back so no hole is left (default false: the space stays empty). Never close a gap by moving the clips one by one." }
       },
       required: ["clipId"],
+      additionalProperties: false
+    }
+  },
+  {
+    name: "remove_range",
+    description: 'Cut a stretch of time out of the whole timeline in one step: splits what crosses its edges, removes everything between them on every unlocked track, and slides the rest back so no gap is left. Use it for "cut from 0:12 to 0:15"; no split, delete or move calls are needed.',
+    inputSchema: {
+      type: "object",
+      properties: {
+        start: { type: "number", description: "Timeline seconds where the cut starts" },
+        end: { type: "number", description: "Timeline seconds where the cut ends" },
+        closeGap: { type: "boolean", description: "Slide everything after it back (default true). false leaves the space empty." }
+      },
+      required: ["start", "end"],
       additionalProperties: false
     }
   },
@@ -22385,7 +22400,7 @@ var TOOLS = [
   },
   {
     name: "move_clip",
-    description: "Move a clip along the timeline (when it plays). Does NOT change canvas position \u2014 use update_clip for previewX/Y/Scale.",
+    description: "Move a clip along the timeline (when it plays). Does NOT change canvas position.",
     inputSchema: {
       type: "object",
       properties: {
@@ -22399,12 +22414,10 @@ var TOOLS = [
   },
   {
     name: "split_at_time",
-    description: "Split the clip under the playhead at the given timeline time (seconds).",
+    description: "Split the clip at the given timeline time (seconds).",
     inputSchema: {
       type: "object",
-      properties: {
-        time: { type: "number", description: "Timeline time in seconds to split at" }
-      },
+      properties: { time: { type: "number", description: "Timeline time in seconds to split at" } },
       required: ["time"],
       additionalProperties: false
     }
@@ -22426,16 +22439,12 @@ var TOOLS = [
   },
   {
     name: "update_clip",
-    description: "Partial update to a video or image clip. Settable fields: timelineStart, trackId, start, end, speed, mediaType, previewX, previewY, previewScale, crop, colorGrade, outTransition.",
+    description: "Partial update to a video or image clip. Fields: timelineStart, trackId, start, end, speed, previewX, previewY, previewScale, crop, colorGrade, outTransition.",
     inputSchema: {
       type: "object",
       properties: {
         clipId: { type: "string", description: "Video or image clip id" },
-        updates: {
-          type: "object",
-          description: "Partial Clip fields to update",
-          additionalProperties: true
-        }
+        updates: { type: "object", description: "Partial Clip fields to update", additionalProperties: true }
       },
       required: ["clipId", "updates"],
       additionalProperties: false
@@ -22443,56 +22452,57 @@ var TOOLS = [
   },
   {
     name: "update_audio_clip",
-    description: "Partial update to an audio clip. Settable: start, end, volume, fadeInDuration, fadeOutDuration, trimBefore, trimAfter, linkedClipId, trackId.",
+    description: "Partial update to an audio clip. Fields: start, end, volume, fadeInDuration, fadeOutDuration, trimBefore, trimAfter, linkedClipId, trackId.",
     inputSchema: {
       type: "object",
       properties: {
         audioClipId: { type: "string", description: "Audio clip id" },
-        updates: {
-          type: "object",
-          description: "Partial AudioClip fields to update",
-          additionalProperties: true
-        }
+        updates: { type: "object", description: "Partial AudioClip fields", additionalProperties: true }
       },
       required: ["audioClipId", "updates"],
       additionalProperties: false
     }
   },
-  // ─── Text / Caption mutations ────────────────────────────────────────────
+  // ─── Text / Caption ──────────────────────────────────────────────────────
   {
     name: "add_text_clip",
-    description: 'Add a text clip to a text track. mode "block" shows full text for duration; "word_timed" shows one word at a time (provide words array). Call get_timeline first to get a text trackId.',
+    description: 'Add a text clip to a text track. mode "block" = full text for duration; "word_timed" = karaoke style. Use captionStyle for presets, textColor/highlightColor for custom colors.',
     inputSchema: {
       type: "object",
       properties: {
         text: { type: "string", description: "Text content" },
         start: { type: "number", description: "Start time in timeline seconds" },
         end: { type: "number", description: "End time in timeline seconds" },
-        mode: { type: "string", enum: ["block", "word_timed"], description: "Display mode" },
-        trackId: { type: "string", description: 'Text track id from spec.tracks (type "text")' },
+        mode: { type: "string", enum: ["block", "word_timed"] },
+        trackId: { type: "string", description: 'Text track id (type "text")' },
         words: {
           type: "array",
-          description: "For word_timed mode: [{text, start, end}] in timeline seconds",
           items: {
             type: "object",
-            properties: {
-              text: { type: "string" },
-              start: { type: "number" },
-              end: { type: "number" }
-            },
+            properties: { text: { type: "string" }, start: { type: "number" }, end: { type: "number" } },
             required: ["text", "start", "end"]
           }
         },
-        position: { type: "string", enum: ["top", "center", "bottom"], description: "Vertical position" },
-        align: { type: "string", enum: ["left", "center", "right"], description: "Horizontal alignment" },
-        fontSize: { type: "number", description: "Font size in pixels" },
+        position: { type: "string", enum: ["top", "center", "bottom"] },
+        align: { type: "string", enum: ["left", "center", "right"] },
+        fontSize: { type: "number", description: "Font size in pixels (default 48)" },
+        captionStyle: {
+          type: "string",
+          enum: ["default", "subtitles", "bubble", "minimal", "outline", "karaoke", "neon", "marker", "gradient", "glass", "sticker", "comic", "cinematic", "brand-bold", "gold-pop", "cta-pill", "vintage", "lower-third"],
+          description: "Visual style preset for the text clip"
+        },
+        textColor: { type: "string", description: 'Hex or CSS color override for text (e.g. "#ff0000"). Overrides preset color.' },
+        highlightColor: { type: "string", description: "Hex or CSS color override for background/highlight. Overrides preset background." },
+        fontFamilyId: { type: "string", description: "Built-in font stack id or project font id" },
+        previewX: { type: "number", description: "Horizontal center position 0\u2013100 (%). Default center." },
+        previewY: { type: "number", description: "Vertical center position 0\u2013100 (%). Default center." },
+        previewScale: { type: "number", description: "Uniform scale multiplier (1 = default size)" },
         animation: {
           type: "object",
-          description: "Optional Remotion entrance/exit animation",
           properties: {
             type: { type: "string", enum: ["fade", "slide-up", "slide-down", "scale", "typewriter"] },
-            durationFrames: { type: "number", description: "Entrance length in frames (30fps)" },
-            exitDurationFrames: { type: "number", description: "Exit length in frames (optional)" }
+            durationFrames: { type: "number" },
+            exitDurationFrames: { type: "number" }
           },
           required: ["type", "durationFrames"]
         }
@@ -22503,16 +22513,12 @@ var TOOLS = [
   },
   {
     name: "update_text_clip",
-    description: "Update a text clip: text, timing, position, style, captionStyle, animation.",
+    description: "Update a text clip. Supported update fields: text, start, end, mode, position, align, fontSize, captionStyle, textColor, highlightColor, fontFamilyId, previewX, previewY, previewScale, animation, words.",
     inputSchema: {
       type: "object",
       properties: {
-        textClipId: { type: "string", description: "ID of the text clip to update" },
-        updates: {
-          type: "object",
-          description: "Partial updates: text, start, end, mode, words, position, align, fontSize, x, y, captionStyle, animation",
-          additionalProperties: true
-        }
+        textClipId: { type: "string", description: "ID of the text clip" },
+        updates: { type: "object", additionalProperties: true, description: "Partial TextClip fields. Style fields: captionStyle, textColor, highlightColor, fontFamilyId, fontSize, align, position, previewX, previewY, previewScale, animation." }
       },
       required: ["textClipId", "updates"],
       additionalProperties: false
@@ -22523,22 +22529,31 @@ var TOOLS = [
     description: "Delete a text clip from the timeline.",
     inputSchema: {
       type: "object",
-      properties: {
-        textClipId: { type: "string", description: "ID of the text clip to delete" }
-      },
+      properties: { textClipId: { type: "string", description: "ID of the text clip" } },
       required: ["textClipId"],
       additionalProperties: false
     }
   },
   {
     name: "add_caption",
-    description: "Add a caption (subtitle-style text) at a timeline range.",
+    description: "Add a caption (subtitle-style text) at a timeline range. Supports style presets and custom colors.",
     inputSchema: {
       type: "object",
       properties: {
-        text: { type: "string", description: "Caption text" },
+        text: { type: "string" },
         start: { type: "number", description: "Start time in timeline seconds" },
-        end: { type: "number", description: "End time in timeline seconds" }
+        end: { type: "number", description: "End time in timeline seconds" },
+        position: { type: "string", enum: ["top", "center", "bottom"] },
+        align: { type: "string", enum: ["left", "center", "right"] },
+        fontSize: { type: "number", description: "Font size in pixels" },
+        captionStyle: {
+          type: "string",
+          enum: ["default", "subtitles", "bubble", "minimal", "outline", "karaoke", "neon", "marker", "gradient", "glass", "sticker", "comic", "cinematic", "brand-bold", "gold-pop", "cta-pill", "vintage", "lower-third"],
+          description: "Visual style preset"
+        },
+        textColor: { type: "string", description: "Hex or CSS color override for text" },
+        highlightColor: { type: "string", description: "Hex or CSS color override for background" },
+        fontFamilyId: { type: "string", description: "Font family id" }
       },
       required: ["text", "start", "end"],
       additionalProperties: false
@@ -22546,14 +22561,24 @@ var TOOLS = [
   },
   {
     name: "add_overlay",
-    description: "Add a title or lower-third overlay text at a timeline range.",
+    description: "Add a title or lower-third overlay text. Supports style presets and custom colors.",
     inputSchema: {
       type: "object",
       properties: {
-        type: { type: "string", enum: ["title", "lower-third"], description: "Overlay type" },
-        text: { type: "string", description: "Overlay text" },
-        start: { type: "number", description: "Start time in timeline seconds" },
-        end: { type: "number", description: "End time in timeline seconds" }
+        type: { type: "string", enum: ["title", "lower-third"] },
+        text: { type: "string" },
+        start: { type: "number" },
+        end: { type: "number" },
+        align: { type: "string", enum: ["left", "center", "right"] },
+        fontSize: { type: "number", description: "Font size in pixels" },
+        captionStyle: {
+          type: "string",
+          enum: ["default", "subtitles", "bubble", "minimal", "outline", "karaoke", "neon", "marker", "gradient", "glass", "sticker", "comic", "cinematic", "brand-bold", "gold-pop", "cta-pill", "vintage", "lower-third"],
+          description: "Visual style preset"
+        },
+        textColor: { type: "string", description: "Hex or CSS color override for text" },
+        highlightColor: { type: "string", description: "Hex or CSS color override for background" },
+        fontFamilyId: { type: "string", description: "Font family id" }
       },
       required: ["type", "text", "start", "end"],
       additionalProperties: false
@@ -22567,8 +22592,8 @@ var TOOLS = [
       type: "object",
       properties: {
         volume: { type: "number", description: "Volume 0\u20131" },
-        trackId: { type: "string", description: "Audio track id (mutually exclusive with audioClipId)" },
-        audioClipId: { type: "string", description: "Single audio clip id" }
+        trackId: { type: "string" },
+        audioClipId: { type: "string" }
       },
       required: ["volume"],
       additionalProperties: false
@@ -22576,12 +22601,12 @@ var TOOLS = [
   },
   {
     name: "set_track_muted",
-    description: "Mute or unmute a track (independent of volume).",
+    description: "Mute or unmute a track.",
     inputSchema: {
       type: "object",
       properties: {
-        trackId: { type: "string", description: "Track id" },
-        muted: { type: "boolean", description: "True to mute" }
+        trackId: { type: "string" },
+        muted: { type: "boolean" }
       },
       required: ["trackId", "muted"],
       additionalProperties: false
@@ -22593,8 +22618,8 @@ var TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        clipId: { type: "string", description: "Video clip id" },
-        speed: { type: "number", description: "Speed multiplier, must be > 0" }
+        clipId: { type: "string" },
+        speed: { type: "number", description: "Speed multiplier > 0" }
       },
       required: ["clipId", "speed"],
       additionalProperties: false
@@ -22606,9 +22631,9 @@ var TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        audioClipId: { type: "string", description: "Audio clip id" },
-        fadeInDuration: { type: "number", description: "Fade-in duration from clip start (seconds)" },
-        fadeOutDuration: { type: "number", description: "Fade-out duration before clip end (seconds)" }
+        audioClipId: { type: "string" },
+        fadeInDuration: { type: "number" },
+        fadeOutDuration: { type: "number" }
       },
       required: ["audioClipId"],
       additionalProperties: false
@@ -22620,9 +22645,9 @@ var TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        audioClipId: { type: "string", description: "Audio clip id" },
-        trimBefore: { type: "number", description: "Source trim start offset (seconds)" },
-        trimAfter: { type: "number", description: "Source trim end offset (seconds)" }
+        audioClipId: { type: "string" },
+        trimBefore: { type: "number" },
+        trimAfter: { type: "number" }
       },
       required: ["audioClipId"],
       additionalProperties: false
@@ -22630,13 +22655,13 @@ var TOOLS = [
   },
   {
     name: "remove_silence",
-    description: 'Detect and remove silent sections from a video clip in one step. Runs ffmpeg silencedetect, applies cuts to the timeline, and also handles linked audio clips. Use when the user asks to "remove silence", "cut out pauses", or "tighten the edit".',
+    description: "Detect and remove the silent sections of a video clip in one step, closing the gaps. Also handles linked audio clips. The silence level is set from the recording itself, so call it with the clip id alone first.",
     inputSchema: {
       type: "object",
       properties: {
         clipId: { type: "string", description: "Timeline video clip id" },
-        noiseThresholdDb: { type: "number", description: "dB threshold for silence (default -30)" },
-        minSilenceDuration: { type: "number", description: "Minimum silence length in seconds (default 0.5)" },
+        noiseThresholdDb: { type: "number", description: "Peak level under which sound counts as silence, dB. Leave out: it is set from this recording (between its room noise and its speech). Raise it (e.g. -25) if pauses are left, lower it if quiet words are cut." },
+        minSilenceDuration: { type: "number", description: "Min silence length in seconds (default 0.5)" },
         padding: { type: "number", description: "Seconds to keep around each cut edge (default 0.1)" }
       },
       required: ["clipId"],
@@ -22645,14 +22670,14 @@ var TOOLS = [
   },
   {
     name: "transcribe_clip",
-    description: "Transcribe speech in a video or audio file using local Whisper. Returns timed segments and full text. First run may download the Whisper model (~140 MB).",
+    description: "Transcribe speech in a video or audio file using local Whisper. Returns timed segments and full text.",
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "Absolute path to a video or audio file" },
-        clipStart: { type: "number", description: "Start time in seconds within the file (default 0)" },
-        clipEnd: { type: "number", description: "End time in seconds (exclusive); omit to transcribe to end" },
-        modelName: { type: "string", description: "Whisper GGML model name (e.g. ggml-base.en); omit for default" }
+        path: { type: "string", description: "Absolute path to video or audio file" },
+        clipStart: { type: "number" },
+        clipEnd: { type: "number" },
+        modelName: { type: "string" }
       },
       required: ["path"],
       additionalProperties: false
@@ -22660,12 +22685,12 @@ var TOOLS = [
   },
   {
     name: "extract_frame",
-    description: "Extract a single JPEG frame from a video at a given time (seconds). Saves to workspace downloads/frames. Returns the saved file path.",
+    description: "Extract a JPEG frame from a video at a given time. Saves to workspace downloads/frames.",
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "Absolute path to the video file" },
-        timeSeconds: { type: "number", description: "Time in seconds within the source file" }
+        path: { type: "string" },
+        timeSeconds: { type: "number" }
       },
       required: ["path", "timeSeconds"],
       additionalProperties: false
@@ -22673,14 +22698,14 @@ var TOOLS = [
   },
   {
     name: "extract_video_clip",
-    description: "Cut a time range from a source video (ffmpeg stream copy) and save a new file under workspace downloads/clips. Then use add_clip with the returned path.",
+    description: "Cut a time range from a source video (ffmpeg stream-copy) and save under workspace downloads/clips.",
     inputSchema: {
       type: "object",
       properties: {
-        path: { type: "string", description: "Absolute path to the source video file" },
-        startSeconds: { type: "number", description: "Start time in seconds (inclusive)" },
-        endSeconds: { type: "number", description: "End time in seconds (exclusive)" },
-        outputBasename: { type: "string", description: "Optional output filename without extension" }
+        path: { type: "string" },
+        startSeconds: { type: "number" },
+        endSeconds: { type: "number" },
+        outputBasename: { type: "string" }
       },
       required: ["path", "startSeconds", "endSeconds"],
       additionalProperties: false
@@ -22689,14 +22714,13 @@ var TOOLS = [
   // ─── Effects & Transitions ───────────────────────────────────────────────
   {
     name: "apply_color_grade",
-    description: "Apply color grade to a video clip. Fields: brightness (-1..1), contrast (0..2, default 1), saturation (0..2, default 1).",
+    description: "Apply color grade to a video clip. brightness (-1..1), contrast (0..2), saturation (0..2).",
     inputSchema: {
       type: "object",
       properties: {
-        clipId: { type: "string", description: "Video clip id" },
+        clipId: { type: "string" },
         colorGrade: {
           type: "object",
-          description: "Partial ColorGrade: brightness, contrast, saturation",
           properties: {
             brightness: { type: "number" },
             contrast: { type: "number" },
@@ -22711,16 +22735,16 @@ var TOOLS = [
   },
   {
     name: "set_transition",
-    description: "Set the outgoing transition from a clip to the next clip on the same track. Types: none, crossfade, fade, dissolve, slide_left, slide_right, slide_up, slide_down, wipe_left, wipe_right, wipe_up, wipe_down, zoom, rotate, flip. On a clip with nothing right after it, fade takes the picture to black over the last durationSeconds and the other types do nothing. The sound does not fade with it: fade the audio clip as well.",
+    description: "Set the outgoing transition from a clip to the next. Types: none, crossfade, fade, dissolve, slide_left/right/up/down, wipe_left/right/up/down, zoom, rotate, flip. On a clip with nothing right after it, fade takes the picture to black over the last durationSeconds and the other types do nothing. The sound does not fade with it: fade the audio clip as well.",
     inputSchema: {
       type: "object",
       properties: {
-        clipId: { type: "string", description: "Video clip id" },
+        clipId: { type: "string" },
         transition: {
           type: "object",
           properties: {
-            type: { type: "string", description: "Transition type (see description for options)" },
-            durationSeconds: { type: "number", description: "Transition duration in seconds" }
+            type: { type: "string" },
+            durationSeconds: { type: "number" }
           },
           required: ["type"],
           additionalProperties: false
@@ -22737,8 +22761,8 @@ var TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        type: { type: "string", enum: ["video", "audio", "text"], description: "Track type" },
-        name: { type: "string", description: "Optional display name" }
+        type: { type: "string", enum: ["video", "audio", "text"] },
+        name: { type: "string" }
       },
       required: ["type"],
       additionalProperties: false
@@ -22746,28 +22770,22 @@ var TOOLS = [
   },
   {
     name: "delete_track",
-    description: "Delete a track and all its clips. Cannot delete the last video, audio, or text track.",
+    description: "Delete a track and all its clips. Cannot delete the last track of any type.",
     inputSchema: {
       type: "object",
-      properties: {
-        trackId: { type: "string", description: "Track id from spec.tracks" }
-      },
+      properties: { trackId: { type: "string" } },
       required: ["trackId"],
       additionalProperties: false
     }
   },
   {
     name: "update_track",
-    description: "Partial update to a track: name, hidden, locked, muted, volume (audio tracks).",
+    description: "Partial update to a track: name, hidden, locked, muted, volume.",
     inputSchema: {
       type: "object",
       properties: {
-        trackId: { type: "string", description: "Track id" },
-        updates: {
-          type: "object",
-          description: "Partial Track fields: name, hidden, locked, muted, volume",
-          additionalProperties: true
-        }
+        trackId: { type: "string" },
+        updates: { type: "object", additionalProperties: true }
       },
       required: ["trackId", "updates"],
       additionalProperties: false
@@ -22775,55 +22793,48 @@ var TOOLS = [
   },
   {
     name: "reorder_track",
-    description: "Move a track up or down in the visual stacking order.",
+    description: 'Move a track up or down in the timeline. "up" moves it earlier in the list (higher stacking priority for video tracks); "down" moves it later. Call get_timeline first to get trackId values.',
     inputSchema: {
       type: "object",
       properties: {
-        trackId: { type: "string", description: "Track ID" },
-        direction: { type: "string", enum: ["up", "down"], description: "Move track up or down in the stack" }
+        trackId: { type: "string" },
+        direction: { type: "string", enum: ["up", "down"] }
       },
       required: ["trackId", "direction"],
       additionalProperties: false
     }
   },
-  // ─── Navigation ──────────────────────────────────────────────────────────
+  // ─── Navigation & Utility ────────────────────────────────────────────────
   {
     name: "seek_to",
     description: "Move the playhead to a specific time (seconds).",
     inputSchema: {
       type: "object",
-      properties: {
-        time: { type: "number", description: "Time in seconds to seek to" }
-      },
+      properties: { time: { type: "number" } },
       required: ["time"],
       additionalProperties: false
     }
   },
   {
     name: "set_in_point",
-    description: "Set the in point (trim start) at the given timeline time.",
+    description: "Set the in point at the given timeline time.",
     inputSchema: {
       type: "object",
-      properties: {
-        time: { type: "number", description: "Time in seconds" }
-      },
+      properties: { time: { type: "number" } },
       required: ["time"],
       additionalProperties: false
     }
   },
   {
     name: "set_out_point",
-    description: "Set the out point (trim end) at the given timeline time.",
+    description: "Set the out point at the given timeline time.",
     inputSchema: {
       type: "object",
-      properties: {
-        time: { type: "number", description: "Time in seconds" }
-      },
+      properties: { time: { type: "number" } },
       required: ["time"],
       additionalProperties: false
     }
   },
-  // ─── Utility ─────────────────────────────────────────────────────────────
   {
     name: "set_aspect_ratio",
     description: "Set the shape of the whole video: 16:9 (wide), 9:16 (vertical) or 1:1 (square). Clips keep their size and position, so check the framing afterwards.",
@@ -22836,18 +22847,17 @@ var TOOLS = [
   },
   {
     name: "undo",
-    description: "Undo the last timeline change applied by the agent (one step).",
+    description: "Undo the last timeline change applied by the agent.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false }
   },
   {
     name: "batch_edit",
-    description: "Run multiple bridge edit operations sequentially in one call. Each operation specifies a bridge path and optional JSON body string. More efficient than individual calls when making several related edits.",
+    description: "Run multiple bridge edit operations sequentially in one call.",
     inputSchema: {
       type: "object",
       properties: {
         operations: {
           type: "array",
-          description: "Ordered list of operations to run sequentially",
           items: {
             type: "object",
             properties: {
@@ -22864,119 +22874,50 @@ var TOOLS = [
     }
   }
 ];
-async function executeTool(name, args) {
-  switch (name) {
-    // Queries (GET)
-    case "get_timeline":
-      return bridgeFetch("/api/timeline");
-    case "get_editor_context":
-      return bridgeFetch("/api/editor-context");
-    case "get_clip_details":
-      return bridgeFetch(`/api/clip-details?clipId=${encodeURIComponent(args.clipId)}`);
-    case "get_clips_in_range":
-      return bridgeFetch(
-        `/api/clips-in-range?start=${encodeURIComponent(String(args.start))}&end=${encodeURIComponent(String(args.end))}`
-      );
-    case "get_audio_clips":
-      return bridgeFetch("/api/audio-clips");
-    case "get_transcript":
-      return bridgeFetch(`/api/transcript?path=${encodeURIComponent(args.path)}`);
-    case "get_clip_transcript":
-      return bridgeFetch(`/api/clip-transcript?clipId=${encodeURIComponent(args.clipId)}`);
-    case "search_transcript":
-      return bridgeFetch(`/api/search-transcript?query=${encodeURIComponent(args.query)}`);
-    case "get_media_info":
-      return bridgeFetch(`/api/media-info?path=${encodeURIComponent(args.path)}`);
-    case "search_local_assets":
-      return bridgeFetch(`/api/search-assets?query=${encodeURIComponent(args.query)}`);
-    // Search / web
-    case "fetch_url":
-      return bridgeFetch("/api/fetch-url", { method: "POST", body: JSON.stringify(args) });
-    case "search_web":
-      return bridgeFetch("/api/search-web", { method: "POST", body: JSON.stringify(args) });
-    // Media processing
-    case "find_silent_sections":
-      return bridgeFetch("/api/find-silent-sections", { method: "POST", body: JSON.stringify(args) });
-    case "transcribe_clip":
-      return bridgeFetch("/api/transcribe", { method: "POST", body: JSON.stringify(args) });
-    case "extract_frame":
-      return bridgeFetch("/api/extract-frame", { method: "POST", body: JSON.stringify(args) });
-    case "extract_video_clip":
-      return bridgeFetch("/api/extract-video-clip", { method: "POST", body: JSON.stringify(args) });
-    // Clip mutations
-    case "add_clip":
-      return bridgeFetch("/api/add-clip", { method: "POST", body: JSON.stringify(args) });
-    case "add_audio_clip":
-      return bridgeFetch("/api/add-audio-clip", { method: "POST", body: JSON.stringify(args) });
-    case "delete_clip":
-      return bridgeFetch("/api/delete-clip", { method: "POST", body: JSON.stringify(args) });
-    case "trim_clip":
-      return bridgeFetch("/api/trim-clip", { method: "POST", body: JSON.stringify(args) });
-    case "move_clip":
-      return bridgeFetch("/api/move-clip", { method: "POST", body: JSON.stringify(args) });
-    case "split_at_time":
-      return bridgeFetch("/api/split-at-time", { method: "POST", body: JSON.stringify(args) });
-    case "replace_clip":
-      return bridgeFetch("/api/replace-clip", { method: "POST", body: JSON.stringify(args) });
-    case "update_clip":
-      return bridgeFetch("/api/update-clip", { method: "POST", body: JSON.stringify(args) });
-    case "update_audio_clip":
-      return bridgeFetch("/api/update-audio-clip", { method: "POST", body: JSON.stringify(args) });
-    // Text / Caption
-    case "add_text_clip":
-      return bridgeFetch("/api/add-text-clip", { method: "POST", body: JSON.stringify(args) });
-    case "update_text_clip":
-      return bridgeFetch("/api/update-text-clip", { method: "POST", body: JSON.stringify(args) });
-    case "delete_text_clip":
-      return bridgeFetch("/api/delete-text-clip", { method: "POST", body: JSON.stringify(args) });
-    case "add_caption":
-      return bridgeFetch("/api/add-caption", { method: "POST", body: JSON.stringify(args) });
-    case "add_overlay":
-      return bridgeFetch("/api/add-overlay", { method: "POST", body: JSON.stringify(args) });
-    // Audio
-    case "set_volume":
-      return bridgeFetch("/api/set-volume", { method: "POST", body: JSON.stringify(args) });
-    case "set_track_muted":
-      return bridgeFetch("/api/set-track-muted", { method: "POST", body: JSON.stringify(args) });
-    case "set_clip_speed":
-      return bridgeFetch("/api/set-clip-speed", { method: "POST", body: JSON.stringify(args) });
-    case "set_audio_fade":
-      return bridgeFetch("/api/set-audio-fade", { method: "POST", body: JSON.stringify(args) });
-    case "trim_audio_clip":
-      return bridgeFetch("/api/trim-audio-clip", { method: "POST", body: JSON.stringify(args) });
-    case "remove_silence":
-      return bridgeFetch("/api/remove-silence", { method: "POST", body: JSON.stringify(args) });
-    // Effects & Transitions
-    case "apply_color_grade":
-      return bridgeFetch("/api/apply-color-grade", { method: "POST", body: JSON.stringify(args) });
-    case "set_transition":
-      return bridgeFetch("/api/set-transition", { method: "POST", body: JSON.stringify(args) });
-    // Tracks
-    case "add_track":
-      return bridgeFetch("/api/add-track", { method: "POST", body: JSON.stringify(args) });
-    case "delete_track":
-      return bridgeFetch("/api/delete-track", { method: "POST", body: JSON.stringify(args) });
-    case "update_track":
-      return bridgeFetch("/api/update-track", { method: "POST", body: JSON.stringify(args) });
-    case "reorder_track":
-      return bridgeFetch("/api/reorder-track", { method: "POST", body: JSON.stringify(args) });
-    // Navigation
-    case "seek_to":
-      return bridgeFetch("/api/seek-to", { method: "POST", body: JSON.stringify(args) });
-    case "set_aspect_ratio":
-      return bridgeFetch("/api/set-aspect-ratio", { method: "POST", body: JSON.stringify(args) });
-    case "set_in_point":
-      return bridgeFetch("/api/set-in-point", { method: "POST", body: JSON.stringify(args) });
-    case "set_out_point":
-      return bridgeFetch("/api/set-out-point", { method: "POST", body: JSON.stringify(args) });
-    // Utility
-    case "undo":
-      return bridgeFetch("/api/undo", { method: "POST", body: "{}" });
-    case "batch_edit":
-      return bridgeFetch("/api/batch-edit", { method: "POST", body: JSON.stringify(args) });
-    default:
-      throw new Error(`Unknown tool: ${name}`);
+var GET_TOOLS = {
+  get_timeline: { path: "/api/timeline", params: [] },
+  get_editor_context: { path: "/api/editor-context", params: [] },
+  get_clip_details: { path: "/api/clip-details", params: ["clipId"] },
+  get_clips_in_range: { path: "/api/clips-in-range", params: ["start", "end"] },
+  get_audio_clips: { path: "/api/audio-clips", params: [] },
+  get_transcript: { path: "/api/transcript", params: ["path"] },
+  get_clip_transcript: { path: "/api/clip-transcript", params: ["clipId"] },
+  search_transcript: { path: "/api/search-transcript", params: ["query"] },
+  get_media_info: { path: "/api/media-info", params: ["path"] },
+  search_local_assets: { path: "/api/search-assets", params: ["query"] }
+};
+var POST_PATHS = { transcribe_clip: "/api/transcribe" };
+async function executeTool(name, args, bridgeFetch2) {
+  if (!TOOLS.some((t) => t.name === name)) throw new Error(`Unknown tool: ${name}`);
+  const get = GET_TOOLS[name];
+  if (!get) {
+    const path = POST_PATHS[name] ?? `/api/${name.replace(/_/g, "-")}`;
+    return bridgeFetch2(path, { method: "POST", body: JSON.stringify(args) });
   }
+  const missing = get.params.filter((key) => args[key] == null);
+  if (missing.length) throw new Error(`${name} needs ${missing.join(" and ")}`);
+  const query = get.params.map((key) => `${key}=${encodeURIComponent(String(args[key]))}`).join("&");
+  const text = await bridgeFetch2(query ? `${get.path}?${query}` : get.path);
+  return name === "get_timeline" ? compactTimeline(text) : text;
+}
+
+// src/sam-mcp-server.ts
+var BRIDGE = process.env.SAM_BRIDGE_URL ?? "http://127.0.0.1:7824";
+async function bridgeFetch(path, init) {
+  let res;
+  try {
+    res = await fetch(`${BRIDGE}${path}`, {
+      ...init,
+      headers: { "Content-Type": "application/json", ...init?.headers }
+    });
+  } catch {
+    throw new Error(
+      `SAM editor is not reachable at ${BRIDGE}. Please open SAM and load a project first.`
+    );
+  }
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Bridge ${res.status}: ${text}`);
+  return text;
 }
 var server = new Server(
   { name: "sam-editor", version: "1.0.0" },
@@ -22986,8 +22927,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   const { name, arguments: args = {} } = request.params;
   try {
-    const result = await executeTool(name, args);
-    return bridgeResult(result);
+    const result = await executeTool(name, args, bridgeFetch);
+    return { content: [{ type: "text", text: result }] };
   } catch (err) {
     return {
       content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }],

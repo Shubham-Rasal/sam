@@ -160,7 +160,7 @@ class Film:
     def tag_css(self, bg=None, fg=None, size=34):
         """Inline style for a label block in the style (bordered, square or rounded)."""
         S = self.S
-        return (f'display:inline-block;background:{bg or S["accent"]};color:{fg or S["ink"]};border:{S["border"] if S["border"] != "0" else "0"};'
+        return (f'display:inline-block;background:{bg or S["accent"]};color:{fg or S["ink"]};border:{S["border"]};'
                 f'border-radius:{S["radius"] // 2}px;padding:8px 18px;font:400 {size}px/1 {S["display"]};letter-spacing:.04em')
 
     def _auto(self, kind, t, vol):
@@ -241,7 +241,7 @@ class Film:
 
     def _tag(self, text, bg=None, fg=None, size=34):
         S = self.S
-        return (f'<span style="display:inline-block;background:{bg or S["accent"]};color:{fg or S["ink"]};border:{S["border"] if S["border"] != "0" else "0"};'
+        return (f'<span style="display:inline-block;background:{bg or S["accent"]};color:{fg or S["ink"]};border:{S["border"]};'
                 f'border-radius:{S["radius"] // 2}px;padding:10px 20px;font:400 {size}px/1 {S["display"]};letter-spacing:.04em">{esc(text)}</span>')
 
     # ------------------------------------------------------------ scene types
@@ -279,7 +279,7 @@ class Film:
         else:
             shown, tl = esc(f'{prefix}{value}{suffix}'), []
         inner = f"""<div style="position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:26px">
-  <div id="{sid}-v" style="font:400 230px/1 {S['display']};color:{fg};-webkit-text-stroke:{'0' if self.style == 'edge' else '0'};letter-spacing:-.02em">{shown}</div>
+  <div id="{sid}-v" style="font:400 230px/1 {S['display']};color:{fg};-webkit-text-stroke:0;letter-spacing:-.02em">{shown}</div>
   <div id="{sid}-l">{self._tag(label, S['accent'], S['ink'], 48)}</div>
 </div>"""
         tl = [self._slam(f'#{sid}-v', 0.1, 'scale'), self._slam(f'#{sid}-l', 0.55, 'y', 60)] + tl
@@ -291,7 +291,7 @@ class Film:
         S = self.S
         e = self.hold(s, e or (items[-1][1] + 1.2), title + ' ' + ' '.join(t for t, _ in items))
         rows = ''.join(f'<div id="{sid}-i{k}" style="display:flex;gap:18px;align-items:center;margin-top:18px">'
-                       f'<span style="flex:none;width:44px;height:44px;background:{S["accent"]};border:{S["border"] if S["border"] != "0" else "0"};'
+                       f'<span style="flex:none;width:44px;height:44px;background:{S["accent"]};border:{S["border"]};'
                        f'border-radius:{S["radius"] // 2}px;font:400 26px/44px {S["display"]};text-align:center;color:{S["ink"]}">{k + 1}</span>'
                        f'<span style="font:800 {40 if side else 52}px/1.15 {S["body"]}">{esc(t)}</span></div>' for k, (t, _) in enumerate(items))
         head = f'<div id="{sid}-h" style="font:400 {44 if side else 72}px/1 {S["display"]};text-transform:uppercase;margin-bottom:8px">{esc(title)}</div>'
@@ -315,7 +315,7 @@ class Film:
         for k, (label, v, t) in enumerate(bars):
             rows += (f'<div style="display:flex;align-items:center;gap:24px;margin-top:34px"><div style="width:330px;font:800 40px/1.1 {S["body"]};color:{fg}">{esc(label)}</div>'
                      f'<div style="flex:1;height:84px;position:relative"><div id="{sid}-b{k}" style="position:absolute;left:0;top:0;bottom:0;width:{100 * v / top:.1f}%;'
-                     f'background:{cols[k % len(cols)]};border:{S["border"] if S["border"] != "0" else "0"};border-radius:{S["radius"] // 2}px;transform-origin:0 50%"></div></div></div>')
+                     f'background:{cols[k % len(cols)]};border:{S["border"]};border-radius:{S["radius"] // 2}px;transform-origin:0 50%"></div></div></div>')
             tl.append(f'tl.fromTo("#{sid}-b{k}", {{scaleX: 0}}, {{scaleX: 1, duration: 0.9, ease: "power3.out"}}, {max(0.35, (t - s) if t else 0.35 + 0.25 * k):.2f});')
         inner = f'<div style="position:absolute;left:180px;right:180px;top:200px"><div id="{sid}-h" style="font:400 76px/1 {S["display"]};color:{fg};text-transform:uppercase">{esc(title)}</div>{rows}</div>'
         self._full(sid, s, e, inner, tl, sweep='left')

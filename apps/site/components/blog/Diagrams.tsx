@@ -73,7 +73,7 @@ export function Timeline({ tracks, length, caption, unit = " s" }: {
 
 /** A bar chart. Say where the numbers come from in `source`. */
 export function Bars({ rows, prefix = "", unit = "", caption, source }: { rows: { label: string; value: number; strong?: boolean }[]; prefix?: string; unit?: string; caption: string; source?: string }) {
-  const max = Math.max(...rows.map((r) => r.value));
+  const max = Math.max(...rows.map((r) => r.value), 0) || 1;
   return (
     <Figure className="b-bars" caption={source ? `${caption} Source: ${source}` : caption}>
       <dl>

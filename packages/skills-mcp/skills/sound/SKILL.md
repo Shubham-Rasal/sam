@@ -50,12 +50,19 @@ scene; `f.sfx('work/sfx/whoosh-short.mp3', t - 0.05, 0.25)` adds one by hand.
 
 ## Music
 
-A bed under a talking video sits 18-24 dB below the voice (HyperFrames `data-volume` about 0.06-0.1), starts on
-the hook's last word or after the first card, and ends on a beat at the last line. Pick instrumental only. For
-long videos change track or energy at chapter breaks.
+`add_music` lays a bed under a finished video: `under_db` 28 by default, measured on the loudest part of the track,
+the picture untouched. Do not mix by hand and do not go under 25 unless the person asks for louder music: beds at
+18-24 dB have come back as "too loud" again and again. Say the number when you show it ("the music is 28 dB under
+your voice"), and that it was measured, not heard. "Lower" is 6 dB more; asked a second time, offer a version
+without music. Keep the video without music: every new level starts from it.
+
+Placed inside a composition instead, call `measure_loudness` with the track and `voice`: it gives the
+`data-volume`. Pick instrumental only, start on the hook's last word or after the first card, end at the last line.
+For long videos change track or energy at chapter breaks.
 
 ## Loudness
 
 `cut_video` normalises the voice to -14 LUFS. After the final render, `measure_loudness`: -14 ±1 LUFS
 integrated and true peak at or under -1 dBFS is right for YouTube, Instagram and TikTok. If effects made it
-peak, lower their volumes, not the voice. `export_for` re-normalises for each platform.
+peak, lower their volumes, not the voice. A mono file is measured as it plays (from both speakers), so a mono voice
+normalised with `loudnorm` needs `dual_mono=true` to land on -14. `export_for` re-normalises for each platform.

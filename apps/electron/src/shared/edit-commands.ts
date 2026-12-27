@@ -8,6 +8,7 @@ export const BRIDGE_EDIT_ROUTES: Record<string, string> = {
   '/api/add-clip': 'add_clip',
   '/api/add-audio-clip': 'add_audio_clip',
   '/api/delete-clip': 'delete_clip',
+  '/api/remove-range': 'remove_range',
   '/api/add-text-clip': 'add_text_clip',
   '/api/update-text-clip': 'update_text_clip',
   '/api/delete-text-clip': 'delete_text_clip',
@@ -36,10 +37,6 @@ export const BRIDGE_EDIT_ROUTES: Record<string, string> = {
   '/api/delete-track': 'delete_track',
   '/api/update-track': 'update_track',
 };
-
-export const BRIDGE_EDIT_TYPES = new Set(Object.values(BRIDGE_EDIT_ROUTES));
-
-export type BridgeEditType = (typeof BRIDGE_EDIT_ROUTES)[keyof typeof BRIDGE_EDIT_ROUTES];
 
 /** Parsed body for a bridge edit POST (loose — renderer applies with existing handlers). */
 export type BridgeEditPayload = Record<string, unknown>;
@@ -84,6 +81,11 @@ export function validateBridgeEditBody(
   }
   if (editType === 'delete_clip' && typeof params.clipId !== 'string') {
     return { ok: false, error: 'delete_clip requires clipId: string' };
+  }
+  if (editType === 'remove_range') {
+    if (typeof params.start !== 'number' || typeof params.end !== 'number' || !(params.end > params.start)) {
+      return { ok: false, error: 'remove_range requires start and end: number, with end after start' };
+    }
   }
   if (editType === 'split_at_time' && typeof params.time !== 'number') {
     return { ok: false, error: 'split_at_time requires time: number' };
@@ -144,11 +146,7 @@ export function validateBridgeEditBody(
     if (typeof params.volume !== 'number') {
       return { ok: false, error: 'set_volume requires volume: number' };
     }
-    if (typeof params.audioClipId === 'string') {
-      // ok — per–audio-clip volume
-    } else if (typeof params.trackId === 'string') {
-      // ok — track volume
-    } else {
+    if (typeof params.audioClipId !== 'string' && typeof params.trackId !== 'string') {
       return { ok: false, error: 'set_volume requires trackId or audioClipId' };
     }
   }

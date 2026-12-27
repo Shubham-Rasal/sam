@@ -53,14 +53,6 @@ export function createEditStore(initialSpec: EditSpec) {
     notify();
   };
 
-  /** Replace spec without adding a history entry (e.g. agent undo restore). */
-  const replace = (next: EditSpec) => {
-    spec = normalizeSpec(next);
-    history = [spec];
-    historyIndex = 0;
-    notify();
-  };
-
   const loadProject = (loaded: EditSpec) => {
     lastKey = null;
     spec = normalizeSpec(loaded);
@@ -120,7 +112,6 @@ export function createEditStore(initialSpec: EditSpec) {
     getSpec,
     subscribe,
     commit,
-    replace,
     loadProject,
     undo,
     redo,

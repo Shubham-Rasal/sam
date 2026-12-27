@@ -23,18 +23,21 @@ version quickly, show it, change what they say. Do not grade your own work in a 
 
 | The job | Skill |
 | --- | --- |
-| A vertical short for Reels, TikTok or Shorts; a podcast clip; captions in a style (bold, karaoke, native ...) | `short-form` |
 | Cut a talking clip down: hook, tight cuts, punch-ins | `talking-cut` |
+| A vertical short for Reels, TikTok or Shorts; a podcast clip; captions in a style (bold, karaoke, native ...) | `short-form` |
 | "Auto edit this": a talking clip with graphics and effects every few seconds, placed and checked for you | `auto-edit` |
 | Infographics, big numbers, lists, comparisons over a talking video; animated captions | `explainer-graphics` |
 | A motion-graphics film from scratch: product demo, launch, how it works | `motion-film` |
 | A cinematic launch film or feature reveal at 60 fps: kinetic type, motion blur, custom effects | `cinetic` |
-| A hand-inked comic look: illustrated inserts, retro window cards, torn stickers, a glitch to an end card | `comic-ink` |
+| An animated explainer of maths, machine learning or an algorithm; a film made with Manim | `manim-film` |
+| Excalidraw-style hand-drawn slides or diagrams that a pencil draws on screen | `sketch-slides` |
+| A vertical film in a hand-inked comic look: illustrated inserts, retro window cards, torn stickers, an end card | `comic-ink` |
 | A narrated 73 s reel about a famous person or company, from just a name: script, voice, photos, sound | `known-face-reel` |
 | Stock b-roll from the internet | `broll` |
 | Screenshots of an article, docs or a post with highlighted lines | `web-references` |
-| Sound effects, music bed, loudness | `sound` |
-| Thumbnail, title and description for YouTube | `packaging` |
+| Sound effects, music under a voice (`add_music`), loudness | `sound` |
+| A smaller copy, a file under a size limit, WhatsApp or email | none: call `export_for` with `max_mb` |
+| Everything for the upload: titles, description, tags, chapters, thumbnail | `packaging` |
 
 A typical talking-head explainer uses them in that order: `talking-cut` -> `explainer-graphics` (with `broll`,
 `web-references` and `sound` feeding it) -> render -> `packaging`.
@@ -49,7 +52,9 @@ A typical talking-head explainer uses them in that order: `talking-cut` -> `expl
    `render_composition` with quality `draft` for yourself and `looks` for the person.
 5. Look before you show: `view_frames` at the cuts and in the middle of every graphic; `measure_loudness`
    (aim for -14 LUFS, true peak under -1 dBFS).
-6. Show it: give the path, length, and a short list of what is in it. Then change what they ask for. Re-running
+6. Show it: the **full absolute path** (`/Users/.../exports/v1.mp4`) alone on its own line, never a relative path;
+   then the length and a short list of what is in it. Do the same for every new version. If they ask to open it,
+   run `open <path>`. Then change what they ask for. Re-running
    the build script after a re-cut keeps every graphic on its words.
 
 ## The storyboard
@@ -69,11 +74,23 @@ A scene that does not exist yet has a `duration`, its `text`, and an `image` if 
   `read_storyboard` returned, so their edits are not lost. That clears their comments: say what you did about each.
 - If the answer says the app shows no storyboard, show them the list as text and ask.
 
+## Tools before scripts
+
+Do not hand-write ffmpeg, OpenCV or numpy for what a tool does: cutting, joining and lining up sound (`cut_video`),
+music (`add_music`), copies (`export_for`), looking (`view_frames`). A script is for what no tool covers, and
+its output still goes through the checks. Read a check's whole output, never through `grep` or `head`: what a
+filter hides is what the person finds. If a warning stays, fix it or tell them; never call the result clean.
+
 ## Long tools are tasks
 
 `transcribe`, `cut_video`, `capture_page`, `check_composition`, `render_composition`, `remove_background` and
 `export_for` answer with a task when the client supports MCP tasks; the result arrives when it finishes. Keep
 working on the next step (writing the build script, finding b-roll) while a render runs.
+
+Only a few of these run at once on this computer, counting every other agent's; the rest wait their turn, and the
+task says how many are ahead. Do not start a second copy of a job that is waiting. When you run ffmpeg,
+whisper-cli, HyperFrames or Remotion yourself on more than a few seconds of video, put the `heavy` command from
+`sam_status` in front of it, so it takes a turn too.
 
 ## Facts and credit
 

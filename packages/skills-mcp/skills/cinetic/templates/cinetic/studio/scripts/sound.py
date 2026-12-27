@@ -227,9 +227,13 @@ def register(args, book, path):
     book[args.group][args.key] = info
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, encoding="utf8", delete=False) as t:
-        t.write(json.dumps(book, indent=2, ensure_ascii=False) + "\n")
-    Path(t.name).replace(path)
-    print("Recorded", args.key, info["sha256"], file=sys.stdout)
+        temp = Path(t.name)
+    try:
+        temp.write_text(json.dumps(book, indent=2, ensure_ascii=False) + "\n", encoding="utf8")
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+    print("Recorded", args.key, info["sha256"])
 
 
 def grid(args, info):

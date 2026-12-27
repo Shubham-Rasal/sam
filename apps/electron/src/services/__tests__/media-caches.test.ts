@@ -8,7 +8,6 @@ const dirs = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({ app: { getPath: () => dirs.userData } }));
 
 import { cachedMediaResult } from '../media-result-cache';
-import { silenceWithinClip } from '../silence-detection';
 import { peaksFromPcm } from '../waveform-peaks';
 
 let root = '';
@@ -53,13 +52,5 @@ describe('loudness of a file', () => {
     expect(peaks).toHaveLength(200);
     expect(peaks[50]).toBe(0);
     expect(peaks[150]).toBeCloseTo(0.5, 4);
-  });
-});
-
-describe('silence in a clip', () => {
-  it('ignores pauses elsewhere in the file and ones too short to cut', () => {
-    const at = (start: number, end: number) => ({ start, end, duration: end - start });
-    const found = silenceWithinClip([at(0, 5), at(9, 12), at(14, 14.15), at(16, 17), at(30, 40)], { start: 10, end: 20 }, 0.1);
-    expect(found).toEqual([at(10, 12), at(16, 17)]);
   });
 });

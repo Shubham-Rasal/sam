@@ -81,7 +81,7 @@ describe('waveforms', () => {
   it('read each part of a file once for every clip cut from it', async () => {
     const getWaveformChunk = vi.fn(async ({ index }: { index: number }) => new Float32Array(PEAKS_PER_CHUNK).fill(index + 1));
     (window as unknown as { electronAPI: unknown }).electronAPI = { getWaveformChunk };
-    const file = { src: 'asset://a', filePath: '/a.mp4' };
+    const file = '/a.mp4';
     expect(getClipPeaks(file, 10, 20)).toBeNull();
     await Promise.all([loadClipPeaks(file, 10, 20), loadClipPeaks(file, 30, 40)]);
     expect(getClipPeaks(file, 12, 15)).toHaveLength(300);
@@ -101,14 +101,23 @@ describe('waveforms', () => {
     await preloadPeaks(clips);
     await preloadPeaks(clips);
     expect(getWaveformChunk).toHaveBeenCalledTimes(Math.ceil(250 / WAVEFORM_CHUNK_SECONDS));
-    expect(getClipPeaks({ src: 'asset://c', filePath: '/c.mp4' }, 200, 201)).toHaveLength(100);
+    expect(getClipPeaks('/c.mp4', 200, 201)).toHaveLength(100);
+  });
+
+  it('try again after a file could not be read', async () => {
+    const getWaveformChunk = vi.fn().mockRejectedValueOnce(new Error('busy')).mockResolvedValue(new Float32Array(100).fill(1));
+    (window as unknown as { electronAPI: unknown }).electronAPI = { getWaveformChunk };
+    await expect(loadClipPeaks('/d.mp4', 0, 1)).rejects.toThrow('busy');
+    expect(getClipPeaks('/d.mp4', 0, 1)).toBeNull();
+    await loadClipPeaks('/d.mp4', 0, 1);
+    expect(getClipPeaks('/d.mp4', 0, 1)?.[0]).toBe(1);
   });
 
   it('show silence past the end of a file', async () => {
     (window as unknown as { electronAPI: unknown }).electronAPI = {
       getWaveformChunk: async () => new Float32Array(100).fill(0.5),
     };
-    const file = { src: 'asset://b', filePath: '/b.mp4' };
+    const file = '/b.mp4';
     await loadClipPeaks(file, 0, 2);
     const peaks = getClipPeaks(file, 0, 2)!;
     expect(peaks[50]).toBe(1);

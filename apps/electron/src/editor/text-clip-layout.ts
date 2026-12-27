@@ -1,10 +1,10 @@
 import type { CSSProperties } from 'react';
 import type { EditSpec, TextClip, TextAlign, TextPosition } from './types';
 import { getCaptionStyleProps } from './caption-styles';
-import { resolveTextClipFontFamilyCss } from './project-fonts';
+import { resolveFontFamilyCss } from './project-fonts';
 
 /** Preset layout → anchor point (% of composition), used when migrating legacy clips. */
-export function presetToPercent(
+function presetToPercent(
   position: TextPosition,
   align: TextAlign
 ): { x: number; y: number } {
@@ -22,7 +22,7 @@ export function presetToPercent(
 }
 
 /** Legacy anchor from position / align / x / y only (no previewX / previewY). */
-export function legacyTextClipAnchorPercent(tc: TextClip): { x: number; y: number } {
+function legacyTextClipAnchorPercent(tc: TextClip): { x: number; y: number } {
   const position = tc.position ?? 'bottom';
   const align = tc.align ?? 'center';
   if (tc.x != null && tc.y != null) {
@@ -86,7 +86,7 @@ export function getTextClipInnerLayoutStyle(tc: TextClip): CSSProperties {
 export function getTextClipTypographyStyle(tc: TextClip, spec?: EditSpec): CSSProperties {
   const fontSize = tc.fontSize ?? 48;
   const basePadding = '8px 16px';
-  const fontOverride = resolveTextClipFontFamilyCss(tc, spec);
+  const fontOverride = resolveFontFamilyCss(tc.fontFamilyId, spec);
   const styleProps = getCaptionStyleProps(tc.captionStyle, basePadding, {
     textColor: tc.textColor,
     highlightColor: tc.highlightColor,

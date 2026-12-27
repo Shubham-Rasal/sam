@@ -7,12 +7,14 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import crypto from 'node:crypto';
+import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { app } from 'electron';
 import { PEAKS_PER_SECOND, WAVEFORM_CHUNK_SECONDS } from '../shared/waveform';
 
 const CACHE_VERSION = 'v5';
-const MAX_CONCURRENT_DECODES = 3;
+/** A part takes one core about a third of a second, so a long file is ready sooner on half the cores. */
+const MAX_CONCURRENT_DECODES = Math.min(8, Math.max(2, Math.floor(os.availableParallelism() / 2)));
 /** Plenty for loudness, and five times less data to go through than the original sound. */
 const SAMPLE_RATE = 8000;
 const SAMPLES_PER_PEAK = SAMPLE_RATE / PEAKS_PER_SECOND;
@@ -66,7 +68,6 @@ async function readOrMeasure(ffmpegBinary: string, filePath: string, index: numb
   active += 1;
   try {
     const pcm = await decodePcm(ffmpegBinary, filePath, index);
-    if (!pcm) return new Float32Array(0);
     const peaks = peaksFromPcm(pcm);
     // A waveform that cannot be kept is measured again next time; it is still shown now.
     try {
@@ -84,9 +85,9 @@ async function readOrMeasure(ffmpegBinary: string, filePath: string, index: numb
   }
 }
 
-/** Null when the file could not be read. A file without sound gives an empty buffer. */
-function decodePcm(ffmpegBinary: string, filePath: string, index: number): Promise<Buffer | null> {
-  return new Promise((resolve) => {
+/** A file without sound gives an empty buffer. Any other failure rejects, so it is never kept as silence. */
+function decodePcm(ffmpegBinary: string, filePath: string, index: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
     const out: Buffer[] = [];
     const errors: Buffer[] = [];
     const proc = spawn(
@@ -102,16 +103,12 @@ function decodePcm(ffmpegBinary: string, filePath: string, index: number): Promi
     );
     proc.stdout.on('data', (d: Buffer) => out.push(d));
     proc.stderr.on('data', (d: Buffer) => errors.push(d));
-    proc.on('error', (err) => {
-      console.warn(`[waveform] ffmpeg spawn failed (${filePath}):`, err);
-      resolve(null);
-    });
+    proc.on('error', reject);
     proc.on('close', (code) => {
       if (code === 0) return resolve(Buffer.concat(out));
       const text = Buffer.concat(errors).toString('utf-8').replace(/\s+/g, ' ').trim().slice(0, 400);
       if (/does not contain any stream|matches no streams/i.test(text)) return resolve(Buffer.alloc(0));
-      console.warn(`[waveform] ffmpeg exit ${code} (${filePath}): ${text || 'no stderr'} — using flat waveform`);
-      resolve(null);
+      reject(new Error(`ffmpeg exit ${code} (${filePath}): ${text || 'no stderr'}`));
     });
   });
 }

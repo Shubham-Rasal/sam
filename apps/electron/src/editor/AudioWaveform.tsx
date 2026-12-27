@@ -49,9 +49,8 @@ export function resampleWaveform(
 }
 
 export interface AudioWaveformProps {
-  src: string;
-  /** Absolute path for main-process FFmpeg peaks (Electron); optional. */
-  filePath?: string;
+  /** Absolute path; the main process reads the peaks with FFmpeg. */
+  filePath: string;
   trimStartSec: number;
   /** Exclusive end in source file (seconds), same as Remotion Audio trim. */
   trimEndSecExclusive: number;
@@ -67,7 +66,6 @@ export interface AudioWaveformProps {
 }
 
 export function AudioWaveform({
-  src,
   filePath,
   trimStartSec,
   trimEndSecExclusive,
@@ -78,12 +76,11 @@ export function AudioWaveform({
   const [loadCount, loaded] = useReducer((n: number) => n + 1, 0);
   // Peaks belong to the file, so a clip that was just split or trimmed has its waveform at once.
   const heights = useMemo(
-    () => getClipPeaks({ src, filePath }, trimStartSec, trimEndSecExclusive),
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- loadCount: the store has new data
-    [src, filePath, trimStartSec, trimEndSecExclusive, loadCount]
+    () => getClipPeaks(filePath, trimStartSec, trimEndSecExclusive),
+    // loadCount: the store has new data.
+    [filePath, trimStartSec, trimEndSecExclusive, loadCount]
   );
   const missing = heights === null;
-  const [error, setError] = useState(false);
   const [isVisible, setIsVisible] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -102,19 +99,16 @@ export function AudioWaveform({
   useEffect(() => {
     if (!isVisible || !missing) return;
     let cancelled = false;
-    setError(false);
-    loadClipPeaks({ src, filePath }, trimStartSec, trimEndSecExclusive).then(
+    loadClipPeaks(filePath, trimStartSec, trimEndSecExclusive).then(
       () => {
         if (!cancelled) loaded();
       },
-      () => {
-        if (!cancelled) setError(true);
-      }
+      (err) => console.warn('[waveform]', err)
     );
     return () => {
       cancelled = true;
     };
-  }, [isVisible, missing, src, filePath, trimStartSec, trimEndSecExclusive]);
+  }, [isVisible, missing, filePath, trimStartSec, trimEndSecExclusive]);
 
   useLayoutEffect(() => {
     if (!heights) return;
@@ -198,8 +192,6 @@ export function AudioWaveform({
       scrollRootElement?.removeEventListener('scroll', paint);
     };
   }, [heights, layoutWidthPx, scrollRootElement]);
-
-  if (error) return null;
 
   return (
     <div

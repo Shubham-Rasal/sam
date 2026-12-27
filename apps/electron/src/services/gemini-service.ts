@@ -10,97 +10,19 @@ import path from 'node:path';
 
 const BASE_URL = 'https://generativelanguage.googleapis.com';
 
-export interface ParsedPrompt {
-  searchQuery: string;
-  action: 'add_clip' | 'search_only' | 'remove_clip';
-  /** Short user-facing summary of how the model interpreted the prompt (UI only). */
-  explanation?: string;
-}
+// --- Video Understanding ---
 
-const RESPONSE_SCHEMA = {
-  type: 'object',
-  properties: {
-    searchQuery: {
-      type: 'string',
-      description: 'The search terms to find matching video clips (e.g. "cats", "sunset beach")',
-    },
-    action: {
-      type: 'string',
-      enum: ['add_clip', 'search_only', 'remove_clip'],
-      description: 'add_clip = user wants to add a clip to timeline, search_only = just search, remove_clip = remove a clip',
-    },
-    explanation: {
-      type: 'string',
-      description:
-        'One or two clear sentences for the UI explaining how you interpreted the user request (visible to the user).',
-    },
-  },
-  required: ['searchQuery', 'action'],
-};
-
-export async function parsePromptToJson(prompt: string): Promise<ParsedPrompt> {
+function generateContentUrl(): string {
   if (!process.env.GEMINI_API_KEY) {
     throw new Error('This needs a Gemini API key. Add one in Settings → API Keys.');
   }
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
-
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [
-        {
-          parts: [
-            {
-              text: `You are a video editor assistant. Parse the user's natural language prompt into structured JSON.
-
-User prompt: "${prompt}"
-
-Extract the search query (keywords to find video clips) and the action. If the user says "add", "insert", "put" a clip, use action "add_clip". Otherwise use "search_only".
-Also set "explanation" to a brief human-readable summary of your interpretation (always include it).
-Return valid JSON only.`,
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        responseMimeType: 'application/json',
-        responseSchema: RESPONSE_SCHEMA,
-        temperature: 0.1,
-      },
-    }),
-  });
-
-  if (!response.ok) {
-    const errText = await response.text();
-    throw new Error(`Gemini API error ${response.status}: ${errText}`);
-  }
-
-  interface GeminiResponse {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  }
-  const data = (await response.json()) as GeminiResponse;
-
-  const text =
-    data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-  if (!text) {
-    throw new Error('No response from Gemini');
-  }
-
-  const parsed = JSON.parse(text) as ParsedPrompt;
-  if (!parsed.searchQuery || typeof parsed.searchQuery !== 'string') {
-    parsed.searchQuery = prompt;
-  }
-  if (!parsed.action) {
-    parsed.action = 'add_clip';
-  }
-  if (typeof parsed.explanation !== 'string' || !parsed.explanation.trim()) {
-    parsed.explanation = `Search: "${parsed.searchQuery}". Action: ${parsed.action}.`;
-  }
-  return parsed;
+  return `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
 }
 
-// --- Video Understanding ---
+async function replyText(response: Response): Promise<string | undefined> {
+  const data = (await response.json()) as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
+  return data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+}
 
 const VIDEO_MIME_TYPES: Record<string, string> = {
   '.mp4': 'video/mp4',
@@ -328,11 +250,7 @@ export async function analyzeVideoSegment(
   startTimeSeconds: number,
   contextPrompt?: string
 ): Promise<VideoSegmentAnalysis> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('This needs a Gemini API key. Add one in Settings → API Keys.');
-  }
-
-  const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
+  const url = generateContentUrl();
 
   const contextText = contextPrompt
     ? `\n\nContext about this workspace: ${contextPrompt}`
@@ -397,11 +315,7 @@ Return valid JSON only.`;
     throw err;
   }
 
-  interface GeminiResponse {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  }
-  const data = (await response.json()) as GeminiResponse;
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+  const text = await replyText(response);
   if (!text) {
     throw new Error('No response from Gemini');
   }
@@ -460,8 +374,7 @@ export async function transcribeAudioFileWithGemini(audioFilePath: string): Prom
   const { fileUri, mimeType: resolvedMime, resourceName } = await uploadFileToGemini(audioFilePath, mime);
   try {
     await waitForFileActive(fileUri);
-    const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
-    const response = await fetch(url, {
+    const response = await fetch(generateContentUrl(), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -486,11 +399,7 @@ export async function transcribeAudioFileWithGemini(audioFilePath: string): Prom
       const errText = await response.text();
       throw new Error(`Gemini transcribe error ${response.status}: ${errText}`);
     }
-    interface GeminiResponse {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    }
-    const data = (await response.json()) as GeminiResponse;
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+    const text = await replyText(response);
     if (!text) return '';
     const parsed = JSON.parse(text) as { transcript?: string };
     return typeof parsed.transcript === 'string' ? parsed.transcript.trim() : '';
@@ -610,14 +519,14 @@ function parseAssetAnalysisJson(text: string): Omit<AssetAnalysis, 'assetType' |
 }
 
 async function generateAssetAnalysisFromParts(
-  parts: Array<{ text?: string; inline_data?: { mime_type: string; data: string } }>,
+  parts: Array<{
+    text?: string;
+    inline_data?: { mime_type: string; data: string };
+    file_data?: { file_uri: string; mime_type: string };
+  }>,
   systemPrompt: string
 ): Promise<Omit<AssetAnalysis, 'assetType' | 'raw'>> {
-  if (!process.env.GEMINI_API_KEY) {
-    throw new Error('This needs a Gemini API key. Add one in Settings → API Keys.');
-  }
-  const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
-  const response = await fetch(url, {
+  const response = await fetch(generateContentUrl(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -633,11 +542,7 @@ async function generateAssetAnalysisFromParts(
     const errText = await response.text();
     throw new Error(`Gemini API error ${response.status}: ${errText}`);
   }
-  interface GeminiResponse {
-    candidates?: { content?: { parts?: { text?: string }[] } }[];
-  }
-  const data = (await response.json()) as GeminiResponse;
-  const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
+  const text = await replyText(response);
   if (!text) {
     throw new Error('No response from Gemini');
   }
@@ -714,42 +619,10 @@ In transcript, include spoken dialogue and important non-speech audio cues in pl
 
 Return valid JSON only per schema.`;
 
-    if (!process.env.GEMINI_API_KEY) {
-      throw new Error('This needs a Gemini API key. Add one in Settings → API Keys.');
-    }
-    const url = `${BASE_URL}/v1beta/models/gemini-2.0-flash:generateContent?key=${process.env.GEMINI_API_KEY}`;
-    const response = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { file_data: { file_uri: fileUri, mime_type: resolvedMime } },
-              { text: prompt },
-            ],
-          },
-        ],
-        generationConfig: {
-          responseMimeType: 'application/json',
-          responseSchema: ASSET_ANALYSIS_SCHEMA,
-          temperature: 0.2,
-        },
-      }),
-    });
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Gemini API error ${response.status}: ${errText}`);
-    }
-    interface GeminiResponse {
-      candidates?: { content?: { parts?: { text?: string }[] } }[];
-    }
-    const data = (await response.json()) as GeminiResponse;
-    const text = data.candidates?.[0]?.content?.parts?.[0]?.text?.trim();
-    if (!text) {
-      throw new Error('No response from Gemini');
-    }
-    const partial = parseAssetAnalysisJson(text);
+    const partial = await generateAssetAnalysisFromParts(
+      [{ file_data: { file_uri: fileUri, mime_type: resolvedMime } }],
+      prompt
+    );
     return {
       assetType: 'video',
       description: partial.description,

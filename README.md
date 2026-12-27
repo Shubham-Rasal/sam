@@ -29,7 +29,7 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 - Clip preview thumbnails
 
 **Captions & Overlays**
-- 11 caption presets: Default, Subtitles, Bubble, Minimal, Outline, Karaoke, Neon, Marker, Gradient, Glass, Sticker, Comic
+- 18 caption presets, from Subtitles and Karaoke to Comic, CTA pill and Lower third
 - Title cards and lower-thirds
 - Block or word-timed text modes
 - Custom fonts, positioning, and custom X/Y coordinates
@@ -39,7 +39,7 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 - Configurable duration in frames
 
 **Transitions**
-- 16 types: none, crossfade, fade, dissolve, slide (4 dirs), wipe (4 dirs), zoom, rotate, flip
+- 14 types: crossfade, fade, dissolve, slide (4 dirs), wipe (4 dirs), zoom, rotate, flip
 - Customizable duration
 
 **Audio**
@@ -54,22 +54,14 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 - Color grading: brightness (-1 to 1), contrast (0-2), saturation (0-2)
 
 **Export**
-- Aspect ratio presets: 16:9, 9:16, 1:1, Custom
-- Platform presets: YouTube, Instagram, Twitter/X
-- Hardware acceleration (VideoToolbox on macOS)
+- Aspect ratios: 16:9, 9:16, 1:1
 - Progress tracking
 
 ### AI Agent (Claude Code or Codex)
 
-The chat runs the Claude Code or Codex installed on your computer, with your own account. The agent can:
+The chat runs the Claude Code or Codex installed on your computer, with your own account. In Plan mode it can only look and suggest; in Edit mode it can:
 
-**Story Planning (Explore Mode)**
-- Analyze scripts and break into visual segments by topic shifts
-- Assign visual types: stock footage, infographic, motion graphic, existing clip
-- Generate search queries for footage sourcing
-- Attach clips from workspace, Pexels, or YouTube
-
-**Timeline Editing (Edit Mode)**
+**Timeline Editing**
 - Add, delete, split, trim, move clips
 - Add captions, overlays, and text clips
 - Set transitions and color grades
@@ -78,16 +70,9 @@ The chat runs the Claude Code or Codex installed on your computer, with your own
 
 **Media Intelligence**
 - Search local assets with semantic vector search
-- Search Pexels stock footage
-- Search and download YouTube clips with transcript timestamps
 - Web search and URL fetching for research
 - Whisper transcription (local, Metal GPU on Apple Silicon)
 - Gemini-powered video understanding (shot type, mood, lighting, tags)
-
-**Voiceover Generation**
-- Text-to-speech with ElevenLabs (paid) or Gemini (free)
-- Word-timed captions auto-generated and synced to timeline
-- One call generates audio + places on timeline + creates captions
 
 ### Asset Management
 
@@ -102,13 +87,6 @@ The chat runs the Claude Code or Codex installed on your computer, with your own
 - Gemini video understanding: shot type, setting, mood, lighting, action tags
 - VLM image analysis and text extraction
 - Semantic embeddings with Transformers.js (Xenova/all-MiniLM-L6-v2)
-
-### Studio Mode (AI Content Generation)
-
-- Scene list with descriptions and camera motion
-- Image generation via Nano Banana (Gemini)
-- Per-scene voiceover with status tracking
-- Platform targeting and visual style specification
 
 ---
 
@@ -130,6 +108,7 @@ flowchart TB
   VideoEditor --> IPC
   AgentChat --> IPC
   Agent --> renderer
+  Agent -->|MCP| Bridge
   Bridge --> VideoEditor
   Bridge --> IPC
   IPC --> DB
@@ -145,6 +124,7 @@ Claude Code and Codex are made for code. SAM gives them editing tools instead.
 - **Bridge:** SAM runs a local HTTP server (`127.0.0.1:7824`) with the editor's actions: read the timeline, trim, split, add captions, set volume and so on. The same server offers them as MCP tools at `/mcp`, which is what the agent uses.
 - **Instructions:** every message also tells the agent what is on screen: the project, the playhead, the selection, the shape of the video and the files it can use.
 - **Plan and Edit:** in Plan the agent only gets the tools that look, plus one to propose a plan you can start. In Edit it gets the rest.
+- **Only this computer:** the server answers only requests from this computer, and refuses ones sent by web pages.
 - **Undo:** each change goes through the open editor, so you see it at once and can undo it.
 
 ```
@@ -161,17 +141,10 @@ The agent carries on; the chat and the timeline update as it works
 
 ### Tool Categories
 
-| Category | Examples |
-|----------|----------|
-| Timeline | `add-clip`, `trim-clip`, `move-clip`, `split-at-time` |
-| Audio | `set-volume`, `set-audio-fade`, `trim-audio-clip` |
-| Captions | `add-caption`, `add-overlay`, `add-text-clip` |
-| Effects | `apply-color-grade`, `set-transition` |
-| Perception | `transcribe`, `search-transcript`, `extract-frame` |
-| TTS | `generate-voiceover`, `generate-tts` |
-| Search | `search-local-assets`, `search-pexels`, `search-youtube` |
-| Download | `download-video` (Pexels/YouTube) |
-| Story | `story-set-script`, `story-set-segments` |
+1. You send a message. The main process starts the chosen agent and gives it the `/mcp` address, plus short instructions built for that message (`apps/electron/src/services/agent-instructions.ts`): the open project, playhead, selection and media.
+2. The agent calls a tool such as `trim_clip`. In Plan mode the server leaves out every tool that changes something.
+3. The bridge passes the edit to the editor window, which applies it as one undoable step and reports back.
+4. The answer and tool calls stream into the chat.
 
 ---
 
@@ -184,7 +157,7 @@ SAM exposes its video editor capabilities as an **MCP (Model Context Protocol) s
 1. Start SAM (`pnpm start`) — the bridge server must be running on `http://127.0.0.1:7824`
 2. Build the MCP server bundle if it doesn't exist yet:
    ```bash
-   pnpm build
+   pnpm build:mcp
    ```
    This produces `packages/mcp-server/dist/mcp-server.cjs`.
 
@@ -282,7 +255,6 @@ The MCP server is a thin stdio wrapper around the HTTP bridge (`localhost:7824`)
 
 - **Node.js** (LTS recommended)
 - **pnpm** for installs (`corepack enable` or `npm install -g pnpm`)
-- **yt-dlp** for YouTube download/search (`brew install yt-dlp`)
 - **FFmpeg** (bundled via ffmpeg-static)
 
 ## Quick Start
@@ -292,7 +264,7 @@ pnpm install      # installs all workspace packages
 pnpm start        # launches the Electron editor
 ```
 
-API keys (Gemini, Anthropic, ElevenLabs, Pexels, etc.) can be entered in **Settings → API Keys** on first launch, or supplied via a `.env` file in the project root.
+API keys (Gemini, Tavily, Anthropic, OpenAI) can be entered in **Settings → API Keys** on first launch, or supplied via a `.env` file in the project root.
 
 ## Scripts
 
@@ -304,6 +276,7 @@ Run these from the **repo root** (delegates to Turborepo):
 | `pnpm make` | Build a macOS `.dmg` / platform distributable |
 | `pnpm package` | Package without creating a distributable |
 | `pnpm build:mcp` | Build the standalone MCP server bundle |
+| `pnpm build:skills-mcp` | Build the local video-editing MCP server and skills |
 | `pnpm test` | Run all Vitest tests across workspace |
 | `pnpm lint` | ESLint across workspace |
 
@@ -322,7 +295,8 @@ apps/
   electron/   — the Electron + React + Remotion video editor
   site/        — Next.js marketing site
 packages/
-  mcp-server/  — standalone MCP server (publishes as dist/mcp-server.cjs)
+  mcp-server/  — standalone MCP server for the open editor (built to dist/mcp-server.cjs)
+  skills-mcp/  — Sam's editing skills and local video tools, run with npx (does not need the app)
 ```
 
 ## Marketing Site

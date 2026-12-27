@@ -23,7 +23,6 @@ interface PanelSlots {
   leftPanel: React.ReactNode;
   centerPanel: React.ReactNode;
   propertiesPanel: React.ReactNode;
-  toolbar: React.ReactNode;
   transport: React.ReactNode;
   timeline: React.ReactNode;
   playgroundPanel: React.ReactNode;
@@ -33,7 +32,6 @@ const PanelSlotsContext = createContext<PanelSlots>({
   leftPanel: null,
   centerPanel: null,
   propertiesPanel: null,
-  toolbar: null,
   transport: null,
   timeline: null,
   playgroundPanel: null,
@@ -63,12 +61,10 @@ const PropertiesPanelComponent: React.FC<IDockviewPanelProps> = () => {
     </div>
   );
 };
-
 const TimelinePanelComponent: React.FC<IDockviewPanelProps> = () => {
-  const { toolbar, transport, timeline } = useContext(PanelSlotsContext);
+  const { transport, timeline } = useContext(PanelSlotsContext);
   return (
     <div className="dv-editor-panel dv-editor-panel--timeline">
-      {toolbar}
       {transport}
       <div className="dv-editor-timeline-inner">{timeline}</div>
     </div>
@@ -98,7 +94,6 @@ export interface EditorLayoutProps {
   leftPanel: React.ReactNode;
   centerPanel: React.ReactNode;
   propertiesPanel: React.ReactNode;
-  toolbar: React.ReactNode;
   transport: React.ReactNode;
   timeline: React.ReactNode;
   /** Secondary scratch timeline — toggled via parent; not part of default layout. */
@@ -120,7 +115,6 @@ export function EditorLayout({
   leftPanel,
   centerPanel,
   propertiesPanel,
-  toolbar,
   transport,
   timeline,
   playgroundPanel = null,
@@ -134,7 +128,6 @@ export function EditorLayout({
     leftPanel,
     centerPanel,
     propertiesPanel,
-    toolbar,
     transport,
     timeline,
     playgroundPanel,

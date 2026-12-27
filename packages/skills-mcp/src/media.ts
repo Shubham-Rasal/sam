@@ -1,10 +1,13 @@
 /** Thin wrappers over the local tools Sam edits with: ffmpeg, ffprobe, whisper-cli, hyperframes. */
 import { spawn } from 'node:child_process';
 import { existsSync, readdirSync, statSync } from 'node:fs';
+import { constants, setPriority } from 'node:os';
 import { join, resolve } from 'node:path';
 import { childEnv, findProgram, HOST, launch, stop } from './platform.js';
 
 export const SAM_HOME = HOST.samHome;
+/** Where the bundled skills live, next to src/ and dist/. */
+export const SKILLS_DIR = process.env.SAM_SKILLS ?? join(import.meta.dirname, '..', 'skills');
 
 export function expand(p: string): string {
   return resolve(/^~(?=$|[/\\])/.test(p) ? join(HOST.home, p.slice(1)) : p);
@@ -14,6 +17,15 @@ export interface RunResult {
   code: number;
   stdout: string;
   stderr: string;
+}
+
+/** Give way to the person's own apps; whatever the process starts inherits it. */
+export function giveWay(pid: number | undefined) {
+  try {
+    if (pid) setPriority(pid, constants.priority.PRIORITY_BELOW_NORMAL);
+  } catch {
+    /* it already ended */
+  }
 }
 
 /** Run a program (never through a shell). Rejects on a non-zero exit unless `allowFail`. */
@@ -26,6 +38,7 @@ export function run(
     if (opts.signal?.aborted) return rej(new Error(`${cmd}: cancelled`));
     const how = launch(cmd);
     const p = spawn(how.cmd, [...how.args, ...args], { cwd: opts.cwd, env: opts.env ?? childEnv(), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
+    giveWay(p.pid);
     let stdout = '';
     let stderr = '';
     p.stdout.on('data', (d) => (stdout += d));
@@ -35,7 +48,9 @@ export function run(
       if (stderr.length > 200_000) stderr = stderr.slice(-100_000);
       opts.onStderr?.(s);
     });
-    const kill = () => stop(p);
+    // ffmpeg answers SIGTERM by encoding what it has queued, seconds of full CPU for a file nobody wants.
+    // Everything else gets the chance to stop its own helpers (HyperFrames closes its Chrome).
+    const kill = () => stop(p, /ffmpeg$/.test(cmd) ? 'SIGKILL' : 'SIGTERM');
     opts.signal?.addEventListener('abort', kill, { once: true });
     p.on('error', (e) => rej(new Error(`${cmd}: ${e.message}`)));
     p.on('close', (code) => {
@@ -120,9 +135,11 @@ export async function probe(path: string, signal?: AbortSignal): Promise<Probe> 
   };
 }
 
-/** Integrated loudness (LUFS), true peak and range, via ffmpeg's ebur128 filter. */
+/** Integrated loudness (LUFS), true peak and range, via ffmpeg's ebur128 filter. A mono file is measured as it plays:
+ *  from both speakers, 3 LU louder than one channel on its own reads. */
 export async function loudness(path: string, signal?: AbortSignal) {
-  const { stderr } = await run(need('ffmpeg'), ['-hide_banner', '-nostats', '-i', path, '-map', '0:a:0', '-af', 'ebur128=peak=true', '-f', 'null', '-'], { signal });
+  if (!(await probe(path, signal)).acodec) throw new Error(`${path} has no sound: there is no audio track to measure.`);
+  const { stderr } = await run(need('ffmpeg'), ['-hide_banner', '-nostats', '-i', path, '-map', '0:a:0', '-af', 'ebur128=peak=true:dualmono=true', '-f', 'null', '-'], { signal });
   const tail = stderr.slice(stderr.lastIndexOf('Summary:'));
   const num = (re: RegExp) => {
     const m = tail.match(re);

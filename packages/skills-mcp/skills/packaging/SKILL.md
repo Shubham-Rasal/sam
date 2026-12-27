@@ -1,9 +1,13 @@
 ---
 name: packaging
-description: YouTube packaging for a finished video - a click-worthy thumbnail built from a real frame of the speaker (cut out, outlined, big text), plus title, description and chapters. Use when the person asks for a thumbnail, title, description or chapters.
+description: YouTube packaging for a finished video - a click-worthy thumbnail built from a real frame of the speaker (cut out, outlined, big text), plus titles, description, tags and chapters. Use when the person asks for any of them, or for "everything I need to upload".
 ---
 
 # Packaging
+
+An upload kit is all of these, in the message itself, each ready to paste: 3 titles, the description, **tags**, chapters
+(or why there are none), and the thumbnail as a file with its full path. If you cannot make the thumbnail, give a prompt
+for one. Do not wait to be asked for the missing piece.
 
 ## Title and thumbnail are one idea
 
@@ -39,3 +43,9 @@ not pay off.
 - Chapters from the cut's structure, `0:00 Intro` first, at least three, each 10 s or longer, using export-clock
   times from `base.edit.json`.
 - Credits for b-roll and music as their licences ask. 3-5 hashtags at most.
+
+## Tags
+
+One line, comma separated, under 500 characters in all: the exact topic first, then how people would type it, names
+and near-synonyms, then the wider field. 8-15 tags, all true of this video. `sourdough starter, how to make sourdough,
+wild yeast, bread for beginners, ...`

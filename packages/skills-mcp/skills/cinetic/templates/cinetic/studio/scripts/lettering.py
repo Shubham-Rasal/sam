@@ -123,12 +123,6 @@ class Opening:
     width: float
     height: float
 
-    def cover(self, width, height):
-        """Uniform scale needed to clear an unrotated viewport when pinned at its center."""
-        if width <= 0 or height <= 0:
-            raise ValueError("Positive viewport dimensions required.")
-        return max(width / self.width, height / self.height)
-
 
 INK_GLSL = """
 // Texture row zero maps to the top of the original path. Units match the drawing.

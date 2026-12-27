@@ -8,7 +8,7 @@
 # Settings: SAM_HOME (default ~/.sam), SAM_WHISPER_MODEL (use a model you already have).
 set -euo pipefail
 
-MCP_URL="${SAM_MCP_URL:-https://samedits.dev/sam-mcp.tgz}"
+MCP_URL="${SAM_MCP_URL:-https://samedits.dev/mcp}"
 SAM_DIR="${SAM_HOME:-$HOME/.sam}"
 # Ready-made whisper.cpp for Linux without Homebrew. The same list is in packages/skills-mcp/src/platform.ts.
 WHISPER_URL="https://github.com/ggml-org/whisper.cpp/releases/download/b5907"
@@ -188,6 +188,15 @@ main() {
 
   say "4/4 Your agent"
   if [ -z "$CHECK" ]; then
+    # npx never looks at an address twice, so a Sam from before it could update itself would stay. Drop that copy.
+    local cache old
+    cache="$(npm config get cache)"
+    for old in "$cache"/_npx/*/node_modules/sam-mcp; do
+      if [ -d "$old" ] && [ ! -e "$old/dist/update.js" ]; then
+        rm -rf "${old%/node_modules/sam-mcp}"
+        ok "removed an older Sam"
+      fi
+    done
     # Fetched now so the agent's first start is quick.
     npm exec --silent --yes --package="$MCP_URL" -- node -e "" >/dev/null || stop "Could not download Sam. Check your connection and run this again."
   fi

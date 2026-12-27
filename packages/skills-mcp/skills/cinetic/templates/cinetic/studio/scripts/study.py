@@ -234,7 +234,7 @@ def study(path, tracking="auto"):
                 }
             )
             first, prev = pic, i
-    if i + 1 != len(times) or last is None:
+    if i + 1 != len(times):
         raise ValueError("Packet and picture counts differ. Inspect the source stream.")
     shared = runs(samples)
     turns = []

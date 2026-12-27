@@ -24,7 +24,10 @@ result and put right what is wrong. The loop: **read, plan, place, check, render
 - Effects do not overlap. The same kind does not come three times running; **two full-frame cards never
   back to back**; the speaker's face stays on screen at least 40 % of the time.
 - Every **number said** gets shown (`number`, a panel, or a `title`). Never show a figure that is not said.
-- Every word on screen is a word from the speech, or a 1-4 word summary of it. No sample text.
+- **Text on screen adds to the speech; it does not repeat it.** The person is already heard saying it. Show the
+  figure, the comparison, the name, the consequence, a 1-4 word label or a picture of the idea; never the sentence
+  being spoken. Every fact still comes from the speech. No sample text.
+- **Captions only when asked for**, or on a vertical reel. Leave `f.captions()` out of anything else and offer them.
 - An effect starts on (or 0.1-0.2 s before) the word it is about, and holds long enough to read.
 
 Pick the effect by what the line is doing:
@@ -62,6 +65,7 @@ title needs the space. `write()` prints `pacing:` lines for every rule above tha
 ## 4. Check, render, look, fix
 
 1. `check_composition` on `work/hf`. Fix errors and warnings; `text_over_face` over 10 % needs a move.
+   Re-check a fix with `quick: true` and `at` set to the reported times, then check once more in full.
 2. `render_composition` to `exports/v1.mp4`.
 3. `review_effects` with the render and `work/hf/timing.json`: three frames of every effect. For each ask:
    is the text inside the frame? readable? clear of eyes and mouth? does it say what is being said? is

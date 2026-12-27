@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { mergeLayoutWithGlobal, normalizeWorkspaceSettingsFile } from '../workspace-merge';
 import { CHAT_WIDTH_MAX, DEFAULT_EDITOR_LAYOUT, GLOBAL_SETTINGS_STORAGE_KEY } from '../types';
-import { clampPartialEditorLayout, readGlobalSettings } from '../global-settings';
+import { clampPartialEditorLayout, patchGlobalSettings, readGlobalSettings } from '../global-settings';
 
 describe('mergeLayoutWithGlobal', () => {
   it('returns global clone when no override', () => {
@@ -65,5 +65,14 @@ describe('saved agent', () => {
 
   it('keeps the agent that was picked', () => {
     expect(saved({ agentProvider: 'codex', agentChosen: true })).toMatchObject({ agentProvider: 'codex', agentChosen: true });
+  });
+});
+
+describe('Edit by hand', () => {
+  it('stays off for settings saved before it existed, until it is turned on', () => {
+    localStorage.setItem(GLOBAL_SETTINGS_STORAGE_KEY, JSON.stringify({ version: 1 }));
+    expect(readGlobalSettings().handEditingEnabled).toBe(false);
+    patchGlobalSettings({ handEditingEnabled: true });
+    expect(readGlobalSettings().handEditingEnabled).toBe(true);
   });
 });

@@ -4,14 +4,12 @@ import {
   CHAT_WIDTH_MAX,
   CHAT_WIDTH_MIN,
   DEFAULT_GLOBAL_SETTINGS,
-  DEFAULT_SEARCH_DEBOUNCE_MS,
   DEFAULT_EDITOR_LAYOUT,
   GLOBAL_SETTINGS_STORAGE_KEY,
   LEFT_PANEL_WIDTH_MAX,
   LEFT_PANEL_WIDTH_MIN,
   LEGACY_EDITOR_LAYOUT_KEY,
   LEGACY_PERF_KEY,
-  LEGACY_SEARCH_DEBOUNCE_KEY,
   TIMELINE_HEIGHT_MAX,
   TIMELINE_HEIGHT_MIN,
   type AgentProviderKind,
@@ -97,13 +95,6 @@ export function migrateLegacyGlobalSettings(): void {
   try {
     if (localStorage.getItem(GLOBAL_SETTINGS_STORAGE_KEY)) return;
 
-    const searchRaw = localStorage.getItem(LEGACY_SEARCH_DEBOUNCE_KEY);
-    let searchDebounceMs = DEFAULT_SEARCH_DEBOUNCE_MS;
-    if (searchRaw) {
-      const delay = parseInt(searchRaw, 10);
-      if (!Number.isNaN(delay) && delay >= 0 && delay <= 5000) searchDebounceMs = delay;
-    }
-
     const layout =
       parseEditorLayoutFromJson(localStorage.getItem(LEGACY_EDITOR_LAYOUT_KEY)) ??
       { ...DEFAULT_EDITOR_LAYOUT };
@@ -112,7 +103,6 @@ export function migrateLegacyGlobalSettings(): void {
 
     const merged: GlobalSettings = {
       ...DEFAULT_GLOBAL_SETTINGS,
-      searchDebounceMs,
       editorLayout: layout,
       performanceOverlayEnabled: perf,
     };
@@ -123,6 +113,10 @@ export function migrateLegacyGlobalSettings(): void {
 }
 
 const KINDS: AgentProviderKind[] = ['claude', 'codex'];
+
+function readBinaryPath(value: unknown, fallback: string): string {
+  return (typeof value === 'string' && value.trim()) || fallback;
+}
 
 function parseAgentProvider(value: unknown): AgentProviderKind {
   return KINDS.find((kind) => kind === value) ?? DEFAULT_GLOBAL_SETTINGS.agentProvider;
@@ -162,18 +156,6 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
     if (o.version !== 1) return null;
     return {
       version: 1,
-      searchDebounceMs: readLayoutNumber(
-        o.searchDebounceMs,
-        DEFAULT_GLOBAL_SETTINGS.searchDebounceMs,
-        0,
-        5000
-      ),
-      itemsPerPage: readLayoutNumber(
-        o.itemsPerPage,
-        DEFAULT_GLOBAL_SETTINGS.itemsPerPage,
-        10,
-        500
-      ),
       performanceOverlayEnabled: Boolean(o.performanceOverlayEnabled),
       handEditingEnabled: o.handEditingEnabled === true,
       editorLayout: clampEditorLayoutPrefs(o.editorLayout ?? DEFAULT_EDITOR_LAYOUT),
@@ -185,14 +167,8 @@ function parseGlobalSettings(raw: string | null): GlobalSettings | null {
       agentOptions: perAgent(o.agentOptions, parseAgentOptions),
       agentCustomModels: perAgent(o.agentCustomModels, parseNames),
       agentsHidden: KINDS.filter((kind) => Array.isArray(o.agentsHidden) && o.agentsHidden.includes(kind)),
-      claudeBinaryPath:
-        typeof o.claudeBinaryPath === 'string' && o.claudeBinaryPath.trim()
-          ? o.claudeBinaryPath.trim()
-          : DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath,
-      codexBinaryPath:
-        typeof o.codexBinaryPath === 'string' && o.codexBinaryPath.trim()
-          ? o.codexBinaryPath.trim()
-          : DEFAULT_GLOBAL_SETTINGS.codexBinaryPath,
+      claudeBinaryPath: readBinaryPath(o.claudeBinaryPath, DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath),
+      codexBinaryPath: readBinaryPath(o.codexBinaryPath, DEFAULT_GLOBAL_SETTINGS.codexBinaryPath),
       codexHomePath: parseText(o.codexHomePath, ''),
     };
   } catch {
@@ -250,16 +226,10 @@ export function patchGlobalSettings(partial: Partial<GlobalSettings>): GlobalSet
     next.agentProvider = parseAgentProvider(partial.agentProvider);
   }
   if (partial.claudeBinaryPath !== undefined) {
-    next.claudeBinaryPath =
-      typeof partial.claudeBinaryPath === 'string' && partial.claudeBinaryPath.trim()
-        ? partial.claudeBinaryPath.trim()
-        : DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath;
+    next.claudeBinaryPath = readBinaryPath(partial.claudeBinaryPath, DEFAULT_GLOBAL_SETTINGS.claudeBinaryPath);
   }
   if (partial.codexBinaryPath !== undefined) {
-    next.codexBinaryPath =
-      typeof partial.codexBinaryPath === 'string' && partial.codexBinaryPath.trim()
-        ? partial.codexBinaryPath.trim()
-        : DEFAULT_GLOBAL_SETTINGS.codexBinaryPath;
+    next.codexBinaryPath = readBinaryPath(partial.codexBinaryPath, DEFAULT_GLOBAL_SETTINGS.codexBinaryPath);
   }
   next.codexHomePath = parseText(next.codexHomePath, '');
   writeGlobalSettings(next);
@@ -275,7 +245,7 @@ export function isPerformanceOverlayEnabled(): boolean {
 }
 
 /** The agent settings the main process needs with every request. */
-export function getAgentMainContext(g = readGlobalSettings()): AgentMainContext {
+export function getAgentMainContext(g: GlobalSettings = readGlobalSettings()): AgentMainContext {
   return {
     providerKind: g.agentProvider,
     claudeBinaryPath: g.claudeBinaryPath,

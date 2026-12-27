@@ -40,6 +40,8 @@ import { imageKeeper, type KeepImage } from './chat-images';
 
 type Query = ReturnType<typeof query>;
 
+/** Set as soon as a message is accepted; `active` follows once the CLI is started. */
+let busy = false;
 let active: {
   query: Query;
   cancelled: boolean;
@@ -283,7 +285,7 @@ function commandPath(ctx: AgentMainContext): string {
 
 async function runClaudeAgent(params: RunAgentParams): Promise<{ cancelled: boolean }> {
   const { prompt, images, workspaceFolder, agentMode, ctx } = params;
-  if (active) throw new Error('Claude Code is still working on the last message.');
+  if (busy) throw new Error('Claude Code is still working on the last message.');
   const file = commandPath(ctx);
   const sessionId = params.sessionId || newSessionId();
   params.emit({ type: 'session', sessionId });
@@ -401,6 +403,7 @@ async function runClaudeAgent(params: RunAgentParams): Promise<{ cancelled: bool
   };
 
   let cancelled = false;
+  busy = true;
   try {
     const resume = params.sessionId ? await getResumePoint(workspaceFolder, sessionId) : undefined;
     if (!resume) emit({ type: 'turn', before: '' });
@@ -427,6 +430,7 @@ async function runClaudeAgent(params: RunAgentParams): Promise<{ cancelled: bool
       throw failure;
     }
   } finally {
+    busy = false;
     active = null;
     waiting.clear();
     asked.clear();

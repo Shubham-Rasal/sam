@@ -1,0 +1,78 @@
+# Sam's MCP server on a Mac, Windows and Linux: install the way sam_status says to, then run the whole test.
+name: Sam MCP
+on:
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: ['packages/skills-mcp/**', 'apps/site/public/install.sh', '.github/workflows/skills-mcp.yml']
+  pull_request:
+    paths: ['packages/skills-mcp/**', 'apps/site/public/install.sh', '.github/workflows/skills-mcp.yml']
+permissions:
+  contents: read
+concurrency:
+  group: skills-mcp-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      # install.sh fetches this copy: the address on the site only changes once this is merged.
+      SAM_MCP_URL: ${{ github.workspace }}/apps/site/public/sam-mcp.tgz
+    defaults:
+      run:
+        working-directory: packages/skills-mcp
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false  # it looks for pnpm, which is installed below
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+      - uses: actions/cache@v4
+        with:
+          path: ~/.sam/models
+          key: whisper-ggml-large-v3-turbo-q5_0
+      - name: Install the server
+        run: |
+          npm install -g pnpm@10.33.0 hyperframes
+          pnpm install --frozen-lockfile --filter "@sam/skills-mcp"
+          pnpm build
+      - name: Platform tests
+        run: pnpm test:platform
+      - name: Update test
+        run: pnpm test:update
+
+      # Only the installer's own packages: ffmpeg and the voice need sudo, which it leaves to the person.
+      - name: Tools (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+          sudo mv /home/linuxbrew /home/linuxbrew.off  # test the way in for people without Homebrew
+          bash ../../apps/site/public/install.sh
+      - name: Tools (Mac)
+        if: runner.os == 'macOS'
+        run: bash ../../apps/site/public/install.sh
+      # The commands sam_status shows a person, run as they are.
+      - name: Tools (Windows)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # From the build, not npx: npx cannot find tsx here, and PowerShell carries on without the commands.
+          $install = node -e "import('./dist/platform.js').then((m) => console.log(JSON.stringify(m.installCommands())))" | ConvertFrom-Json
+          if (-not $install.ffmpeg) { throw 'No install commands from dist/platform.js' }
+          Invoke-Expression ($install.ffmpeg + ' --accept-source-agreements --accept-package-agreements')
+          Invoke-Expression $install.whisper
+          if (-not (Get-ChildItem "$HOME\.sam\models\*.bin" -ErrorAction SilentlyContinue)) { Invoke-Expression $install.model }
+          hyperframes browser ensure
+
+      - name: The whole test
+        run: node --import tsx test/picture.ts && node --import tsx test/e2e.ts
+        shell: bash

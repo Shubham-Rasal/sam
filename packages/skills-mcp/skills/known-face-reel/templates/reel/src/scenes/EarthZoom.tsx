@@ -15,7 +15,7 @@ export const EarthZoom = ({ img, text, endOn }: P) => {
       </svg>
       <Stage>
         <Pin y={y}><Img src={asset(`img/${img}`)} style={{ width: d, height: d, maxWidth: "none", transform: `rotate(${f * 0.35}deg)`, filter: "drop-shadow(0 0 40px rgba(90,160,255,.45))" }} /></Pin>
-        <Pin y={portrait ? 130 : 130}><div style={{ fontFamily: FONT.mono, fontWeight: 700, fontSize: size, letterSpacing: "-0.05em", color: "#fff", textShadow: "0 0 12px #000" }}>{typed}<Caret f={f} /></div></Pin>
+        <Pin y={130}><div style={{ fontFamily: FONT.mono, fontWeight: 700, fontSize: size, letterSpacing: "-0.05em", color: "#fff", textShadow: "0 0 12px #000" }}>{typed}<Caret f={f} /></div></Pin>
       </Stage>
     </AbsoluteFill>
   );

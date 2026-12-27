@@ -95,3 +95,15 @@ typings/
 out/
 # Mac release build inputs
 apps/electron/.release/
+
+# Turbo
+.turbo/
+
+# SpecStory chat logs
+.specstory/
+
+# Root build output (packages/mcp-server/dist is kept: the README runs it from there)
+/dist/
+
+# This is a pnpm workspace
+package-lock.json

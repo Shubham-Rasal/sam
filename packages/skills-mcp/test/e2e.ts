@@ -11,7 +11,7 @@
 import { spawn, spawnSync, execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
@@ -97,17 +97,19 @@ const rpc = (method: string, params: any = {}) =>
     proc.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params: { ...params, _meta: env } }) + '\n');
   });
 const disc = await rpc('server/discover');
-ok(disc.result?.supportedVersions?.includes('2026-07-28') || disc.result, 'server/discover answers');
+ok(disc.result?.supportedVersions?.includes('2026-07-28'), 'server/discover answers');
 
 async function asTask(name: string, args: any, maxS = 300) {
   const r = await rpc('tools/call', { name, arguments: args });
   if (r.error) return { error: r.error };
   if (r.result?.resultType !== 'task') return { inline: r.result };
   const t0 = Date.now();
+  let wait = r.result.pollIntervalMs;
   for (;;) {
-    await new Promise((s) => setTimeout(s, Math.min(2000, r.result.pollIntervalMs ?? 2000)));
+    await new Promise((s) => setTimeout(s, wait));
     const g = await rpc('tasks/get', { taskId: r.result.taskId });
     if (g.error) return { error: g.error };
+    wait = g.result.pollIntervalMs;
     if (g.result.status !== 'working') return { task: r.result, final: g.result };
     if (Date.now() - t0 > maxS * 1000) return { timeout: true };
   }
@@ -157,6 +159,7 @@ const ld: any = await rpc('tools/call', { name: 'measure_loudness', arguments: {
 const lufs = ld.result?.structuredContent?.lufs;
 ok(lufs !== undefined && Math.abs(lufs + 14) < 1.5, `loudness ${lufs} LUFS`);
 
+ok(/LUFS/.test(ld.result?.structuredContent?.message ?? ''), 'structured answers carry the text too (Claude Code shows only them)');
 const an: any = await asTask('analyze_clip', { path: cutOut });
 ok(an.final?.status === 'completed' && existsSync(join(OUT, 'base.analysis.json')), `analyze_clip ran as a task (${an.final?.status})`);
 const anJ = JSON.parse(readFileSync(join(OUT, 'base.analysis.json'), 'utf8'));
@@ -189,6 +192,28 @@ ok(JSON.stringify(bad.final ?? bad).includes('Unknown effect'), 'make_score name
 const small = join(OUT, 'small.mp4');
 const sx: any = await asTask('export_for', { path: cutOut, platform: 'x', out: small, max_mb: 1 });
 ok(sx.final?.status === 'completed' && statSync(small).size <= 1e6, 'export_for keeps under max_mb');
+// a second recording of the same take, a pumping exposure, music at a measured level, and times when only a stretch is heard
+const cam = join(OUT, 'cam.mp4'), lav = join(OUT, 'lav.m4a');
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=c=0x808890:s=640x360:r=30', '-i', clip, '-shortest', '-filter_complex', "[0:v]eq=brightness='0.1*sin(2*PI*t/2)':eval=frame[v];[1:a]volume=-12dB[a]", '-map', '[v]', '-map', '[a]', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', cam]);
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-i', clip, '-vn', '-af', 'adelay=730:all=1', lav]);
+const two: any = await asTask('cut_video', { source: cam, out: join(OUT, 'two.mp4'), ranges: [{ from: 0, to: 4 }], punch_in: 1, audio: { path: lav }, steady_exposure: true });
+const twoText: string = two.final?.result?.content?.[0]?.text ?? JSON.stringify(two);
+ok(Math.abs(Number(twoText.match(/offset ([\d.-]+) s/)?.[1]) - 0.73) < 0.03, `cut_video lines up a second recording (${twoText.match(/offset.*/)?.[0] ?? twoText})`);
+const level = execFileSync('ffmpeg', ['-v', 'error', '-i', join(OUT, 'two.mp4'), '-vf', 'scale=1:1,format=gray', '-an', '-f', 'rawvideo', '-']);
+ok(Math.max(...level) - Math.min(...level) <= 8, `steady_exposure holds the picture level (${Math.min(...level)}-${Math.max(...level)})`);
+const other: any = await asTask('cut_video', { source: cam, out: join(OUT, 'three.mp4'), ranges: [{ from: 0, to: 4 }], audio: { path: join(OUT, 'score', 'music.wav') } });
+ok(/Could not line up/.test(JSON.stringify(other)), 'cut_video refuses to guess when the recordings do not match');
+const am: any = await asTask('add_music', { video: cutOut, music: join(OUT, 'score', 'music.wav'), out: join(OUT, 'music.mp4') });
+const al = am.final?.result?.structuredContent?.loudness?.lufs;
+ok(existsSync(join(OUT, 'music.mp4')) && Math.abs(al - lufs) < 0.6, `add_music keeps the voice level (${lufs} -> ${al})`);
+const md5 = (f: string) => execFileSync('ffmpeg', ['-v', 'error', '-i', f, '-map', '0:v', '-c', 'copy', '-f', 'md5', '-'], { encoding: 'utf8' });
+ok(md5(cutOut) === md5(join(OUT, 'music.mp4')), 'add_music copies the picture');
+const ml: any = await rpc('tools/call', { name: 'measure_loudness', arguments: { path: mute } });
+ok(ml.result?.isError && /no sound/.test(ml.result.content[0].text), 'measure_loudness says when a file has no sound');
+const part: any = await asTask('transcribe', { path: clip, from: 2, to: 6, out: join(OUT, 'part.json') });
+const partWords = JSON.parse(readFileSync(join(OUT, 'part.json'), 'utf8')).words;
+ok(!part.final?.result?.isError && partWords.length > 3 && partWords.every((x: any) => x.s >= 1.9 && x.e <= 6.5), 'transcribe from/to gives times on the clip clock');
+
 const sheet: any = await rpc('tools/call', { name: 'view_frames', arguments: { path: cutOut, every: 0.5 } });
 ok(sheet.result?.content?.filter((x: any) => x.type === 'image').length >= 1, 'view_frames every -> contact sheet');
 const zoom: any = await rpc('tools/call', { name: 'view_frames', arguments: { path: cutOut, every: 0.04, from: 1, to: 1.2 } });
@@ -202,6 +227,18 @@ ok([0x7f, 0xe3, 0xbe].every((v, i) => Math.abs(px[i] - v) <= 6), `view_frames ke
 const np: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'p', root: OUT, sources: [clip] } });
 ok((np.result?.structuredContent?.sources ?? []).length === 1 && existsSync(np.result.structuredContent.sources[0]), 'new_project links the clip');
 ok(!np.result?.isError && existsSync(join(OUT, 'p', 'work', 'overlay_kit.py')), 'new_project includes the graphics kit');
+// The kit, on the cut made above, with text that an old Windows code page cannot hold.
+const edit = join(OUT, 'p', 'work', 'build.py');
+writeFileSync(edit, `from overlay_kit import Film
+f = Film(${JSON.stringify(cutOut.replace(/\.mp4$/, '.edit.json'))}, 'hf')
+f.title('t1', 0.2, '\u00e9l\u00e8ve \u2192 \u65e5\u672c')
+f.captions()
+f.write()
+print('\u2192 \u65e5\u672c')
+`, 'utf8');
+const built = execFileSync(PYTHON, ['build.py'], { cwd: join(OUT, 'p', 'work'), encoding: 'utf8' });
+const page = join(OUT, 'p', 'work', 'hf', 'index.html');
+ok(existsSync(page) && built.includes('\u2192 \u65e5\u672c') && readFileSync(join(OUT, 'p', 'work', 'hf', 'compositions', 't1.html'), 'utf8').includes('\u65e5'), 'the graphics kit builds a page with any text in it');
 // The short-form kit, on the cut made above: it lays out, times and writes a vertical short.
 const shortDir = join(OUT, 'short');
 mkdirSync(shortDir, { recursive: true });
@@ -213,9 +250,9 @@ for look in LOOKS:
     f = Short('base.edit.json', 'hf-' + look, look=look)
     f.hook('One thing changes everything \u2192 \u00e9l\u00e8ve'); f.captions(); f.wave(); f.progress(); f.fill_gaps(); f.write()
 `, 'utf8');
-const built = execFileSync(PYTHON, ['build.py'], { cwd: shortDir, encoding: 'utf8' });
+const shorts = execFileSync(PYTHON, ['build.py'], { cwd: shortDir, encoding: 'utf8' });
 const looks = ['bold', 'pop', 'stack', 'native', 'karaoke', 'serif', 'neon'];
-ok(looks.every((l) => existsSync(join(shortDir, `hf-${l}`, 'index.html')) && existsSync(join(shortDir, `hf-${l}`, 'compositions', 'parts.html'))) && /captions/.test(built), 'the short kit builds every look');
+ok(looks.every((l) => existsSync(join(shortDir, `hf-${l}`, 'index.html')) && existsSync(join(shortDir, `hf-${l}`, 'compositions', 'parts.html'))) && /captions/.test(shorts), 'the short kit builds every look');
 const shortChecks = await Promise.all(['karaoke', 'native'].map((l) => asTask('check_composition', { dir: join(shortDir, `hf-${l}`) })));
 ok(shortChecks.every((r: any) => /ok: true/.test(JSON.stringify(r.final ?? r.inline ?? ''))), 'and they pass the layout check');
 const np0: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'scratch', root: OUT } });
@@ -235,16 +272,22 @@ const cpr: any = await rpc('tools/call', { name: 'new_project', arguments: { nam
 const cinetic = join(OUT, 'cinetic', 'work', 'cinetic');
 ok(!cpr.result?.isError && ['film.py', 'fonts/Geist.ttf', 'studio/LICENSE.txt', 'studio/scripts/stage.py', 'studio/references/catalog.json'].every((f) => existsSync(join(cinetic, f))), 'new_project copies the Cinetic kit');
 ok(!/npm install/.test(cpr.result?.content?.[0]?.text ?? 'npm install'), 'the Cinetic kit is not set up with npm');
+const mpr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'manim', root: OUT, template: 'manim-film' } });
+const manim = join(OUT, 'manim', 'work', 'manim');
+ok(!mpr.result?.isError && ['film.py', 'engine.py', 'render.py', 'requirements.txt', 'examples/jepa.py'].every((f) => existsSync(join(manim, f))), 'new_project copies the Manim kit');
+ok(/usage: render\.py/.test(execFileSync(PYTHON, ['render.py', '-h'], { cwd: manim, encoding: 'utf8' })), 'the Manim kit renderer starts');
+const skr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'sketch', root: OUT, template: 'sketch-slides' } });
+ok(!skr.result?.isError && ['index.html', 'slides.js', 'sketch.js', 'draw.js', 'font.js', 'Excalifont.woff2', 'Excalifont.LICENSE.txt', 'rough.js', 'rough.LICENSE.txt'].every((f) => existsSync(join(OUT, 'sketch', 'work', 'sketch', f))), 'new_project copies the sketch slides kit');
 const ipr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'ink', root: OUT, template: 'comic-ink' } });
-const inkDir = join(OUT, 'ink', 'work', 'comic-ink');
-ok(!ipr.result?.isError && ['film.py', 'ink_kit.py', 'ink_runtime.js'].every((f) => existsSync(join(inkDir, f))), 'new_project copies the comic-ink kit');
-execFileSync(PYTHON, ['film.py'], { cwd: inkDir, encoding: 'utf8' });
-ok(JSON.parse(readFileSync(join(inkDir, 'hf', 'cues.json'), 'utf8')).cues.length > 10, 'the comic-ink starter writes a film and its cues');
-const inkCheck: any = await asTask('check_composition', { dir: join(inkDir, 'hf') });
-ok(/ok: true/.test(JSON.stringify(inkCheck.final ?? inkCheck.inline ?? '')), 'and it passes the layout check');
+const ink = join(OUT, 'ink', 'work', 'comic-ink');
+ok(!ipr.result?.isError && ['film.py', 'ink_kit.py', 'ink_runtime.js', 'examples/snip.py'].every((f) => existsSync(join(ink, f))), 'new_project copies the comic-ink kit');
+for (const f of ['film.py', 'examples/snip.py', 'examples/gaps.py', 'examples/duck_edit.py']) execFileSync(PYTHON, [f], { cwd: ink, encoding: 'utf8' });
+ok(['hf', 'hf-snip', 'hf-gaps', 'hf-duck'].every((d) => JSON.parse(readFileSync(join(ink, d, 'cues.json'), 'utf8')).cues.length > 5), 'the comic-ink starter and examples write their films and cues');
+const inkCheck: any = await asTask('check_composition', { dir: join(ink, 'hf') });
+ok(/ok: true/.test(JSON.stringify(inkCheck.final ?? inkCheck.inline ?? '')), 'and the starter passes the layout check');
 const rs: any = await rpc('tools/call', { name: 'read_skill', arguments: { name: 'known-face-reel' } });
 const rt: string = rs.result?.content?.[0]?.text ?? '';
-ok(rt.includes('templates/reel/') && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
+ok(rt.includes(join('templates', 'reel') + sep) && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
 
 // cancel: start an export and cancel it at once
 const ex = await rpc('tools/call', { name: 'export_for', arguments: { path: cutOut, platform: 'youtube', out: join(OUT, 'yt.mp4') } });
@@ -256,6 +299,34 @@ if (ex.result?.resultType === 'task') {
 }
 const unk = await rpc('tasks/get', { taskId: 'nope' });
 ok(unk.error?.code === -32602, 'unknown task id -> -32602');
+
+// two sessions share one place: the second waits, says so, then runs
+const slow = spawn('node', ['dist/heavy.js', 'node', '-e', 'setTimeout(() => {}, 3000)'], { env: { ...process.env, SAM_HEAVY_SLOTS: '1' }, stdio: 'ignore' });
+await new Promise((s) => setTimeout(s, 700));
+const second = spawn('node', ['dist/heavy.js', 'node', '-e', 'console.log("my turn")'], { env: { ...process.env, SAM_HEAVY_SLOTS: '1' }, stdio: ['ignore', 'pipe', 'pipe'] });
+let said = '';
+second.stdout.on('data', (d) => (said += d));
+second.stderr.on('data', (d) => (said += d));
+await new Promise((s) => second.on('close', s));
+ok(/waiting, 1 job\(s\) ahead[\s\S]*my turn/.test(said) && slow.exitCode === 0, 'sam-heavy waits for another session');
+
+// the session ends in the middle of an export: the encode stops with it
+const long = join(OUT, 'long.mp4');
+const longOut = join(OUT, 'abandoned.mp4');
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-stream_loop', '60', '-i', clip, '-c', 'copy', long]);
+const running = () =>
+  process.platform === 'win32'
+    ? execFileSync('powershell.exe', ['-NoProfile', '-Command', "(Get-CimInstance Win32_Process -Filter \"Name = 'ffmpeg.exe'\").CommandLine"], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n')
+    : execFileSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', maxBuffer: 1e8 }).split('\n').filter((l) => /^\S*ffmpeg /.test(l));
+const encoding = () => running().some((l) => l.includes(longOut));
+const until = async (want: boolean, s: number) => {
+  for (const end = Date.now() + s * 1000; Date.now() < end; await new Promise((r) => setTimeout(r, 200))) if (encoding() === want) return true;
+  return false;
+};
+await rpc('tools/call', { name: 'export_for', arguments: { path: long, platform: 'youtube', out: longOut } });
+const began = await until(true, 20);
+proc.stdin.end();
+ok(began && (await until(false, 4)), 'an export stops when the session ends');
 
 proc.kill();
 console.log(failures ? `\n${failures} failure(s)` : '\nall passed');

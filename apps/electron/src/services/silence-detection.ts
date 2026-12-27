@@ -4,6 +4,8 @@
 import { spawn } from 'node:child_process';
 import fsSync from 'node:fs';
 
+const NO_SOUND = 'This file has no sound, so there are no pauses to find.';
+
 export interface SilenceDetectOptions {
   filePath: string;
   noiseThresholdDb?: number;   // default -30
@@ -16,21 +18,6 @@ export interface SilenceRegion {
   start: number;   // source-file seconds
   end: number;     // source-file seconds
   duration: number;
-}
-
-/** The silent stretches that fall inside a clip and are long enough to cut with this much padding. */
-export function silenceWithinClip(
-  regions: SilenceRegion[],
-  clip: { start: number; end: number },
-  paddingSec: number
-): SilenceRegion[] {
-  return regions
-    .map((r) => {
-      const start = Math.max(clip.start, r.start);
-      const end = Math.min(clip.end, r.end);
-      return { start, end, duration: end - start };
-    })
-    .filter((r) => r.duration - 2 * paddingSec >= 0.01);
 }
 
 /**
@@ -88,11 +75,6 @@ export async function detectSilenceRegions(
 
     proc.on('error', reject);
     proc.on('close', (code) => {
-      // ffmpeg exits non-zero with -f null on some versions — that's OK
-      if (code !== 0 && code !== null) {
-        // Still try to parse — silencedetect output may be present even on non-zero exit
-      }
-
       const stderr = Buffer.concat(stderrChunks).toString('utf-8');
       const regions: SilenceRegion[] = [];
 
@@ -100,10 +82,11 @@ export async function detectSilenceRegions(
 
       for (const line of stderr.split('\n')) {
         // silence_start: 3.5
-        const startMatch = /silence_start:\s*([\d.]+)/.exec(line);
+        const startMatch = /silence_start:\s*(-?[\d.]+)/.exec(line);
         if (startMatch) {
-          // Convert relative time (from -ss offset) back to source-file seconds
-          pendingStart = parseFloat(startMatch[1]) + clipStart;
+          // Convert relative time (from -ss offset) back to source-file seconds. ffmpeg can report a
+          // start slightly below zero for silence at the very beginning.
+          pendingStart = Math.max(0, parseFloat(startMatch[1])) + clipStart;
           continue;
         }
 
@@ -119,7 +102,57 @@ export async function detectSilenceRegions(
         }
       }
 
+      // Some ffmpeg versions exit non-zero with -f null, but the silencedetect output is still there.
+      if (code && regions.length === 0) {
+        if (/does not contain any stream/i.test(stderr)) {
+          reject(new Error(NO_SOUND));
+          return;
+        }
+        reject(new Error(stderr.trim().split('\n').pop() || `ffmpeg exited ${code}`));
+        return;
+      }
       resolve(regions);
     });
   });
+}
+
+/**
+ * The level that separates pauses from speech, from the peak level (dB) of each short window of a recording:
+ * just above the room noise, but always well below the voice.
+ */
+export function pickSilenceLevel(peaks: number[]): number {
+  if (!peaks.length) return -30;
+  const sorted = [...peaks].sort((a, b) => a - b);
+  const at = (q: number) => sorted[Math.min(sorted.length - 1, Math.floor(sorted.length * q))];
+  const voice = at(0.8);
+  return Math.round(Math.max(-60, Math.min(voice - 12, Math.max(voice - 22, at(0.1) + 8))));
+}
+
+/** The level under which this file is silent, dB: a fixed one misses every pause in a noisy room. */
+export async function measureSilenceLevel(ffmpegBinary: string, filePath: string): Promise<number> {
+  const RATE = 8000;
+  const WINDOW = RATE / 20;
+  const peaks: number[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const proc = spawn(ffmpegBinary, ['-v', 'error', '-i', filePath, '-map', '0:a:0', '-ac', '1', '-ar', String(RATE), '-f', 's16le', '-']);
+    let rest = Buffer.alloc(0);
+    let err = '';
+    proc.stdout.on('data', (chunk: Buffer) => {
+      rest = Buffer.concat([rest, chunk]);
+      let at = 0;
+      for (; at + WINDOW * 2 <= rest.length; at += WINDOW * 2) {
+        let peak = 0;
+        for (let i = 0; i < WINDOW; i++) peak = Math.max(peak, Math.abs(rest.readInt16LE(at + i * 2)));
+        peaks.push(20 * Math.log10(peak / 32768 + 1e-5));
+      }
+      rest = rest.subarray(at);
+    });
+    proc.stderr.on('data', (chunk) => (err += String(chunk)));
+    proc.on('error', reject);
+    proc.on('close', (code) => {
+      if (code) reject(new Error(/matches no streams/.test(err) ? NO_SOUND : err.trim()));
+      else resolve();
+    });
+  });
+  return pickSilenceLevel(peaks);
 }
