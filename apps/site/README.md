@@ -21,7 +21,7 @@ Link previews use https://samedits.dev. Set `NEXT_PUBLIC_SITE_URL` to build for 
 
 ## Downloads
 
-- **Agent (MCP + skills):** `public/sam-mcp.tgz`, served at `<site>/sam-mcp.tgz` and run with `npx`. Rebuild it with `pnpm pack:site` in `packages/skills-mcp`, then build the site. The address is `MCP_URL` in `lib/links.ts`.
+- **Agent (MCP + skills):** `public/sam-mcp.tgz`, served at `<site>/mcp` (a rewrite in `vercel.json`, so it works on Vercel but not in `pnpm dev`) and run with `npx`. `<site>/sam-mcp.tgz` still works, for people who set Sam up with it. Rebuild it with `pnpm pack:site` in `packages/skills-mcp`, then build the site. The address is `MCP_URL` in `lib/links.ts`.
 - **Mac app:** `SAM-arm64.dmg` from the latest release of [Shubham-Rasal/sam-releases](https://github.com/Shubham-Rasal/sam-releases/releases). The file name must stay the same in every release.
 
 The per-agent setup commands are in `lib/agents.ts`.

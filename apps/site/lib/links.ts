@@ -1,7 +1,7 @@
 export const SITE_URL = "https://samedits.dev";
 
-/** Built by `pnpm --filter @sam/skills-mcp pack:site`. */
-export const MCP_URL = `${SITE_URL}/sam-mcp.tgz`;
+/** The package `npx` runs. vercel.json serves public/sam-mcp.tgz here; `pnpm --filter @sam/skills-mcp pack:site` builds it. */
+export const MCP_URL = `${SITE_URL}/mcp`;
 
 /** Mac and Linux: installs the tools and the speech model, then adds Sam to Claude Code and Codex (public/install.sh). */
 export const INSTALL_COMMAND = `curl -fsSL ${SITE_URL}/install.sh | bash`;

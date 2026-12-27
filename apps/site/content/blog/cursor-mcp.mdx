@@ -23,7 +23,7 @@ Create the file and paste a server entry. This one adds Sam, our video editor:
   "mcpServers": {
     "sam": {
       "command": "npx",
-      "args": ["-y", "https://samedits.dev/sam-mcp.tgz"]
+      "args": ["-y", "https://samedits.dev/mcp"]
     }
   }
 }
@@ -39,7 +39,7 @@ If the file already has servers, add yours inside the existing `mcpServers` obje
 
 The tool below writes the same config. Choose Cursor to see it:
 
-<McpConfig agent="cursor" name="sam" command="npx" args={["-y", "https://samedits.dev/sam-mcp.tgz"]} />
+<McpConfig agent="cursor" name="sam" command="npx" args={["-y", "https://samedits.dev/mcp"]} />
 
 For keys, don't paste them into a project file you commit. `mcp.json` accepts `${env:NAME}` to read a variable, and local servers can load an `envFile`.
 
@@ -119,7 +119,7 @@ echo 'eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsImh0dHBzOi8vc2FtLnNodWJoYW1yYXNhbC
 ```
 
 ```json
-{"command":"npx","args":["-y","https://samedits.dev/sam-mcp.tgz"]}
+{"command":"npx","args":["-y","https://samedits.dev/mcp"]}
 ```
 
 If the decoded text runs something you don't recognise, don't install it.
