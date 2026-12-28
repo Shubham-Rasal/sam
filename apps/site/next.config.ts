@@ -21,7 +21,7 @@ const nextConfig: NextConfig = {
       fallback: [],
     };
   },
-  // The old address still serves a full copy of the site. Never add www here: Vercel sends samedits.dev to www today, so it would loop.
+  // The old address still serves a full copy of the site. www is not here because Vercel's domain settings send it to samedits.dev.
   async redirects() {
     return [{ source: "/:path*", has: [{ type: "host", value: "sam.shubhamrasal.com" }], destination: "https://samedits.dev/:path*", permanent: true }];
   },
