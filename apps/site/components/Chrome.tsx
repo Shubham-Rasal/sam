@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { SETUP_PROMPT } from "@/lib/agents";
-import { DMG_URL, RELEASES_URL } from "@/lib/links";
+import { DMG_URL, RELEASES_URL, SOURCE_URL } from "@/lib/links";
 import { CopyButton } from "./Connect";
 import { Landscape } from "./Landscape";
 import { Duck, SamLogo } from "./SamLogo";
@@ -64,6 +64,7 @@ export function Closing() {
         <nav aria-label="Footer">
           <Link href="/blog">Guides</Link>
           <Link href="/about">About</Link>
+          <a href={SOURCE_URL}>Source code</a>
           <a href={RELEASES_URL}>All versions</a>
           <a href="https://x.com/bluequbit" target="_blank" rel="noopener noreferrer">X</a>
         </nav>

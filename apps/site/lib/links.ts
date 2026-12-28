@@ -1,4 +1,5 @@
 export const SITE_URL = "https://samedits.dev";
+export const SOURCE_URL = "https://github.com/Shubham-Rasal/sam";
 
 /** The package `npx` runs. vercel.json serves public/sam-mcp.tgz here; `pnpm --filter @sam/skills-mcp pack:site` builds it. */
 export const MCP_URL = `${SITE_URL}/mcp`;

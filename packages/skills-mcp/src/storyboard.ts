@@ -312,6 +312,7 @@ export function registerStoryboard(mcp: McpServer) {
     'show_storyboard',
     {
       title: 'Show a storyboard',
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }, // replaces the saved storyboard
       description:
         'Show the person the planned shots before cutting or rendering. In apps that draw it they see a frame of each shot and can play, reorder, trim, drop and annotate shots, pin comments to a spot, a moment or some words, then approve; elsewhere you get the plan as text to show them. Saves the plan as JSON. For footage give from/to (whole words, on the source clock); for scenes still to be made give duration and text. Pass path alone to show a saved storyboard again; new shots replace the plan and clear its comments, so act on those first. Then stop and wait for the person, and call read_storyboard before you cut.',
       inputSchema: z.object({
@@ -430,6 +431,7 @@ export function registerStoryboard(mcp: McpServer) {
     'storyboard_save',
     {
       title: 'Save storyboard edits',
+      annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false }, // replaces the saved storyboard
       description: 'Used by the storyboard view to save what the person changed. Not for you: call show_storyboard to change the plan.',
       inputSchema: z.object({
         path: z.string(),

@@ -81,6 +81,15 @@ function clipsFolder(): string | undefined {
   return existsSync(f) ? expand(readFileSync(f, 'utf8').trim()) : undefined;
 }
 
+/**
+ * What each tool may do to the person's files, for apps that ask before a risky call. Without these MCP assumes the worst.
+ * WRITES can replace a file: the agent picks the path and ffmpeg overwrites what is there. Only use ADDS for a tool that
+ * cannot replace something a person made. openWorldHint is for tools that load web pages, fonts or models.
+ */
+const LOOKS = { readOnlyHint: true, openWorldHint: false };
+const ADDS = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const WRITES = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
+
 export function registerTools(mcp: McpServer) {
   /** Register a tool with typed arguments; an exception becomes a tool error Claude can read. */
   function tool<S extends z.ZodObject<any>>(
@@ -105,7 +114,7 @@ export function registerTools(mcp: McpServer) {
       description:
         'Which editing tools are installed on this computer (ffmpeg, whisper-cli and its model, hyperframes, Python and the command that runs it), where clips live, and the command to install anything missing. Call it first in a session, or when a tool says something is missing.',
       inputSchema: z.object({}),
-      annotations: { readOnlyHint: true },
+      annotations: LOOKS,
     },
     async () => {
       const ver = async (b: string | undefined, args: string[], re: RegExp) => {
@@ -148,6 +157,7 @@ export function registerTools(mcp: McpServer) {
     'set_clips_folder',
     {
       title: 'Remember where clips are kept',
+      annotations: ADDS,
       description: 'Save the folder the person keeps their clips in, so list_footage looks there by default.',
       inputSchema: z.object({ folder: z.string().describe('Absolute path or ~/path of the clips folder') }),
     },
@@ -172,7 +182,7 @@ export function registerTools(mcp: McpServer) {
         query: z.string().optional(),
         limit: z.number().int().min(1).max(200).default(40),
       }),
-      annotations: { readOnlyHint: true },
+      annotations: LOOKS,
     },
     async ({ folder, query, limit }) => {
       const root = folder ? exists(folder) : clipsFolder();
@@ -211,7 +221,7 @@ export function registerTools(mcp: McpServer) {
       title: 'Inspect a media file',
       description: 'Duration, resolution, frame rate, codecs and (optionally) loudness of a video or audio file.',
       inputSchema: z.object({ path: z.string(), loudness: z.boolean().default(false).describe('Also measure integrated loudness (slower)') }),
-      annotations: { readOnlyHint: true },
+      annotations: LOOKS,
     },
     async ({ path, loudness: wantLoud }) => {
       const f = exists(path);
@@ -227,6 +237,7 @@ export function registerTools(mcp: McpServer) {
     'new_project',
     {
       title: 'Start a project folder',
+      annotations: ADDS,
       description:
         'Create a project folder that keeps everything for one video together: source/ (links to the original clips, never copies; on Windows a clip on another drive stays where it is), work/ (transcripts, cuts, composition), exports/ (finished renders). Keep this folder and the sources with every finished render.',
       inputSchema: z.object({
@@ -267,6 +278,7 @@ export function registerTools(mcp: McpServer) {
     'transcribe',
     {
       title: 'Transcribe with word times',
+      annotations: WRITES,
       description:
         'Word-timed transcript of a clip with whisper.cpp, on this computer. Writes a words JSON ([{w, s, e}] in seconds on the source clock) and returns the text with a timestamp every few seconds plus the longer pauses (good cut points). Pass from/to to re-listen to a short stretch when a word looks wrong. Runs as a task for long clips.',
       inputSchema: z.object({
@@ -309,7 +321,7 @@ export function registerTools(mcp: McpServer) {
         phrases: z.array(z.string()).min(1),
         after: z.number().default(0).describe('Only look at or after this many seconds'),
       }),
-      annotations: { readOnlyHint: true },
+      annotations: LOOKS,
     },
     async ({ words_json, phrases, after }) => {
       const words = readWords(words_json);
@@ -323,6 +335,7 @@ export function registerTools(mcp: McpServer) {
     'cut_video',
     {
       title: 'Cut a talking clip',
+      annotations: WRITES,
       description:
         'Render the kept ranges of a clip into one video in a single ffmpeg pass: alternate cuts punch in (zoom) so jump cuts read as edits, optional colour grade, a separate audio track if there is a better one (camera plus phone or lav: it finds the sync by itself), a steady brightness when the camera exposure pumps, loudness evened to -14 LUFS. Also writes <out>.edit.json: every kept word and caption line on the export clock, for captions and graphics. Runs as a task.',
       inputSchema: z.object({
@@ -397,7 +410,7 @@ export function registerTools(mcp: McpServer) {
         from: z.number().min(0).optional().describe('With every: start here (s). Use from/to with a small every to step through a transition frame by frame.'),
         to: z.number().positive().optional().describe('With every: stop here (s)'),
       }),
-      annotations: { readOnlyHint: true },
+      annotations: LOOKS,
     },
     async ({ path, times, count, width, every, from, to }) => {
       const f = exists(path);
@@ -422,6 +435,7 @@ export function registerTools(mcp: McpServer) {
     'make_sfx',
     {
       title: 'Make sound effects',
+      annotations: WRITES,
       description:
         'Synthesize a small sound-effect kit on this computer (whoosh, pop, click, impact, riser WAVs). Free to publish: nothing is downloaded or licensed. Pass the paths as the overlay kit\'s sfx_kit, or place them as <audio> in a composition. Use it when the person has no effects of their own.',
       inputSchema: z.object({ out_dir: z.string().describe('e.g. <project>/work/sfx') }),
@@ -436,6 +450,7 @@ export function registerTools(mcp: McpServer) {
     'make_score',
     {
       title: 'Compose a soundtrack locked to the film',
+      annotations: WRITES,
       description: `Compose an original instrumental bed on a beat grid and place sound effects on the film's cues, on this computer: nothing is downloaded or licensed, and the same input gives the same file. Sections set the energy in beats (0 silence, 1 plucks, 2 + drums and bass, 3 + chords, 4 + lead tune), so the music builds, stops dead on a hard cut and resolves on the last line. Writes music.wav, sfx.wav and score.wav (mastered to -14 LUFS); place score.wav as the film's one <audio>. For films with no voice. Effects: ${Object.keys(EFFECTS).join(', ')}. Runs as a task.`,
       inputSchema: z.object({
         out_dir: z.string().describe('e.g. <project>/work/score'),
@@ -468,7 +483,7 @@ export function registerTools(mcp: McpServer) {
       title: 'Measure loudness',
       description: 'Integrated loudness (LUFS), loudness range and true peak of a file. Social platforms play at about -14 LUFS; keep true peak under -1 dBFS.',
       inputSchema: z.object({ path: z.string(), voice: z.string().optional().describe('When path is a music track: the voice, or the video before the music. Returns how far under it the music sits and the data-volume for a quiet bed') }),
-      annotations: { readOnlyHint: true },
+      annotations: LOOKS,
     },
     async ({ path, voice }) => {
       const f = exists(path);
@@ -487,6 +502,7 @@ export function registerTools(mcp: McpServer) {
     'add_music',
     {
       title: 'Put music under a voice',
+      annotations: WRITES,
       description: `Lay a music bed under a finished video that has someone talking, at a measured level: the loudest part of the music sits \`under_db\` below the voice, so it never competes in the pauses either. The picture is copied untouched and the voice keeps its level. The music is looped or trimmed to the video and faded in and out. Use this instead of mixing with ffmpeg. No music of their own? make_score writes some (its music.wav).`,
       inputSchema: z.object({
         video: z.string().describe('The finished video, voice only'),
@@ -524,6 +540,7 @@ export function registerTools(mcp: McpServer) {
     'analyze_clip',
     {
       title: 'Analyze a clip for effects',
+      annotations: ADDS,
       description:
         "Read a cut (usually work/base.mp4) before planning graphics on it: where the speaker's head is each second and which side has room, where shots change, which numbers are said, how fast the speech is and about how many effects it wants. Writes <video>.analysis.json for the overlay kit (Film(..., analysis=...)) and returns one picture of the whole clip. Runs as a task.",
       inputSchema: z.object({
@@ -571,7 +588,7 @@ export function registerTools(mcp: McpServer) {
         from: z.number().optional(),
         to: z.number().optional(),
       }),
-      annotations: { readOnlyHint: true },
+      annotations: LOOKS,
     },
     async ({ video, timing_json, ids, from, to }) => {
       const f = exists(video);
@@ -609,6 +626,7 @@ export function registerTools(mcp: McpServer) {
     'check_composition',
     {
       title: 'Check a HyperFrames composition',
+      annotations: { ...ADDS, openWorldHint: true },
       description:
         'Run hyperframes check on a composition folder: lint, runtime errors, missing assets, text that overflows or is too small, contrast. Fix what it reports before rendering. It looks at the start and end of every movement, which takes minutes on a busy film: while fixing, pass quick with the reported times, then run it once in full before rendering. Runs as a task.',
       inputSchema: z.object({
@@ -642,6 +660,7 @@ export function registerTools(mcp: McpServer) {
     'render_composition',
     {
       title: 'Render a HyperFrames composition',
+      annotations: { ...WRITES, openWorldHint: true },
       description:
         'Render a HyperFrames project (index.html with the cut, graphics, captions and sound placed on it) to an MP4. Use quality "draft" for a quick look and "looks" for the version you show. Runs as a task; a 3-minute video takes a few minutes. When only <audio> tags or their files changed since an earlier render with the same settings, the picture is reused and only the sound is mixed again, which is much faster.',
       inputSchema: z.object({
@@ -696,6 +715,7 @@ export function registerTools(mcp: McpServer) {
     'capture_page',
     {
       title: 'Screenshot parts of a web page',
+      annotations: { ...WRITES, openWorldHint: true },
       description:
         'Screenshot sections of a web page (a blog post, docs, a paper, a news story) at 2x with sticky headers and cookie banners hidden, and measure the line boxes of phrases to highlight inside each crop. Writes <out_dir>/<id>.png and manifest.json. A section runs from the block containing `from` to the block containing `to`. Runs as a task.',
       inputSchema: z.object({
@@ -720,6 +740,7 @@ export function registerTools(mcp: McpServer) {
     'render_still',
     {
       title: 'Render an HTML still to PNG',
+      annotations: { ...WRITES, openWorldHint: true },
       description: 'Render one local HTML file to a PNG at an exact size: thumbnails (1280x720), title cards, posters. Fonts and images load before the shot.',
       inputSchema: z.object({ html: z.string(), out: z.string(), width: z.number().int().default(1280), height: z.number().int().default(720) }),
     },
@@ -740,6 +761,7 @@ export function registerTools(mcp: McpServer) {
     'remove_background',
     {
       title: 'Cut a person out of a frame or clip',
+      annotations: { ...WRITES, openWorldHint: true },
       description:
         'Remove the background from an image (PNG out) or a video (transparent WebM or ProRes 4444 MOV) with a local model, via hyperframes. For thumbnails, cut-outs over graphics, and putting text behind a presenter. Runs as a task.',
       inputSchema: z.object({ input: z.string(), out: z.string().describe('.png for images; .webm or .mov for video') }),
@@ -766,6 +788,7 @@ export function registerTools(mcp: McpServer) {
     'export_for',
     {
       title: 'Export for a platform, or a small copy',
+      annotations: WRITES,
       description:
         'Re-encode a finished video for one platform (youtube, instagram, tiktok, x, linkedin, or chat for WhatsApp, Slack and email): right size, frame rate cap, bitrate and -14 LUFS audio. The shape never changes. Pass max_mb for a small copy or a size limit: it hits the size in one call, with a two-pass encode and a picture size that suits the bitrate. Use this instead of ffmpeg. Runs as a task.',
       inputSchema: z.object({ path: z.string(), platform: z.enum(['youtube', 'instagram', 'tiktok', 'x', 'linkedin', 'chat']), out: z.string().optional(), max_mb: z.number().positive().optional().describe('Largest file size to produce, MB (two-pass encode)') }),

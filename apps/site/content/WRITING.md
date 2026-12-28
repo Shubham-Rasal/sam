@@ -123,6 +123,9 @@ Visual demos:
 Use the tool that helps the reader do the thing the guide is about. A `Checklist` or `Picker` is fine when it is the honest best fit, but
 not in every guide.
 
+Agents read each guide as Markdown at `/blog/<slug>.md`, where a diagram becomes a list or table and most tools become one line. Don't
+leave a fact only inside a tool. A new component also needs a Markdown version in `lib/mdx-to-md.ts`.
+
 ## Before you hand it in
 
 `node scripts/check-posts.mjs <slug> [slug…]` must pass. `node scripts/fetch-pages.mjs --posts <slug> [slug…]` opens every link and

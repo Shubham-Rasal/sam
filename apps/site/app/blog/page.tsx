@@ -10,7 +10,7 @@ const description = "Practical guides to editing video with AI agents, clipping,
 export const metadata: Metadata = {
   title: `${title} | Sam`,
   description,
-  alternates: { canonical: "/blog" },
+  alternates: { canonical: "/blog", types: { "text/markdown": "/blog.md" } },
   openGraph: { title, description, url: "/blog", images: ["/images/og.png"] },
 };
 
