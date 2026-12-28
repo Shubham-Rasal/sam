@@ -46,6 +46,8 @@ jobs:
           pnpm build
       - name: Platform tests
         run: pnpm test:platform
+      - name: Feedback test
+        run: pnpm test:feedback
       - name: Update test
         run: pnpm test:update
 

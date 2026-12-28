@@ -2,7 +2,7 @@
 
 A local video-editing MCP server that ships its own skills. Point Claude Code at it, drop in a talking-head
 take, and ask for an edit: Sam transcribes, cuts, adds explainer graphics, b-roll, captions and sound, and
-renders on your machine. Nothing is uploaded.
+renders on your machine. Your footage is never uploaded, and nothing else is sent unless you agree to [a feedback note](#feedback).
 
 It uses two MCP extensions:
 
@@ -81,6 +81,14 @@ An older Sam, whose `sam_status` shows no version, can't do this yet. Run the `i
 start a new session. On Windows, delete npm's copies instead, in PowerShell:
 `Remove-Item -Recurse "$(npm config get cache)\_npx"` (npx fetches what it needs again).
 
+## Feedback
+
+When something in Sam goes wrong, your agent can offer to send a note about it, so the next version is better. It shows you the
+whole note first and sends it only if you agree. The note holds what went wrong, the tool or skill it is about, Sam's version
+and the system (`darwin`, `win32` or `linux`). There is no account, name or id in it, and Sam takes out paths, file names, links,
+email addresses, keys and your login name before you see it. Like any website, the host sees the address a request comes from;
+it is not saved with the note. `SAM_NO_FEEDBACK=1` removes the tool.
+
 ## Tools
 
 | Tool | What it does |
@@ -103,6 +111,7 @@ start a new session. On Windows, delete npm's copies instead, in PowerShell:
 | `render_still` | HTML to PNG (thumbnails) |
 | `remove_background` *(task)* | Cut the speaker out of a clip |
 | `add_music` *(task)* | A music bed under a finished video at a measured level below the voice; picture copied, voice level kept |
+| `send_feedback` | An anonymous note to the makers of Sam, shown to you first and sent only if you agree |
 | `export_for` *(task)* | Platform presets (YouTube, Shorts, Reels, TikTok, LinkedIn, X) or a small copy for chat and email, with an optional size limit |
 
 ## How an edit runs

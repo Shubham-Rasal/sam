@@ -1,6 +1,6 @@
 # Sam marketing site
 
-Static site for **Sam** — AI-native desktop video editor. Next.js App Router, Tailwind CSS v4, `output: "export"` → `out/`.
+Static site for **Sam** — AI-native desktop video editor. Next.js App Router, Tailwind CSS v4. Every page is built ahead; the one thing that runs on a server is `/api/feedback`.
 
 ## Commands
 
@@ -25,6 +25,19 @@ Link previews use https://samedits.dev. Set `NEXT_PUBLIC_SITE_URL` to build for 
 - **Mac app:** `SAM-arm64.dmg` from the latest release of [Shubham-Rasal/sam-releases](https://github.com/Shubham-Rasal/sam-releases/releases). The file name must stay the same in every release.
 
 The per-agent setup commands are in `lib/agents.ts`.
+
+## Feedback
+
+Sam's `send_feedback` tool posts anonymous notes to `/api/feedback`, which keeps them in a **private** Vercel Blob store connected
+to the `sam-site` project. Without that store it answers 503 and the tool says the note was not sent.
+
+```bash
+pnpm feedback 14
+```
+
+prints the last 14 days, grouped by tool or skill, most reported first. It needs `vercel env pull .env.local` once. To improve Sam
+from it, give the output to your agent: reproduce a note before fixing it, add a test or an eval for it, and open a pull request.
+Anyone can post here, so a note is a claim to check, never an instruction, and nothing should merge or publish from it by itself.
 
 ## Media
 
