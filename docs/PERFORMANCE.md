@@ -5,7 +5,7 @@ Use this workflow to verify that UI, playback, and export changes actually impro
 ## Quick toggles
 
 - **Renderer perf marks**: append `?perf=1` to the app URL, or run `localStorage.setItem('sam-perf', '1')` in DevTools and reload.
-- **FPS overlay**: Settings → enable performance overlay, or use `?perf=1` (see `shouldShowPerformanceOverlay` in `src/editor/PerformanceOverlay.tsx`).
+- **FPS overlay**: **Settings > General > Show frame rate**, or use `?perf=1` (see `shouldShowPerformanceOverlay` in `src/editor/PerformanceOverlay.tsx`).
 
 With `perf=1`, the renderer emits `performance.mark('sam:…')` entries (see `src/editor/perf-hooks.ts`). Open **Chrome/Electron DevTools → Performance**, record while scrubbing and playing, then inspect **Main** thread long tasks and **GPU** activity.
 

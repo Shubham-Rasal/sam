@@ -1,21 +1,61 @@
-# SAM
+# Sam
 
-SAM is an **AI-assisted video editor and asset workspace** built with Electron, React, and Remotion. It combines a timeline-based editor with the Claude Code or Codex you already have, local SQLite storage, and FFmpeg-backed analysis.
+Sam is a **video editor you talk to**. Say what you want, and your own Claude Code or Codex makes the edit on your computer. It comes in two forms:
 
-<img width="1510" height="948" alt="image" src="https://github.com/user-attachments/assets/43644e8f-aaa4-46aa-93b5-f7e5a031d688" />
+- **Sam for your agent:** an MCP server with editing tools and skills for Claude Code, Codex, Cursor and others. Runs on Mac, Windows and Linux.
+- **Sam for Mac:** an app with a chat, a preview and a timeline.
+
+Each works without the other. Website: [samedits.dev](https://samedits.dev)
+
+<img alt="The Sam Mac app: the chat with the agent on the left, the video on the right" src="apps/site/public/images/editor.webp" />
+
+## Add Sam to your agent
+
+On a Mac with [Homebrew](https://brew.sh), or on Linux, this installs what is missing and connects Sam to Claude Code and Codex:
+
+```bash
+curl -fsSL https://samedits.dev/install.sh | bash
+```
+
+If you already have Node 22.19 or newer, you can add only the server. There is no login:
+
+```bash
+claude mcp add sam -s user -- npx -y https://samedits.dev/mcp
+```
+
+```bash
+codex mcp add sam -- npx -y https://samedits.dev/mcp
+```
+
+Then ask your agent to call `sam_status`, which lists anything still missing. On Windows, start with the commands above and follow what `sam_status` says.
+
+Things to ask for:
+
+- "Cut the silences and mistakes out of this take, and add captions."
+- "Turn this podcast clip into a vertical short."
+- "Show me a storyboard first."
+- "Make a 10-second animated explainer about how attention works."
+
+Transcribing, cutting and rendering happen on your computer, and your footage is not uploaded by Sam. Every tool and skill, updates, and setup by hand are in [packages/skills-mcp/README.md](packages/skills-mcp/README.md).
+
+## Get the Mac app
+
+[Download SAM-arm64.dmg](https://github.com/Shubham-Rasal/sam-releases/releases/latest/download/SAM-arm64.dmg) for a Mac with Apple silicon and macOS 14 or newer. It is not signed with an Apple Developer ID, so macOS asks you to allow it the first time. The chat uses the Claude Code or Codex already on your computer, with your own account.
 
 ---
 
-## Features
+## What the Mac app does
 
 ### Say what to change
 
 - Drop in footage, say what you want, and the agent makes the first cut
 - Press **M** while watching to comment on that moment, or **Shift**-drag the bar to comment on a stretch. The comments go to the agent with their times
+- Send more messages while the agent works: they wait in a queue
+- In **Plan** mode the agent only looks and proposes a plan, which you can start. In **Edit** mode it makes the changes
 - **Edit by hand** (experimental) opens the full timeline. Turn it on in **Settings > General**
 - Light and dark mode: follow the Mac, or pick one in **Settings > General** or with the button under your videos
 
-### Timeline Editor
+### Timeline
 
 **Tracks**
 - Multi-track video, audio, and text layers
@@ -57,36 +97,19 @@ SAM is an **AI-assisted video editor and asset workspace** built with Electron, 
 - Aspect ratios: 16:9, 9:16, 1:1
 - Progress tracking
 
-### AI Agent (Claude Code or Codex)
+### What the agent can do
 
-The chat runs the Claude Code or Codex installed on your computer, with your own account. In Plan mode it can only look and suggest; in Edit mode it can:
+- Add, delete, split, trim, move and replace clips, or cut a stretch of time out of the whole timeline
+- Add captions, overlays and text, with any font on your computer
+- Set transitions, color, volume, speed and fades
+- Look at a frame of the edit, remove silences and transcribe speech
+- Search your files by words or by meaning, and look things up on the web
 
-**Timeline Editing**
-- Add, delete, split, trim, move clips
-- Add captions, overlays, and text clips
-- Set transitions and color grades
-- Control audio: volume, mute, speed, fades
-- Navigate playhead and set in/out points
+### Your files
 
-**Media Intelligence**
-- Search local assets with semantic vector search
-- Web search and URL fetching for research
-- Whisper transcription (local, Metal GPU on Apple Silicon)
-- Gemini-powered video understanding (shot type, mood, lighting, tags)
-
-### Asset Management
-
-**Database**
-- SQLite with sqlite-vec for vector search
-- Full-text search on tags, captions, transcripts
-- Background indexing with scene detection
-- Transcript storage with timed segments
-
-**Perception Pipeline**
-- Local Whisper transcription (tiny/base/small/medium/large models)
-- Gemini video understanding: shot type, setting, mood, lighting, action tags
-- VLM image analysis and text extraction
-- Semantic embeddings with Transformers.js (Xenova/all-MiniLM-L6-v2)
+- **On your computer:** speech is transcribed with Whisper, and files are searched with SQLite and local embeddings
+- **With a Gemini key:** Gemini describes your footage (shot type, setting, mood, lighting, tags) so it can be found. This sends the footage to Google
+- A file that changes on disk is updated in the edit
 
 ---
 
@@ -119,9 +142,9 @@ flowchart TB
 
 ## How the agent edits the video
 
-Claude Code and Codex are made for code. SAM gives them editing tools instead.
+Claude Code and Codex are made for code. Sam gives them editing tools instead.
 
-- **Bridge:** SAM runs a local HTTP server (`127.0.0.1:7824`) with the editor's actions: read the timeline, trim, split, add captions, set volume and so on. The same server offers them as MCP tools at `/mcp`, which is what the agent uses.
+- **Bridge:** Sam runs a local HTTP server (`127.0.0.1:7824`) with the editor's actions: read the timeline, trim, split, add captions, set volume and so on. The same server offers them as MCP tools at `/mcp`, which is what the agent uses.
 - **Instructions:** every message also tells the agent what is on screen: the project, the playhead, the selection, the shape of the video and the files it can use.
 - **Plan and Edit:** in Plan the agent only gets the tools that look, plus one to propose a plan you can start. In Edit it gets the rest.
 - **Only this computer:** the server answers only requests from this computer, and refuses ones sent by web pages.
@@ -130,7 +153,7 @@ Claude Code and Codex are made for code. SAM gives them editing tools instead.
 ```
 You type in the chat
        ↓
-SAM starts Claude Code or Codex with your message
+Sam starts Claude Code or Codex with your message
        ↓
 The agent calls a tool, e.g. "add a caption"
        ↓
@@ -139,96 +162,48 @@ The bridge passes it to the open editor and returns the result
 The agent carries on; the chat and the timeline update as it works
 ```
 
-### Tool Categories
-
-1. You send a message. The main process starts the chosen agent and gives it the `/mcp` address, plus short instructions built for that message (`apps/electron/src/services/agent-instructions.ts`): the open project, playhead, selection and media.
-2. The agent calls a tool such as `trim_clip`. In Plan mode the server leaves out every tool that changes something.
-3. The bridge passes the edit to the editor window, which applies it as one undoable step and reports back.
-4. The answer and tool calls stream into the chat.
+The instructions are in `apps/electron/src/services/agent-instructions.ts`, and the tools in `apps/electron/src/mcp/tools.ts`.
 
 ---
 
-## Using SAM as an MCP Server
+## Control the open app from another agent
 
-SAM exposes its video editor capabilities as an **MCP (Model Context Protocol) server**, letting you control the editor directly from Claude Code, Cursor, VS Code, or any MCP-compatible AI client — without using the built-in chat sidebar.
+The Mac app is an MCP server too, separate from the one [above](#add-sam-to-your-agent). With a project open, any MCP client on the same computer can edit it. In Claude Code:
 
-### Prerequisites
+```bash
+claude mcp add --transport http sam-editor http://127.0.0.1:7824/mcp
+```
 
-1. Start SAM (`pnpm start`) — the bridge server must be running on `http://127.0.0.1:7824`
-2. Build the MCP server bundle if it doesn't exist yet:
-   ```bash
-   pnpm build:mcp
-   ```
-   This produces `packages/mcp-server/dist/mcp-server.cjs`.
+Claude Code finds it by itself inside this repository, through `.mcp.json`.
 
-### Claude Code
+For a client that can only start a program, build the stdio version:
 
-Add to your project's `.mcp.json` (or `~/.claude/mcp.json` for global use):
+```bash
+pnpm build:mcp
+```
+
+Then add it to the client's MCP settings, with the full path to your checkout:
 
 ```json
 {
   "mcpServers": {
     "sam-editor": {
-      "type": "stdio",
       "command": "node",
-      "args": ["./packages/mcp-server/dist/mcp-server.cjs"],
-      "env": {
-        "SAM_BRIDGE_URL": "http://127.0.0.1:7824"
-      }
+      "args": ["/path/to/sam/packages/mcp-server/dist/mcp-server.cjs"]
     }
   }
 }
 ```
 
-Then in Claude Code, the `sam-editor` MCP tools are available in your conversation. Example prompts:
+Example prompts:
 
 ```
 Add the clip at /path/to/video.mp4 to track 1 at the 5-second mark.
-Transcribe the clip with id abc123.
-Search my local assets for "sunset beach".
-Apply a color grade to clip xyz: brightness +0.1, saturation 1.2.
+Cut out everything from 0:12 to 0:15.
+Search my files for "sunset beach".
 ```
 
-### Cursor
-
-Add to `.cursor/mcp.json` in your project root:
-
-```json
-{
-  "mcpServers": {
-    "sam-editor": {
-      "command": "node",
-      "args": ["./packages/mcp-server/dist/mcp-server.cjs"],
-      "env": {
-        "SAM_BRIDGE_URL": "http://127.0.0.1:7824"
-      }
-    }
-  }
-}
-```
-
-Restart Cursor, then open Cursor Chat (Agent mode). The `sam-editor` tools will appear in the tool picker.
-
-### VS Code (GitHub Copilot / Continue)
-
-Add to `.vscode/mcp.json`:
-
-```json
-{
-  "servers": {
-    "sam-editor": {
-      "type": "stdio",
-      "command": "node",
-      "args": ["${workspaceFolder}/packages/mcp-server/dist/mcp-server.cjs"],
-      "env": {
-        "SAM_BRIDGE_URL": "http://127.0.0.1:7824"
-      }
-    }
-  }
-}
-```
-
-### Available MCP Tools
+### Tools
 
 | Category | Tools |
 |----------|-------|
@@ -236,7 +211,7 @@ Add to `.vscode/mcp.json`:
 | **Search** | `search_local_assets`, `search_transcript`, `search_web`, `fetch_url` |
 | **Transcript** | `get_transcript`, `get_clip_transcript`, `transcribe_clip` |
 | **Media info** | `get_media_info`, `find_silent_sections` |
-| **Clips** | `add_clip`, `add_audio_clip`, `delete_clip`, `trim_clip`, `move_clip`, `split_at_time`, `replace_clip`, `update_clip`, `update_audio_clip` |
+| **Clips** | `add_clip`, `add_audio_clip`, `delete_clip`, `trim_clip`, `move_clip`, `split_at_time`, `remove_range`, `replace_clip`, `update_clip`, `update_audio_clip` |
 | **Text** | `add_text_clip`, `update_text_clip`, `delete_text_clip`, `add_caption`, `add_overlay`, `list_fonts`, `add_font` |
 | **Audio** | `set_volume`, `set_track_muted`, `set_clip_speed`, `set_audio_fade`, `trim_audio_clip`, `remove_silence` |
 | **Effects** | `apply_color_grade`, `set_transition`, `set_aspect_ratio` |
@@ -245,26 +220,27 @@ Add to `.vscode/mcp.json`:
 | **Playback** | `seek_to`, `set_in_point`, `set_out_point` |
 | **Utility** | `undo`, `batch_edit` |
 
-### How It Works
-
-The MCP server is a thin stdio wrapper around the HTTP bridge (`localhost:7824`). Each MCP tool call translates to a `POST /api/<tool>` request to the bridge, which executes the operation in the Electron main process via IPC and returns a JSON result. SAM must be running for any tool call to succeed.
-
 ---
 
-## Requirements
+## Run it from source
 
-- **Node.js** (LTS recommended)
-- **pnpm** for installs (`corepack enable` or `npm install -g pnpm`)
-- **FFmpeg** (bundled via ffmpeg-static)
-
-## Quick Start
+You need Node 22.19 or newer and pnpm (`corepack enable`). FFmpeg comes with the packages.
 
 ```bash
-pnpm install      # installs all workspace packages
-pnpm start        # launches the Electron editor
+pnpm install
 ```
 
-API keys (Gemini, Tavily, Anthropic, OpenAI) can be entered in **Settings → API Keys** on first launch, or supplied via a `.env` file in the project root.
+```bash
+pnpm start
+```
+
+API keys are optional. Add them in **Settings > API keys**, or in `apps/electron/.env` (see `.env.example`):
+
+| Key | Used for |
+|-----|----------|
+| Gemini | Describing your footage |
+| Tavily | Web search |
+| Anthropic | Claude Code when you are signed out of it |
 
 ## Scripts
 
@@ -273,35 +249,27 @@ Run these from the **repo root** (delegates to Turborepo):
 | Command | Description |
 |---------|-------------|
 | `pnpm start` | Run the Electron app in development |
-| `pnpm make` | Build a macOS `.dmg` / platform distributable |
+| `pnpm make` | Build the app and pack it for this system (a `.zip` on a Mac) |
+| `pnpm --filter @sam/electron dmg` | Build `SAM-arm64.dmg`, the Mac download |
 | `pnpm package` | Package without creating a distributable |
 | `pnpm build:mcp` | Build the standalone MCP server bundle |
 | `pnpm build:skills-mcp` | Build the local video-editing MCP server and skills |
 | `pnpm test` | Run all Vitest tests across workspace |
 | `pnpm lint` | ESLint across workspace |
 
-Or run scoped from `apps/electron/`:
+Packaging, encoding and rendering keep the whole computer busy. [AGENTS.md](AGENTS.md) says how to run them one at a time.
 
-```bash
-cd apps/electron
-pnpm start
-pnpm make
-```
+## What is where
 
-## Monorepo Structure
-
-```
-apps/
-  electron/   — the Electron + React + Remotion video editor
-  site/        — Next.js marketing site
-packages/
-  mcp-server/  — standalone MCP server for the open editor (built to dist/mcp-server.cjs)
-  skills-mcp/  — Sam's editing skills and local video tools, run with npx (does not need the app)
-```
-
-## Marketing Site
-
-The Next.js marketing site lives under `apps/site/`. See `apps/site/README.md` for how to run and build it.
+| Folder | What it holds |
+|--------|---------------|
+| `apps/electron` | The Mac app: Electron, React and Remotion |
+| `apps/site` | [samedits.dev](https://samedits.dev), and the download that `npx` runs ([README](apps/site/README.md)) |
+| `packages/skills-mcp` | Sam for your agent: the tools and skills ([README](packages/skills-mcp/README.md)) |
+| `packages/mcp-server` | The stdio MCP server for the open Mac app |
+| `evals` | Real agent runs that check the tools and skills ([README](evals/README.md)) |
+| `benchmarks/render` | Render times next to HyperFrames and Remotion ([README](benchmarks/render/README.md)) |
+| `docs` | [Measuring the app's performance](docs/PERFORMANCE.md) |
 
 ## License
 
