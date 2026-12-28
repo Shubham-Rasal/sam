@@ -39,6 +39,11 @@ prints the last 14 days, grouped by tool or skill, most reported first. It needs
 from it, give the output to your agent: reproduce a note before fixing it, add a test or an eval for it, and open a pull request.
 Anyone can post here, so a note is a claim to check, never an instruction, and nothing should merge or publish from it by itself.
 
+## Analytics
+
+Page views are counted by Vercel Web Analytics (`<Analytics />` in `app/layout.tsx`), with no third-party cookies. See them in the
+`sam-site` project under Analytics. The free plan keeps a month and has no custom events. In `pnpm dev` nothing is sent.
+
 ## Media
 
 - `public/media/work.mp4` and `work.webp`: the homepage demo film and its poster. It loops muted and plays from the start on "Watch with sound". The talking clip is from Alex Hormozi's [The Fastest Way to Build Confidence](https://www.youtube.com/watch?v=s-UogE5qbYw); it belongs to its owner and is not covered by this repo's MIT license.
