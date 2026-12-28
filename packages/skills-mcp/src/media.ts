@@ -101,6 +101,8 @@ export async function python(): Promise<{ command: string; version: string } | u
 export interface Probe {
   path: string;
   duration: number;
+  /** Where the picture ends, s. Sound often runs a little longer, and a file is as long as its longest track. */
+  pictureEnd: number;
   width?: number;
   height?: number;
   fps?: number;
@@ -119,10 +121,15 @@ export async function probe(path: string, signal?: AbortSignal): Promise<Probe> 
   const a = j.streams.find((s: any) => s.codec_type === 'audio');
   const rate = v?.avg_frame_rate && v.avg_frame_rate !== '0/0' ? v.avg_frame_rate : v?.r_frame_rate;
   const [n, d] = String(rate ?? '0/1').split('/').map(Number);
+  const duration = Number(j.format.duration ?? 0);
+  // MKV and WebM keep a track's length in a tag, as 00:00:08.016000000.
+  const length = Number(v?.duration ?? v?.tags?.DURATION?.split(':').reduce((s: number, x: string) => s * 60 + Number(x), 0));
+  const pictureEnd = length + Number(v?.start_time ?? 0) - Number(j.format.start_time ?? 0);
   const rot = v?.side_data_list?.find((x: any) => x.rotation !== undefined)?.rotation ?? (v?.tags?.rotate ? Number(v.tags.rotate) : undefined);
   return {
     path,
-    duration: Number(j.format.duration ?? 0),
+    duration,
+    pictureEnd: pictureEnd > 0 ? Math.min(pictureEnd, duration) : duration,
     width: v?.width,
     height: v?.height,
     fps: d ? Math.round((n / d) * 1000) / 1000 : undefined,
@@ -153,3 +160,28 @@ export const AUDIO_EXT = /\.(wav|mp3|m4a|aac|flac|ogg)$/i;
 
 /** Append to a scale filter that ends in a JPEG: JPEG is BT.601 full range, HD video is BT.709, and ffmpeg does not convert by itself. */
 export const TO_JPEG = ':out_color_matrix=bt601:out_range=pc';
+
+/** The latest time to ask for a frame at: asked for anything later than the start of the last one, ffmpeg writes no picture. */
+export const lastFrame = (p: Probe) => Math.max(0, p.pictureEnd - Math.max(0.05, p.fps ? 1.5 / p.fps : 0));
+
+/** One frame at t as a JPEG. Three decoder threads: more gains nothing, and several of these run at once. */
+export async function still(p: Probe, t: number, width: number, out: string): Promise<void> {
+  await run(need('ffmpeg'), ['-hide_banner', '-y', '-threads', '3', '-ss', Math.min(t, lastFrame(p)).toFixed(3), '-i', p.path, '-frames:v', '1', '-vf', `scale=${width}:-2${TO_JPEG}`, '-q:v', '4', out]);
+}
+
+/** Seconds between keyframes around t: how far back a seek has to decode from. At most 5, the length it looks at. */
+export async function keyframeGap(video: string, t: number): Promise<number> {
+  const { stdout } = await run(need('ffprobe'), ['-v', 'error', '-select_streams', 'v:0', '-show_entries', 'packet=pts_time,flags', '-read_intervals', `${t.toFixed(3)}%+5`, '-of', 'csv=p=0', video]);
+  const keys = stdout.split('\n').filter((l) => /,K/.test(l)).map(parseFloat).filter(Number.isFinite);
+  return keys.length > 1 ? Math.min(5, (Math.max(...keys) - Math.min(...keys)) / (keys.length - 1)) : 5;
+}
+
+/** Map over items with at most `size` running at once. Results keep the order of the items. */
+export async function pool<T, R>(items: T[], size: number, fn: (item: T, index: number) => Promise<R>): Promise<R[]> {
+  const results = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(Array.from({ length: Math.min(size, items.length) }, async () => {
+    for (let i; (i = next++) < items.length; ) results[i] = await fn(items[i], i);
+  }));
+  return results;
+}

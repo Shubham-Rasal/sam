@@ -3,7 +3,7 @@
  * Single source of truth for agent ↔ bridge ↔ editor edit operations.
  */
 
-import { TEXT_UPDATE_FIELDS, textStyleProblem } from './text-style';
+import { textStyleProblem, textUpdateProblem } from './text-style';
 
 /** Bridge HTTP path → IPC `agent:apply_edit` type string */
 export const BRIDGE_EDIT_ROUTES: Record<string, string> = {
@@ -117,12 +117,7 @@ export function validateBridgeEditBody(
     if (problem) return { ok: false, error: `${editType}: ${problem}` };
   }
   if (editType === 'update_text_clip') {
-    const updates = params.updates as Record<string, unknown>;
-    const unknown = Object.keys(updates).filter((key) => !TEXT_UPDATE_FIELDS.includes(key));
-    if (unknown.length) {
-      return { ok: false, error: `update_text_clip: text has no ${unknown.join(', ')}. It has ${TEXT_UPDATE_FIELDS.join(', ')}` };
-    }
-    const problem = textStyleProblem(updates);
+    const problem = textUpdateProblem(params.updates as Record<string, unknown>);
     if (problem) return { ok: false, error: `update_text_clip: ${problem}` };
   }
   if (editType === 'delete_text_clip' && typeof params.textClipId !== 'string') {

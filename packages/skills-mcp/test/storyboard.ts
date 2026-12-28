@@ -211,6 +211,13 @@ try {
   await until('a card that is behind does not approve a plan nobody looked at', async () => /Not sent: it was changed somewhere else/.test(await said(again.view, '#status')));
   ok(disk().status === 'draft' && !again.seen.messages.length, 'and sends nothing');
 
+  // ------------------------------------------------ text written by hand
+  const own = await call('show_storyboard', { ...plan, path: join(OUT, 'own.json'), shots: [{ label: 'Mine', from: 0, to: 4.4, text: 'My own caption' }, { label: 'Said', from: 8, to: 11 }] });
+  const trimmed = await call('storyboard_save', { path: own.structuredContent.path, rev: own.structuredContent.board.rev, shots: own.structuredContent.board.shots.map((s: any) => ({ id: s.id, from: s.from, to: s.to - 1 })) });
+  const [mine, spoken] = trimmed.structuredContent.board.shots;
+  ok(mine.to === 3.4 && mine.text === 'My own caption', `a trim keeps text written by hand (${mine.text})`);
+  ok(spoken.to === 10 && spoken.text === 'w16 w17 w18 w19 w20', `and still trims what is said (${spoken.text})`);
+
   // ------------------------------------------------ comments pinned to a spot, a moment and some words
   const pinned = await call('show_storyboard', { ...plan, path: join(OUT, 'pins.json') });
   const pins = () => JSON.parse(readFileSync(pinned.structuredContent.path, 'utf8')).shots;

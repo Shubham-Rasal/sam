@@ -9,7 +9,7 @@ import { createEditStore } from '../edit-store';
 import { normalizeSpec } from '../spec-utils';
 import { Timeline } from '../Timeline';
 import type { EditSpec } from '../types';
-import { clearWaveformRendererCache, getClipPeaks, loadClipPeaks, preloadPeaks } from '../waveform-store';
+import { clearWaveformRendererCache, forgetPeaks, getClipPeaks, loadClipPeaks, preloadPeaks } from '../waveform-store';
 import { PEAKS_PER_CHUNK, WAVEFORM_CHUNK_SECONDS } from '../../shared/waveform';
 
 const drawn = vi.hoisted(() => ({ count: 0 }));
@@ -111,6 +111,36 @@ describe('waveforms', () => {
     expect(getClipPeaks('/d.mp4', 0, 1)).toBeNull();
     await loadClipPeaks('/d.mp4', 0, 1);
     expect(getClipPeaks('/d.mp4', 0, 1)?.[0]).toBe(1);
+  });
+
+  it('keep the new sound of a file that was written again while it was read', async () => {
+    const answers: ((peaks: Float32Array) => void)[] = [];
+    const getWaveformChunk = vi.fn(() => new Promise<Float32Array>((resolve) => answers.push(resolve)));
+    (window as unknown as { electronAPI: unknown }).electronAPI = { getWaveformChunk };
+    // Half of each file is loud, so the scaled peaks tell the two apart.
+    const half = (loudFirst: boolean) => Float32Array.from({ length: 100 }, (_, i) => (i < 50 === loudFirst ? 1 : 0));
+    const first = loadClipPeaks('/e.mp4', 0, 1);
+    forgetPeaks('/e.mp4');
+    const second = loadClipPeaks('/e.mp4', 0, 1);
+    answers[1]!(half(false));
+    await second;
+    answers[0]!(half(true));
+    await first;
+    expect(getClipPeaks('/e.mp4', 0, 1)?.[0]).toBe(0);
+
+    // The old answer coming first must neither be kept nor make a third read start.
+    forgetPeaks('/e.mp4');
+    const third = loadClipPeaks('/e.mp4', 0, 1);
+    forgetPeaks('/e.mp4');
+    const fourth = loadClipPeaks('/e.mp4', 0, 1);
+    answers[2]!(half(true));
+    await third;
+    expect(getClipPeaks('/e.mp4', 0, 1)).toBeNull();
+    const joined = loadClipPeaks('/e.mp4', 0, 1);
+    expect(getWaveformChunk).toHaveBeenCalledTimes(4);
+    answers[3]!(half(false));
+    await Promise.all([fourth, joined]);
+    expect(getClipPeaks('/e.mp4', 0, 1)?.[0]).toBe(0);
   });
 
   it('show silence past the end of a file', async () => {

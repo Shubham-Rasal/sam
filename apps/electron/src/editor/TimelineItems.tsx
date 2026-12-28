@@ -185,6 +185,7 @@ export const AudioItem = React.memo(function AudioItem(
 ) {
   const { clip, pps } = props;
   const name = fileName(clip.audioPath);
+  const src = useMediaUrl(clip.audioPath);
   const length = clip.end - clip.start;
   const { width, props: frame } = itemFrame(
     props,
@@ -202,6 +203,7 @@ export const AudioItem = React.memo(function AudioItem(
     <div {...frame}>
       {width >= 16 && (
         <AudioWaveform
+          key={src} // starts over when the file is written again
           filePath={clip.audioPath}
           trimStartSec={trimStartSec}
           trimEndSecExclusive={trimEndSecExclusive}

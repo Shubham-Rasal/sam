@@ -12,7 +12,7 @@ import { makeSfx } from './sfx.js';
 import { EFFECTS, makeScore } from './score.js';
 import { analyze, stillsSheet } from './analyze.js';
 import { updateStatus } from './update.js';
-import { AUDIO_EXT, bins, expand, loudness, need, probe, python, run, SAM_HOME, SKILLS_DIR, TO_JPEG, VIDEO_EXT, whisperModel } from './media.js';
+import { AUDIO_EXT, bins, expand, keyframeGap, lastFrame, loudness, need, pool, probe, python, run, SAM_HOME, SKILLS_DIR, still, TO_JPEG, VIDEO_EXT, whisperModel, type Probe } from './media.js';
 import { installCommands, videosDir } from './platform.js';
 import { findPhrase, pauses, timedText, transcribe, type Word } from './transcript.js';
 import { loudestStretch } from './sync.js';
@@ -31,6 +31,9 @@ const TEMPLATE_START = {
   'sketch-slides': 'Write your pages in slides.js as the sketch-slides skill says; there is nothing to install.',
   'comic-ink': 'Edit film.py, then run it with Python to write hf/. There is nothing to install.',
 } as const;
+
+/** Frames taken at the same time, one ffmpeg each. */
+const STILLS_AT_ONCE = 4;
 
 /** How far a music bed sits under a voice unless asked otherwise, dB. */
 const BED_DB = 28;
@@ -399,18 +402,16 @@ export function registerTools(mcp: McpServer) {
     async ({ path, times, count, width, every, from, to }) => {
       const f = exists(path);
       const p = await probe(f);
-      if (every) return { content: await contactSheets(f, p.duration, every, (p.width ?? 0) < (p.height ?? 0), from, to) };
-      const ts = times?.length ? times : Array.from({ length: count }, (_, i) => ((i + 0.5) * p.duration) / count);
+      if (every) return { content: await contactSheets(p, every, from, to) };
+      const ts = times?.length ? times : Array.from({ length: count }, (_, i) => ((i + 0.5) * p.pictureEnd) / count);
       const tmp = mkdtempSync(join(tmpdir(), 'sam-frames-'));
       try {
-        const content: Array<Record<string, unknown>> = [];
-        for (const [i, t] of ts.entries()) {
+        const images = await pool(ts, STILLS_AT_ONCE, async (t, i) => {
           const img = join(tmp, `${i}.jpg`);
-          await run(need('ffmpeg'), ['-hide_banner', '-y', '-ss', String(Math.min(t, Math.max(0, p.duration - 0.05))), '-i', f, '-frames:v', '1', '-vf', `scale=${width}:-2${TO_JPEG}`, '-q:v', '4', img]);
-          content.push({ type: 'text', text: `${t.toFixed(2)} s` });
-          content.push({ type: 'image', data: readFileSync(img).toString('base64'), mimeType: 'image/jpeg' });
-        }
-        return { content };
+          await still(p, t, width, img);
+          return readFileSync(img).toString('base64');
+        });
+        return { content: ts.flatMap((t, i) => [{ type: 'text', text: `${t.toFixed(2)} s` }, { type: 'image', data: images[i], mimeType: 'image/jpeg' }]) };
       } finally {
         rmSync(tmp, { recursive: true, force: true });
       }
@@ -805,29 +806,34 @@ export function registerTools(mcp: McpServer) {
 }
 
 /** The whole video as tiled frames, 16 to a sheet (32 for vertical), at most 6 sheets; times are listed, not burned in. */
-async function contactSheets(f: string, duration: number, every: number, portrait: boolean, from = 0, to = duration) {
-  const end = Math.min(to, duration);
+async function contactSheets(p: Probe, every: number, from = 0, to = p.duration) {
+  const f = p.path;
+  const end = Math.min(to, p.pictureEnd);
   if (from >= end) throw new Error(`from (${from}) must be before to (${end})`);
-  const [cols, rows, cell] = portrait ? [8, 4, 216] : [4, 4, 480];
+  const [cols, rows, cell] = (p.width ?? 0) < (p.height ?? 0) ? [8, 4, 216] : [4, 4, 480];
   const step = Math.max(every, (end - from) / (cols * rows * 6));
   const times = Array.from({ length: Math.max(1, Math.ceil((end - from) / step - 1e-6)) }, (_, i) => from + i * step);
+  const pages = Array.from({ length: Math.ceil(times.length / (cols * rows)) }, (_, s) => times.slice(s * cols * rows, (s + 1) * cols * rows));
+  const tile = `tile=${cols}x${rows}:padding=6:color=black`;
   const tmp = mkdtempSync(join(tmpdir(), 'sam-sheet-'));
   try {
+    const sheets = pages.map((_, s) => join(tmp, `sheet${s}.jpg`));
+    // A still decodes from the keyframe before it (half a gap on average) and starts an ffmpeg, which costs about as much
+    // as decoding another 0.5 s. When the frames are closer together than that, decode the stretch once instead.
+    if (step <= 0.5 || (step <= 3 && step <= 0.5 + (await keyframeGap(f, from)) / 2)) {
+      await pool(pages, 3, (page, s) =>
+        // fps: at each step, the frame on screen then. The 1 ms keeps a frame that starts exactly on a step from rounding into the next one.
+        run(need('ffmpeg'), ['-hide_banner', '-y', '-threads', '2', '-ss', Math.min(page[0], lastFrame(p)).toFixed(3), '-t', (page.length * step).toFixed(3), '-i', f, '-an', '-vf',
+          `settb=1/90000,setpts=PTS-90,fps=${(1 / step).toFixed(6)}:start_time=0:round=up,trim=end_frame=${page.length},scale=${cell}:-2${TO_JPEG},${tile}`, '-frames:v', '1', '-q:v', '4', sheets[s]]));
+    } else {
+      await pool(times, STILLS_AT_ONCE, (t, i) => still(p, t, cell, join(tmp, `s${Math.floor(i / (cols * rows))}_${String(i % (cols * rows)).padStart(3, '0')}.jpg`)));
+      await pool(sheets, 3, (sheet, s) => run(need('ffmpeg'), ['-hide_banner', '-y', '-framerate', '1', '-i', join(tmp, `s${s}_%03d.jpg`), '-vf', tile, '-frames:v', '1', '-q:v', '4', sheet]));
+    }
     const content: Array<Record<string, unknown>> = [];
     if (step > every + 1e-6) content.push({ type: 'text', text: `Showing one frame every ${step.toFixed(2)} s, not ${every}: six sheets is the most one call returns. Pass from/to for a closer look.` });
-    for (let s = 0; s * cols * rows < times.length; s++) {
-      const page = times.slice(s * cols * rows, (s + 1) * cols * rows);
-      // A few at a time, one decoder thread each: a sheet used to start one ffmpeg per frame, up to 32, each with a thread per core.
-      const queue = [...page.entries()];
-      const grab = ([i, t]: [number, number]) =>
-        run(need('ffmpeg'), ['-hide_banner', '-y', '-threads', '1', '-ss', Math.min(t, Math.max(0, duration - 0.05)).toFixed(3), '-i', f, '-frames:v', '1', '-vf', `scale=${cell}:-2${TO_JPEG}`, '-q:v', '4', join(tmp, `s${s}_${String(i).padStart(3, '0')}.jpg`)]);
-      await Promise.all(Array.from({ length: 4 }, async () => {
-        for (let x; (x = queue.shift()); ) await grab(x);
-      }));
-      const sheet = join(tmp, `sheet${s}.jpg`);
-      await run(need('ffmpeg'), ['-hide_banner', '-y', '-framerate', '1', '-i', join(tmp, `s${s}_%03d.jpg`), '-vf', `tile=${cols}x${rows}:padding=6:color=black`, '-frames:v', '1', '-q:v', '4', sheet]);
+    for (const [s, page] of pages.entries()) {
       content.push({ type: 'text', text: `${cols} across, left to right then down: ${page.map((t) => t.toFixed(2)).join(', ')} s` });
-      content.push({ type: 'image', data: readFileSync(sheet).toString('base64'), mimeType: 'image/jpeg' });
+      content.push({ type: 'image', data: readFileSync(sheets[s]).toString('base64'), mimeType: 'image/jpeg' });
     }
     return content;
   } finally {

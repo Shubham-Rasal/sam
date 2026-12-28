@@ -454,14 +454,17 @@ export function registerStoryboard(mcp: McpServer) {
       if (ids.size !== b.shots.length || a.shots.length !== b.shots.length || !b.shots.every((s) => ids.has(s.id))) throw new Error('The edits do not match the shots of this storyboard.');
       const words = wordsOf(b.wordsJson);
       const shots = (a.shots as Array<z.infer<typeof editInput>>).map((e) => {
-        const s: Shot = { ...byId.get(e.id)!, note: e.note?.trim() || undefined, dropped: e.dropped || undefined, comments: e.comments ?? byId.get(e.id)!.comments };
+        const before = byId.get(e.id)!;
+        const s: Shot = { ...before, note: e.note?.trim() || undefined, dropped: e.dropped || undefined, comments: e.comments ?? before.comments };
         if (s.source && e.from !== undefined && e.to !== undefined && (e.from !== s.from || e.to !== s.to)) {
           const end = b.lengths[s.source] ?? Infinity;
           s.from = round(Math.max(0, Math.min(e.from, end - MIN_SHOT)));
           s.to = round(Math.min(end, Math.max(e.to, s.from + MIN_SHOT)));
-          if (words.length && s.source === b.wordsSource) s.text = said(words, s.from, s.to) || undefined;
+          // Text written by hand stays: only what the transcript filled in follows the trim.
+          const filled = words.length && s.source === b.wordsSource && (before.text ?? '') === said(words, before.from!, before.to!);
+          if (filled) s.text = said(words, s.from, s.to) || undefined;
         }
-        s.comments = placeComments(s, byId.get(e.id)!, s.source && s.source === b.wordsSource ? words : []);
+        s.comments = placeComments(s, before, s.source && s.source === b.wordsSource ? words : []);
         return s;
       });
       if (a.approved && shots.every((s) => s.dropped)) throw new Error('Every shot is dropped.');
