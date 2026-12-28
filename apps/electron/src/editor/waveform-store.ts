@@ -58,7 +58,7 @@ export async function loadClipPeaks(filePath: string, from: number, to: number):
     if (chunks.has(key)) continue;
     let job = loading.get(key);
     if (!job) {
-      job = loadChunk(filePath, index).finally(() => loading.delete(key));
+      job = loadChunk(filePath, index);
       loading.set(key, job);
     }
     jobs.push(job);
@@ -86,7 +86,20 @@ export async function preloadPeaks(clips: { filePath: string; from: number; to: 
   }
 }
 
-async function loadChunk(filePath: string, index: number): Promise<void> {
-  chunks.set(keyOf(filePath, index), await window.electronAPI.getWaveformChunk({ filePath, index }));
-  while (chunks.size > MAX_CHUNKS) chunks.delete(chunks.keys().next().value!);
+function loadChunk(filePath: string, index: number): Promise<void> {
+  const key = keyOf(filePath, index);
+  // A file written again while it was being read has been forgotten, and perhaps asked for again:
+  // the old answer must not land on top of the new one.
+  const current = () => loading.get(key) === job;
+  const job: Promise<void> = window.electronAPI
+    .getWaveformChunk({ filePath, index })
+    .then((peaks) => {
+      if (!current()) return;
+      chunks.set(key, peaks);
+      while (chunks.size > MAX_CHUNKS) chunks.delete(chunks.keys().next().value!);
+    })
+    .finally(() => {
+      if (current()) loading.delete(key);
+    });
+  return job;
 }

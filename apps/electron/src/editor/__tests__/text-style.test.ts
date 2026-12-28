@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { validateBridgeEditBody } from '../../shared/edit-commands';
-import { pickTextStyle } from '../../shared/text-style';
+import { pickTextStyle, timesProblem } from '../../shared/text-style';
 import { buildProjectFontFaceRules, findFontId, resolveFontFamilyCss } from '../project-fonts';
 import { createDefaultTracks, normalizeSpec } from '../spec-utils';
 import { getTextClipTypographyStyle, getTextScale } from '../text-clip-layout';
@@ -87,6 +87,35 @@ describe('text edits from an agent', () => {
   });
   it('takes good ones, and null to clear a setting', () => {
     expect(update({ fontFamilyId: 'Didot', fontWeight: 700, italic: true, letterSpacing: null, animation: null }).ok).toBe(true);
+  });
+  it('refuses to take away what every text clip needs', () => {
+    for (const key of ['text', 'start', 'end', 'mode', 'trackId']) {
+      expect(update({ [key]: null })).toMatchObject({ ok: false, error: expect.stringContaining(`${key} cannot be null`) });
+    }
+  });
+  it('refuses values the preview and the export cannot draw', () => {
+    const bad = [
+      { text: 5 }, { trackId: 3 }, { start: '5' }, { end: -1 }, { start: 4, end: 2 }, { textColor: 7 }, { highlightColor: {} },
+      { previewX: 'left' }, { previewScale: 0 }, { crop: 10 }, { crop: { left: '10' } }, { crop: { middle: 1 } },
+      { words: 'hi' }, { words: [{ text: 'hi', start: 0 }] }, { words: [null] },
+    ];
+    for (const updates of bad) expect(update(updates), JSON.stringify(updates)).toMatchObject({ ok: false });
+    const add = (more: object) => validateBridgeEditBody('/api/add-text-clip', JSON.stringify({ text: 'x', start: 1, end: 2, ...more })).ok;
+    expect(add({})).toBe(true);
+    expect(add({ end: 1 })).toBe(false);
+    expect(add({ words: 'x' })).toBe(false);
+  });
+  it('takes every field in the right form', () => {
+    const good = {
+      text: '', trackId: 'track_text_0', start: 0, end: 2.5, mode: 'word_timed', words: [{ text: 'hi', start: 0, end: 0.4 }],
+      textColor: '#fff', highlightColor: 'red', previewX: -20, previewY: 130, previewScale: 1.5, crop: { left: 10, bottom: 0 },
+    };
+    expect(update(good).ok).toBe(true);
+    expect(update({ words: null, crop: null, textColor: null, previewX: null }).ok).toBe(true);
+  });
+  it('sees an end that comes before the start the clip already has', () => {
+    expect(timesProblem({ ...text({ start: 1, end: 3 }), end: 0 })).toContain('must be after');
+    expect(timesProblem(text({ start: 1, end: 3 }))).toBeNull();
   });
   it('passes on only the style that was given', () => {
     expect(pickTextStyle({ text: 'x', start: 0, italic: false, fontSize: 90, textColor: undefined })).toEqual({ italic: false, fontSize: 90 });

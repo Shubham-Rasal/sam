@@ -218,6 +218,27 @@ const sheet: any = await rpc('tools/call', { name: 'view_frames', arguments: { p
 ok(sheet.result?.content?.filter((x: any) => x.type === 'image').length >= 1, 'view_frames every -> contact sheet');
 const zoom: any = await rpc('tools/call', { name: 'view_frames', arguments: { path: cutOut, every: 0.04, from: 1, to: 1.2 } });
 ok(/1\.00, 1\.04, 1\.08, 1\.12, 1\.16 s/.test(zoom.result?.content?.[0]?.text ?? ''), 'view_frames from/to steps through a stretch');
+// Each cell must show the frame its label says, whether the sheet is decoded in one pass (0.1 s) or by seeking (1.5 s).
+const ramp = join(OUT, 'ramp.mp4');
+execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', "nullsrc=s=320x180:r=10:d=20,format=gray,geq=lum='10+mod(N*8,240)'", '-c:v', 'libx264', '-g', '10', '-crf', '4', '-pix_fmt', 'yuv420p', ramp]);
+for (const [every, to] of [[0.1, 1.6], [1.5, 20]]) {
+  const r: any = await rpc('tools/call', { name: 'view_frames', arguments: { path: ramp, every, to } });
+  const jpg = join(OUT, 'ramp.jpg');
+  writeFileSync(jpg, Buffer.from(r.result.content.find((x: any) => x.type === 'image').data, 'base64'));
+  const grey = execFileSync('ffmpeg', ['-loglevel', 'error', '-i', jpg, '-f', 'rawvideo', '-pix_fmt', 'gray', '-'], { maxBuffer: 1e8 });
+  const n = Math.ceil(to / every - 1e-6), W = 4 * 480 + 3 * 6;
+  const wrong = Array.from({ length: n }, (_, c) => Math.abs(grey[(Math.floor(c / 4) * 276 + 135) * W + (c % 4) * 486 + 240] - 10 - (Math.round(c * every * 10) * 8) % 240)).filter((d) => d > 3);
+  ok(!wrong.length, `view_frames every ${every}: each cell shows its own time`);
+}
+// Sound often runs a little past the picture. A page or a still that starts there shows the last frame.
+for (const [fps, ext, sound] of [[60, 'mp4', 8.01], [30, 'mkv', 8.04], [50, 'mp4', 12]] as const) {
+  const f = join(OUT, `tail${fps}.${ext}`);
+  execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', `testsrc2=s=320x180:r=${fps}:d=8`, '-f', 'lavfi', '-i', `sine=440:d=${sound}`, '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', f]);
+  for (const ask of [{ every: 0.5 }, { every: 2 }, { every: 0.02, from: 7.9 }, { times: [7.99, 8, 20] }, { count: 4 }]) {
+    const r: any = await rpc('tools/call', { name: 'view_frames', arguments: { path: f, ...ask } });
+    ok(!r.result?.isError && r.result?.content?.some((x: any) => x.type === 'image'), `view_frames ${JSON.stringify(ask)} at the end of a ${fps} fps ${ext} (${r.result?.isError ? r.result.content[0].text.slice(-120) : 'ok'})`);
+  }
+}
 const mint = join(OUT, 'mint.mp4');
 execFileSync('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', 'color=0x7FE3BE:s=1280x720:r=25:d=1', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', mint]);
 const col: any = await rpc('tools/call', { name: 'view_frames', arguments: { path: mint, times: [0.5] } });

@@ -16,7 +16,7 @@ import { EditorTimelineThrottled } from './EditorTimelineThrottled';
 import { PlaybackSync } from './PlaybackSync';
 import { clearWaveformRendererCache, forgetPeaks, preloadPeaks } from './waveform-store';
 import { announceMediaChange, noteMediaStamps } from './media-url';
-import { pickTextStyle } from '../shared/text-style';
+import { pickTextStyle, timesProblem } from '../shared/text-style';
 import { perfMark } from './perf-hooks';
 import { SpecPanel } from './SpecPanel';
 import { RenderPanel } from './RenderPanel';
@@ -2147,9 +2147,11 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
             case 'update_text_clip':
               if (typeof p.textClipId === 'string' && typeof p.updates === 'object' && p.updates) {
                 const updates = p.updates as Partial<TextClip>;
-                if (!store.getSpec().textClips?.some((tc) => tc.id === p.textClipId)) {
-                  throw new Error(`Text clip not found: ${p.textClipId}`);
-                }
+                const before = store.getSpec().textClips?.find((tc) => tc.id === p.textClipId);
+                if (!before) throw new Error(`Text clip not found: ${p.textClipId}`);
+                const moves = updates.start != null || updates.end != null;
+                const problem = moves && timesProblem({ ...before, ...updates });
+                if (problem) throw new Error(`update_text_clip: ${problem}`);
                 commit((prev) => ({
                   ...prev,
                   textClips: (prev.textClips ?? []).map((tc) =>
