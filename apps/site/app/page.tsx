@@ -1,3 +1,4 @@
+import type { Metadata } from "next";
 import Image from "next/image";
 import { Closing, DownloadButton, InstallButton, Nav } from "@/components/Chrome";
 import { Connect } from "@/components/Connect";
@@ -11,7 +12,11 @@ import { SamLogo } from "@/components/SamLogo";
 import { Samples } from "@/components/Samples";
 import { Versus } from "@/components/Versus";
 import { AGENTS, SETUP_PROMPT } from "@/lib/agents";
+import { WHAT_SAM_IS } from "@/lib/agent-docs";
+import { DMG_URL, SITE_URL, SOURCE_URL } from "@/lib/links";
 import { ALL_SAMPLES } from "@/lib/samples";
+
+export const metadata: Metadata = { alternates: { canonical: "/", types: { "text/markdown": "/llms.txt" } } };
 
 const JEPA_FILMS = [
   { id: "jepa-sam", name: "With Sam", label: "Made with Sam: pixels form a sailboat at sunset, part of it is hidden, and two encoders turn both parts into points that a predictor matches. Ends on the word JEPA" },
@@ -34,6 +39,10 @@ const FAQ = [
     "Sam for your agent supports Mac, Windows and Linux. Windows and Linux are new, and we have tested most on a Mac. The Mac app is only for Macs with Apple silicon.",
   ],
   [
+    "What does Sam cost?",
+    "Nothing. Sam is free and open source, under the MIT license. You pay only for the agent you use it with.",
+  ],
+  [
     "Do I need an account?",
     "Sam has no login. In your agent, Sam uses the agent you already have. The Mac app needs Claude Code or Codex on your Mac for its chat.",
   ],
@@ -51,6 +60,21 @@ const FAQ = [
   ],
 ];
 
+const LD = {
+  "@context": "https://schema.org",
+  "@type": "SoftwareApplication",
+  name: "Sam",
+  description: WHAT_SAM_IS,
+  url: SITE_URL,
+  image: `${SITE_URL}/images/og.png`,
+  applicationCategory: "MultimediaApplication",
+  operatingSystem: "macOS, Windows, Linux",
+  offers: { "@type": "Offer", price: 0, priceCurrency: "USD" },
+  license: `${SOURCE_URL}/blob/master/LICENSE`,
+  downloadUrl: DMG_URL,
+  sameAs: [SOURCE_URL],
+};
+
 export default function Home() {
   return (
     <>
@@ -64,7 +88,7 @@ export default function Home() {
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden><path d="M9 6l6 6-6 6" /></svg>
           </a>
           <Headline />
-          <p className="lead">Say the edit and Sam makes it. <span>Paste one message to set it up.</span></p>
+          <p className="lead">Sam is a free video editor you talk to, inside the agent you already use. <span>Paste one message to set it up.</span></p>
           <div className="ctas">
             <InstallButton />
             <DownloadButton />
@@ -179,6 +203,7 @@ export default function Home() {
         </section>
       </main>
       <Closing />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(LD).replace(/</g, "\\u003c") }} />
     </>
   );
 }

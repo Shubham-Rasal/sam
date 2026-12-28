@@ -1,9 +1,11 @@
 import type { Metadata } from "next";
 import { Closing, Nav } from "@/components/Chrome";
+import { SOURCE_URL } from "@/lib/links";
 
 export const metadata: Metadata = {
   title: "About Sam",
   description: "Sam is a video editor you talk to. It runs on your computer, inside your own agent or as a Mac app.",
+  alternates: { canonical: "/about" },
 };
 
 export default function AboutPage() {
@@ -22,7 +24,10 @@ export default function AboutPage() {
             Cursor and other agents editing tools and skills, on Mac, Windows or Linux. The other is a Mac app with a
             timeline and Sam beside it.
           </p>
-          <p>Projects, cuts and renders stay on your machine, and there is no login.</p>
+          <p>
+            Sam is free and <a href={SOURCE_URL}>open source</a> under the MIT license. Projects, cuts and renders stay on your
+            machine, and there is no login.
+          </p>
         </section>
       </main>
       <Closing />

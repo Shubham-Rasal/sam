@@ -48,6 +48,8 @@ async function sam(extra: Record<string, string> = {}) {
 }
 
 const c = await sam();
+const unlabelled = (await c.listTools()).tools.filter((t) => !t.annotations?.readOnlyHint && t.annotations?.destructiveHint === undefined).map((t) => t.name);
+ok(!unlabelled.length, `every tool says whether it can replace a file${unlabelled.length ? `: ${unlabelled}` : ''}`);
 const send = (args: object): Promise<any> => c.callTool({ name: 'send_feedback', arguments: { kind: 'bug', about: 'cut_video', message: 'It failed on /Users/bo/a.mp4 with exit 1', ...args } });
 const first = await send({});
 ok(!got.length && first.structuredContent.sent === false && first.content[0].text.includes('It failed on [path] with exit 1'), 'the first call shows the cleaned note and sends nothing');

@@ -19,6 +19,14 @@ Link previews use https://samedits.dev. Set `NEXT_PUBLIC_SITE_URL` to build for 
 - `/about`: about Sam
 - `/blog`: guides in `content/blog`. Writing rules are in `content/WRITING.md`; check posts with `node scripts/check-posts.mjs`
 
+## For AI agents
+
+- `/llms.txt`: what Sam is, how to install it, and the guides about agents. Written in `lib/agent-docs.ts`; keep its facts in step with the homepage questions.
+- `/blog/<slug>.md` and `/blog.md`: every guide, and the list of guides, as Markdown.
+- A client that sends `Accept: text/markdown` gets the same Markdown at the normal address (`next.config.ts`). The homepage gives it `llms.txt`.
+- `lib/mdx-to-md.ts` turns a guide into Markdown. The build fails if a guide uses a component it does not know, so add new diagrams and tools there.
+- `sam.shubhamrasal.com` redirects to `samedits.dev` in `next.config.ts`.
+
 ## Downloads
 
 - **Agent (MCP + skills):** `public/sam-mcp.tgz`, served at `<site>/mcp` (a rewrite in `vercel.json`, so it works on Vercel but not in `pnpm dev`) and run with `npx`. `<site>/sam-mcp.tgz` still works, for people who set Sam up with it. Rebuild it with `pnpm pack:site` in `packages/skills-mcp`, then build the site. That also writes `public/sam-mcp.json`, the version number that installed copies look at to update themselves; publish the two together. The address is `MCP_URL` in `lib/links.ts`.
