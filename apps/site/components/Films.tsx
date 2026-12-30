@@ -3,8 +3,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Film } from "@/components/Versus";
 
-/** Vertical films side by side, each on its own loop. All start muted; you pick one to hear. */
-export function Films({ films }: { films: readonly Film[] }) {
+/** Films side by side, each on its own loop: vertical, or 16:9 when `wide`. All start muted; you pick one to hear. */
+export function Films({ films, wide = false }: { films: readonly Film[]; wide?: boolean }) {
+  const every = films.length > 1 ? " all" : "";
   const row = useRef<HTMLUListElement>(null);
   // Set once someone presses Pause, so scrolling does not start the films again.
   const stopped = useRef(false);
@@ -31,7 +32,7 @@ export function Films({ films }: { films: readonly Film[] }) {
   }, []);
 
   return (
-    <div className="films">
+    <div className={wide ? "films wide" : "films"}>
       <ul ref={row} tabIndex={0} aria-label="Films">
         {films.map(({ id, name, label }, i) => (
           <li key={id} data-heard={heard === id}>
@@ -74,7 +75,7 @@ export function Films({ films }: { films: readonly Film[] }) {
           else play();
         }}
       >
-        {playing ? "Pause all" : "Play all"}
+        {(playing ? "Pause" : "Play") + every}
       </button>
     </div>
   );

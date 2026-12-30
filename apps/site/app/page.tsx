@@ -29,6 +29,10 @@ const INK_FILMS = [
   { id: "ink-duck", name: "Let the duck edit", label: "Paper stickers read: My first edit took all weekend. So now a duck does it. The picture glitches to a card that says let the duck edit" },
 ];
 
+const MINIATURE_FILMS = [
+  { id: "miniature-shade", name: "Shade", label: "A grandmother kneels and pats soil around a sapling while a child watches. The picture cuts to the same spot forty years later: the child, now grown, rests a hand on a tall tree while another child walks up and looks into its branches. Captions read: She planted it for shade she would never sit in. Someone did" },
+];
+
 const FAQ = [
   [
     "Do I need the Mac app?",
@@ -130,6 +134,15 @@ export default function Home() {
             </header>
             <Films films={INK_FILMS} />
             <p className="note">Claude drew all three with Sam, from code. Sam also made the music and sound effects. The scripts come with the skill.</p>
+          </article>
+          <article>
+            <header>
+              <h3>Animated stories</h3>
+              <span className="skill">Skill: <code>miniature-film</code></span>
+              <p>Bring a story or a voice-over and get characters acting it out on a miniature 3D set.</p>
+            </header>
+            <Films films={MINIATURE_FILMS} wide />
+            <p className="note">Claude wrote and built all of it with Sam, from code: the people, the grass, the sky, the music. The skill needs Blender, which is free. The script comes with it.</p>
           </article>
         </section>
 
