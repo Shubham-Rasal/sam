@@ -23,13 +23,14 @@ const KITS = [
   join(SKILLS_DIR, 'short-form', 'templates', 'short_kit.py'),
 ];
 /** Whole starter projects that new_project can put in work/: template name -> folder it becomes. */
-const TEMPLATES = { 'known-face-reel': 'reel', cinetic: 'cinetic', 'manim-film': 'manim', 'sketch-slides': 'sketch', 'comic-ink': 'comic-ink' } as const;
+const TEMPLATES = { 'known-face-reel': 'reel', cinetic: 'cinetic', 'manim-film': 'manim', 'sketch-slides': 'sketch', 'comic-ink': 'comic-ink', 'miniature-film': 'miniature' } as const;
 const TEMPLATE_START = {
   'known-face-reel': 'Read its README.md, then npm install there.',
   cinetic: 'Set up its Python environment as the cinetic skill says.',
   'manim-film': 'Set up its Python environment as the manim-film skill says.',
   'sketch-slides': 'Write your pages in slides.js as the sketch-slides skill says; there is nothing to install.',
   'comic-ink': 'Edit film.py, then run it with Python to write hf/. There is nothing to install.',
+  'miniature-film': 'It needs Blender. Edit film.py, then draw stills with render.py as the miniature-film skill says.',
 } as const;
 
 /** Frames taken at the same time, one ffmpeg each. */
@@ -244,7 +245,7 @@ export function registerTools(mcp: McpServer) {
         name: z.string().regex(/^[\w .-]+$/).describe('Short folder name, e.g. "rsa-explainer"'),
         sources: z.array(z.string()).default([]).describe('The clips this video is made from. Leave out for a film made from scratch (motion-film).'),
         root: z.string().optional().describe('Where to create it. Default: a sam/ folder next to the first source, or a sam/ folder in their Movies folder (Videos on Windows and Linux) when there is no source.'),
-        template: z.enum(Object.keys(TEMPLATES) as [keyof typeof TEMPLATES]).optional().describe('Start from a ready-made project: "known-face-reel" puts the Remotion reel in work/reel, "cinetic" puts the Cinetic film kit in work/cinetic, "manim-film" puts the Manim kit in work/manim, "sketch-slides" puts the hand-drawn slide kit in work/sketch, "comic-ink" puts the inked comic kit in work/comic-ink (read that skill first). An existing copy is left alone.'),
+        template: z.enum(Object.keys(TEMPLATES) as [keyof typeof TEMPLATES]).optional().describe('Start from a ready-made project: "known-face-reel" puts the Remotion reel in work/reel, "cinetic" puts the Cinetic film kit in work/cinetic, "manim-film" puts the Manim kit in work/manim, "sketch-slides" puts the hand-drawn slide kit in work/sketch, "comic-ink" puts the inked comic kit in work/comic-ink, "miniature-film" puts the Blender miniature kit in work/miniature (read that skill first). An existing copy is left alone.'),
       }),
     },
     async ({ name, sources, root, template }) => {

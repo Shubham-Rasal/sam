@@ -306,6 +306,24 @@ for (const f of ['film.py', 'examples/snip.py', 'examples/gaps.py', 'examples/du
 ok(['hf', 'hf-snip', 'hf-gaps', 'hf-duck'].every((d) => JSON.parse(readFileSync(join(ink, d, 'cues.json'), 'utf8')).cues.length > 5), 'the comic-ink starter and examples write their films and cues');
 const inkCheck: any = await asTask('check_composition', { dir: join(ink, 'hf') });
 ok(/ok: true/.test(JSON.stringify(inkCheck.final ?? inkCheck.inline ?? '')), 'and the starter passes the layout check');
+const minr: any = await rpc('tools/call', { name: 'new_project', arguments: { name: 'mini', root: OUT, template: 'miniature-film' } });
+const mini = join(OUT, 'mini', 'work', 'miniature');
+const miniFiles = ['film.py', 'engine.py', 'nature.py', 'people.py', 'render.py', 'examples/shade.py'];
+ok(!minr.result?.isError && miniFiles.every((f) => existsSync(join(mini, f))), 'new_project copies the miniature kit');
+// Blender is not on the test machines, so check the parts that run without it: every file parses, and the finish draws a frame.
+execFileSync(PYTHON, ['-m', 'py_compile', ...miniFiles], { cwd: mini });
+ok(/usage: render\.py/.test(execFileSync(PYTHON, ['render.py', '-h'], { cwd: mini, encoding: 'utf8' })), 'the miniature kit parses and its renderer starts');
+const finish = execFileSync(PYTHON, ['-c', `
+import subprocess; from pathlib import Path; import render as r
+ff = lambda *a: subprocess.run([r.FFMPEG, '-v', 'error', '-y', *a], check=True)
+r.look(Path('look.cube')); r.corners(Path('corners.pgm'))
+ff('-f', 'lavfi', '-i', 'color=0x808080:s=640x360', '-frames:v', '1', 'in.png'); ff('-f', 'lavfi', '-i', 'color=black:s=640x360', '-vf', 'drawbox=250:100:120:200:white:fill', '-frames:v', '1', 'mask.png')
+def score(col):
+    ff('-i', 'in.png', '-i', 'corners.pgm', '-filter_complex', r.graph(640, 360) + f'drawbox=250:100:120:200:{col}:fill,format=rgb24[v]', '-map', '[v]', '-frames:v', '1', 'out.png'); return r.separation('out.png', 'mask.png')
+ff('-i', 'in.png', '-i', 'corners.pgm', '-loop', '1', '-t', '1', '-i', 'mask.png', '-filter_complex', r.graph(640, 360, [(0.1, .9, 'words')]) + 'format=yuv420p[v]', '-map', '[v]', '-frames:v', '1', 'captioned.mp4')
+clear, melted = score('0xd9643a'), score('0x8c8880'); print('tells them apart' if clear[0] > 35 and clear[1] < 5 and melted[0] < 30 and melted[1] > 50 else (clear, melted))
+`], { cwd: mini, encoding: 'utf8' });
+ok(/tells them apart/.test(finish), `the miniature finish and its people-against-background check work: ${finish.trim()}`);
 const rs: any = await rpc('tools/call', { name: 'read_skill', arguments: { name: 'known-face-reel' } });
 const rt: string = rs.result?.content?.[0]?.text ?? '';
 ok(rt.includes(join('templates', 'reel') + sep) && !rt.includes('Root.tsx'), 'read_skill lists a starter project as one folder');
