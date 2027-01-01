@@ -378,7 +378,6 @@ interface ClipBinProps {
   isLoadingAssets?: boolean;
   /** Register files into the project DB and refresh the list (when `project` IPC is available). */
   onAddProjectAssets?: () => Promise<void>;
-  onIndexProject?: () => Promise<void>;
   projectLibraryActions?: boolean;
   /** Remove a file from the DB-backed project library (main process deletes file + row). */
   onRemoveProjectAsset?: (path: string) => void | Promise<void>;
@@ -825,7 +824,6 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
   onLoadFromWorkspace,
   isLoadingAssets = false,
   onAddProjectAssets,
-  onIndexProject,
   projectLibraryActions = false,
   onRemoveProjectAsset,
   projectLibraryAssetPaths,
@@ -952,19 +950,6 @@ const ClipBinInner: React.FC<ClipBinProps> = ({
                   </button>
                 )}
               </div>
-
-              {projectLibraryActions && onIndexProject && (
-                <div className="editor-asset-index-row">
-                  <button
-                    type="button"
-                    className="editor-project-lib-btn editor-project-lib-btn--secondary editor-asset-index-btn"
-                    onClick={() => void onIndexProject()}
-                    title="Queue analysis for videos not yet indexed"
-                  >
-                    Index
-                  </button>
-                </div>
-              )}
 
               <div className="editor-asset-groups-scroll">
                 {videos.length === 0 ? (

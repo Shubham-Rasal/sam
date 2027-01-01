@@ -39,7 +39,7 @@ export interface SettingsModalProps {
 }
 
 const API_KEY_FIELDS: { key: string; label: string; use: string }[] = [
-  { key: 'GEMINI_API_KEY', label: 'Gemini', use: 'Footage analysis' },
+  { key: 'GEMINI_API_KEY', label: 'Gemini', use: 'Voiceovers and prompt parsing' },
   { key: 'TAVILY_API_KEY', label: 'Tavily', use: 'Web search' },
   { key: 'ANTHROPIC_API_KEY', label: 'Anthropic', use: 'Claude Code when signed out' },
 ];

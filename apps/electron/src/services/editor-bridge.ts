@@ -14,7 +14,7 @@ import { hybridSearch, getAssetByPath, getTranscriptsForAsset } from '../databas
 import { cachedMediaResult } from './media-result-cache';
 import { detectSilenceRegions, measureSilenceLevel, type SilenceRegion } from './silence-detection';
 import { transcribeMediaFileRange } from './transcribe-media-range';
-import { getMediaDurationSec } from './video-understanding-service';
+import { getMediaDurationSec } from './media-duration';
 import { generateEmbedding } from './embedding-service';
 import { parse } from 'node-html-parser';
 import type { Clip, EditSpec } from '../editor/types';
@@ -507,7 +507,7 @@ async function handleGetTranscript(videoPath: string): Promise<string> {
     return JSON.stringify({
       path: videoPath,
       segments: [],
-      note: 'Asset not in library index — run ingest or video understanding for this file',
+      note: 'Asset not in library index — transcribe and save to index speech for search',
     });
   }
   const segments = getTranscriptsForAsset(asset.id);

@@ -102,7 +102,6 @@ import {
 import {
   createProject,
   addAssetsToProject,
-  indexProject,
   classifyMediaType,
   removeAssetFromProject,
 } from './services/project-service';
@@ -117,21 +116,8 @@ import { allProviders } from './services/agent-registry';
 import { noteKeyAddedBySam } from './services/agent-env';
 import { registerAgentIpc } from './services/agent-ipc';
 import { frameTimeoutMs, freeTempSpace, noSpaceMessage, totalFileSize } from './services/export-limits';
-import {
-  getMediaDurationSec,
-  retryVideoSegment,
-} from './services/video-understanding-service';
+import { getMediaDurationSec } from './services/media-duration';
 import { transcribeMediaFileRange } from './services/transcribe-media-range';
-import {
-  clearQueue as clearAnalysisQueue,
-  enqueue as enqueueAnalysis,
-  getQueue as getAnalysisQueue,
-  initAnalysisQueue,
-  removeFromQueue as removeFromAnalysisQueue,
-  setProgressCallback,
-  startProcessingIfNeeded,
-  type QueueProgressCallback,
-} from './services/analysis-queue';
 import { normalizeWorkspaceFolderPath } from './shared/workspace-path';
 
 // Handle creating/removing shortcuts on Windows when installing/uninstalling.
@@ -365,13 +351,6 @@ const MIME_TYPES: Record<string, string> = {
 const mimeTypeFor = (filePath: string): string =>
   MIME_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
 
-const sendAnalysisProgress: QueueProgressCallback = (progress) => {
-  const win = BrowserWindow.getAllWindows()[0];
-  if (win && !win.isDestroyed()) {
-    win.webContents.send('video:understanding:progress', progress);
-  }
-};
-
 // IPC Handlers - Register when app is ready
 function registerIpcHandlers() {
   // ---- API key management ----
@@ -405,17 +384,11 @@ function registerIpcHandlers() {
   });
 
 
-  // Load persisted queue (after app.setPath etc. so userData is correct)
-  initAnalysisQueue();
-  // Reset any assets stuck in 'processing' from a prior crash/restart — avoids "analysing" with empty queue
+  // Reset assets stuck in 'processing' from the retired Gemini indexing pipeline.
   const resetCount = resetProcessingStatus();
   if (resetCount > 0) {
     console.log(`[Analysis] Reset ${resetCount} stuck asset(s) from processing to pending`);
   }
-  // Register progress callback for analysis queue (so persisted queue can send progress to renderer)
-  setProgressCallback(sendAnalysisProgress);
-  // Resume any jobs restored from disk (React editor has no "Resume analysis" control; legacy renderer still can call video:resumeAnalysisQueue).
-  startProcessingIfNeeded();
 
   ipcMain.handle('dialog:selectFolder', async () => {
     try {
@@ -719,15 +692,6 @@ function registerIpcHandlers() {
             type: mediaType,
           });
 
-          const workspace = getWorkspaceByPath(rootFolder);
-          const contextPrompt = workspace?.context_prompt ?? null;
-          // Video analysis runs on Gemini: without a key, importing would only report a failure.
-          if (mediaType !== 'video' || process.env.GEMINI_API_KEY) {
-            enqueueAnalysis(
-              { assetPath: destPath, workspaceId: ws.id, contextPrompt, kind: mediaType },
-              sendAnalysisProgress
-            );
-          }
         }
 
         return { success: true, imported };
@@ -782,29 +746,6 @@ function registerIpcHandlers() {
           error: e instanceof Error ? e.message : String(e),
           imported: [],
           errors: [],
-        };
-      }
-    }
-  );
-
-  ipcMain.handle(
-    'project:indexAll',
-    async (_event, payload: { workspaceId: number; workspaceFolder: string }) => {
-      try {
-        const { workspaceId, workspaceFolder } = payload;
-        if (!workspaceId || !workspaceFolder) {
-          return { success: false as const, error: 'Invalid payload', enqueued: 0 };
-        }
-        const ws = getWorkspaceByPath(workspaceFolder);
-        const contextPrompt = ws?.context_prompt ?? null;
-        const { enqueued } = indexProject(workspaceId, workspaceFolder, contextPrompt, sendAnalysisProgress);
-        return { success: true as const, enqueued };
-      } catch (e) {
-        console.error('[project:indexAll]', e);
-        return {
-          success: false as const,
-          error: e instanceof Error ? e.message : String(e),
-          enqueued: 0,
         };
       }
     }
@@ -1020,46 +961,23 @@ function registerIpcHandlers() {
     }
   );
 
-  ipcMain.handle('video:getQueueStatus', () => {
-    return getAnalysisQueue();
+  ipcMain.handle('video:getQueueStatus', () => []);
+
+  ipcMain.handle('video:removeFromQueue', () => false);
+
+  ipcMain.handle('video:resumeAnalysisQueue', () => undefined);
+
+  ipcMain.handle('video:clearQueue', () => []);
+
+  ipcMain.handle('video:retrySegment', async () => {
+    throw new Error('Gemini segment retry is no longer available.');
   });
 
-  ipcMain.handle('video:removeFromQueue', (_event, assetPath: string) => {
-    return removeFromAnalysisQueue(assetPath);
+  ipcMain.handle('video:enqueueUnderstanding', async () => {
+    throw new Error(
+      'Gemini footage analysis was removed. Use Whisper transcription or the agent preview tools on the timeline.'
+    );
   });
-
-  ipcMain.handle('video:resumeAnalysisQueue', () => {
-    startProcessingIfNeeded();
-  });
-
-  ipcMain.handle('video:clearQueue', () => {
-    return clearAnalysisQueue();
-  });
-
-  ipcMain.handle(
-    'video:retrySegment',
-    async (
-      _event,
-      payload: { assetPath: string; segmentIndex: number; workspaceId?: number | null; workspaceFolder?: string | null }
-    ) => {
-      const { assetPath, segmentIndex, workspaceId, workspaceFolder } = payload;
-      if (!assetPath || typeof assetPath !== 'string') {
-        throw new Error('assetPath is required');
-      }
-      if (typeof segmentIndex !== 'number' || segmentIndex < 0) {
-        throw new Error('segmentIndex is required');
-      }
-      const workspace = workspaceFolder ? getWorkspaceByPath(workspaceFolder) : undefined;
-      const contextPrompt = workspace?.context_prompt ?? null;
-      await retryVideoSegment(
-        assetPath,
-        segmentIndex,
-        workspaceId ?? workspace?.id ?? null,
-        contextPrompt,
-        sendAnalysisProgress
-      );
-    }
-  );
 
   ipcMain.handle('assets:getWithTags', (_event, paths: string[]) => {
     return getAssetsWithTags(Array.isArray(paths) ? paths : []);
