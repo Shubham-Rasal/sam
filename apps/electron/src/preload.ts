@@ -194,7 +194,7 @@ const agentChatApi: AgentChatApi = {
       pickMediaFiles: () =>
         ipcRenderer.invoke('workspace:pickMediaFiles') as Promise<string[] | null>,
 
-      /** Copy files into workspace / imports, register in DB, queue video analysis. */
+      /** Copy files into workspace / imports and register in DB. */
       importMediaFiles: (workspaceFolder: string, sourcePaths: string[]) =>
         ipcRenderer.invoke('workspace:importMediaFiles', { workspaceFolder, sourcePaths }) as Promise<{
           success: boolean;
@@ -209,7 +209,7 @@ const agentChatApi: AgentChatApi = {
 
     },
 
-    /** Project creation, DB-backed assets, bulk index */
+    /** Project creation and DB-backed assets */
     project: {
       create: (name: string, parentDir?: string | null, unique?: boolean) =>
         ipcRenderer.invoke('project:create', { name, parentDir, unique }) as Promise<
@@ -227,12 +227,6 @@ const agentChatApi: AgentChatApi = {
             type: 'image' | 'video' | 'audio' | 'document';
           }>;
           errors: string[];
-        }>,
-      indexAll: (workspaceId: number, workspaceFolder: string) =>
-        ipcRenderer.invoke('project:indexAll', { workspaceId, workspaceFolder }) as Promise<{
-          success: boolean;
-          error?: string;
-          enqueued: number;
         }>,
       getAssets: (workspaceId: number) =>
         ipcRenderer.invoke('project:getAssets', workspaceId) as Promise<

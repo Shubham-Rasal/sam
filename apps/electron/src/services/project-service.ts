@@ -1,5 +1,5 @@
 /**
- * Project lifecycle: create folder layout, add assets, bulk index.
+ * Project lifecycle: create folder layout, add assets.
  */
 
 import path from 'node:path';
@@ -9,13 +9,11 @@ import { app } from 'electron';
 import {
   upsertWorkspace,
   addAssetToProject,
-  getPendingAssetsForWorkspace,
   getProjectAssetByWorkspaceAndPath,
   deleteProjectAssetById,
   type AssetMediaType,
   type Workspace,
 } from '../database';
-import { enqueue, removeFromQueue, type QueueEntry } from './analysis-queue';
 import { normalizeWorkspaceFolderPath } from '../shared/workspace-path';
 
 function sanitizeProjectDirName(name: string): string {
@@ -163,7 +161,7 @@ function isPathUnderProjectAssets(workspaceFolder: string, filePath: string): bo
 }
 
 /**
- * Remove a file from the project library: unlink under `assets/`, dequeue analysis, delete DB row.
+ * Remove a file from the project library: unlink under `assets/`, delete DB row.
  */
 export async function removeAssetFromProject(
   workspaceId: number,
@@ -180,7 +178,6 @@ export async function removeAssetFromProject(
   if (!isPathUnderProjectAssets(workspaceFolder, asset.path)) {
     return { success: false, error: 'File must be inside the project assets folder' };
   }
-  removeFromQueue(asset.path);
   try {
     await fs.unlink(asset.path);
   } catch (e) {
@@ -195,34 +192,3 @@ export async function removeAssetFromProject(
   return { success: true };
 }
 
-function queueEntryForAsset(assetPath: string, type: AssetMediaType, workspaceId: number, contextPrompt: string | null): QueueEntry {
-  const kind =
-    type === 'video' ? 'video' : type === 'image' ? 'image' : type === 'audio' ? 'audio' : 'document';
-  return {
-    assetPath,
-    workspaceId,
-    contextPrompt,
-    kind,
-  };
-}
-
-/**
- * Enqueue all pending assets for indexing (video / image / audio / document).
- */
-export function indexProject(
-  workspaceId: number,
-  workspaceFolder: string,
-  contextPrompt: string | null,
-  sendProgress?: import('./analysis-queue').QueueProgressCallback
-): { enqueued: number } {
-  const pending = getPendingAssetsForWorkspace(workspaceId);
-  let count = 0;
-  for (const asset of pending) {
-    enqueue(
-      queueEntryForAsset(asset.path, asset.type, workspaceId, contextPrompt),
-      sendProgress
-    );
-    count++;
-  }
-  return { enqueued: count };
-}

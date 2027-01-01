@@ -1635,9 +1635,7 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
 
   const projectLibraryActionsAvailable =
     workspaceId != null &&
-    typeof (window.electronAPI as { project?: { addAssets?: unknown; indexAll?: unknown } }).project?.addAssets ===
-      'function' &&
-    typeof (window.electronAPI as { project?: { indexAll?: unknown } }).project?.indexAll === 'function';
+    typeof (window.electronAPI as { project?: { addAssets?: unknown } }).project?.addAssets === 'function';
 
   const projectRemoveAssetAvailable =
     workspaceId != null &&
@@ -1670,25 +1668,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
     }
   }, [workspaceFolder, workspaceId, handleLoadFromWorkspace]);
 
-  const handleIndexProject = useCallback(async () => {
-    if (!workspaceFolder || workspaceId == null) return;
-    const api = window.electronAPI.project;
-    if (!api?.indexAll) return;
-    try {
-      const res = await api.indexAll(workspaceId, workspaceFolder);
-      if (!res.success) {
-        showBanner(res.error ?? 'Index failed', 'info', 5000);
-        return;
-      }
-      const msg =
-        res.enqueued === 0
-          ? 'Nothing new to index (already processed or queued)'
-          : `Queued ${res.enqueued} item(s) for indexing`;
-      showBanner(msg, 'success', 5000);
-    } catch (e) {
-      showBanner(String(e).slice(0, 160), 'info', 6000);
-    }
-  }, [workspaceFolder, workspaceId]);
 
   const handleRemoveProjectAsset = useCallback(
     async (assetPath: string) => {
@@ -2882,7 +2861,6 @@ export const VideoEditor: React.FC<VideoEditorProps> = ({
                           isLoadingAssets={isLoadingAssets}
                           projectLibraryActions={projectLibraryActionsAvailable}
                           onAddProjectAssets={handleAddProjectAssets}
-                          onIndexProject={handleIndexProject}
                           onRemoveProjectAsset={
                             projectRemoveAssetAvailable ? handleRemoveProjectAsset : undefined
                           }

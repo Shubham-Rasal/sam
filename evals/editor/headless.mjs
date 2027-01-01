@@ -67,7 +67,7 @@ export { getTextTracks } from './editor/spec-utils';`,
     setup(b) {
       const to = (filter, name) => b.onResolve({ filter }, () => ({ path: name, namespace: 'stub' }));
       to(/^electron$/, 'electron'); to(/^\.\.\/database$/, 'database'); to(/embedding-service$/, 'embedding');
-      to(/transcribe-media-range$/, 'transcribe'); to(/video-understanding-service$/, 'duration');
+      to(/transcribe-media-range$/, 'transcribe'); to(/media-duration$/, 'duration');
       b.onLoad({ filter: /.*/, namespace: 'stub' }, (a) => ({ contents: stub[a.path], loader: 'ts', resolveDir: src }));
       b.onResolve({ filter: /^sam:edits$/ }, () => ({ path: 'edits', namespace: 'edits' }));
       b.onLoad({ filter: /.*/, namespace: 'edits' }, () => ({ contents: agentEditModule(), loader: 'ts', resolveDir: join(src, 'editor') }));
