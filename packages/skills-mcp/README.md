@@ -8,7 +8,7 @@ It uses two MCP extensions:
 
 - **Skills over MCP** (`io.modelcontextprotocol/skills`): the editing know-how (`sam`, `short-form`, `talking-cut`,
   `auto-edit`, `explainer-graphics`, `broll`, `web-references`, `motion-film`,
-  `cinetic`, `manim-film`, `sketch-slides`, `comic-ink`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
+  `cinetic`, `manim-film`, `sketch-slides`, `comic-ink`, `miniature-film`, `known-face-reel`, `sound`, `packaging`) is served by the server itself, so
   installing the server installs the skills. In Claude Code they appear as `sam:<skill>`.
 - **Tasks** (`io.modelcontextprotocol/tasks`): transcribing, cutting, checking and rendering return a task
   right away and run in the background; Claude Code polls them and shows progress in `/tasks`. Clients
@@ -96,7 +96,7 @@ it is not saved with the note. `SAM_NO_FEEDBACK=1` removes the tool.
 | `read_skill` | Reads a skill as text, for agents that don't support skills over MCP |
 | `sam_status` | Checks ffmpeg, whisper, model, Python, HyperFrames; prints install commands for this computer |
 | `set_clips_folder`, `list_footage`, `probe_media` | Find and inspect footage |
-| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kits; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit, `"manim-film"` the Manim kit, `"sketch-slides"` the hand-drawn slide kit |
+| `new_project` | `source/`, `work/`, `exports/`, a `project.json` and the graphics kits; `template: "known-face-reel"` adds the Remotion reel, `"cinetic"` the Cinetic film kit, `"manim-film"` the Manim kit, `"sketch-slides"` the hand-drawn slide kit, `"miniature-film"` the Blender miniature kit |
 | `transcribe` *(task)* | Word-timed transcript (whisper.cpp with DTW token times, word ends from loudness), pauses, and "unheard" stretches |
 | `find_phrase` | Where a phrase is said |
 | `show_storyboard`, `read_storyboard` | Shows the planned shots, as an editable storyboard in the chat where the app can draw one; reads back what the person kept, changed and approved, with the ranges for `cut_video` |
@@ -176,6 +176,13 @@ Excalidraw's own numbers for lines, hatching, corners and arrowheads, and bundle
 The `comic-ink` skill makes vertical films in a hand-inked comic look: illustrated inserts, retro window cards on grid paper,
 torn stickers and a glitch to an end card. The kit in `skills/comic-ink/templates/comic-ink` is plain Python that writes a
 HyperFrames project. It comes with a starter and three finished films. Its fonts load from Google Fonts.
+
+## Miniature films
+
+The `miniature-film` skill makes animated stories with [Blender](https://www.blender.org): faceted characters on a set of soil,
+grass, rocks and trees, all made in code. The kit in `skills/miniature-film/templates/miniature` has a posable character, the
+plants and props, a parallel renderer with its own finish, and a check that measures how well people stand out from the
+background. It comes with a 4-second starter and a finished 10-second film. It needs Blender 4.3 or newer and no Python packages.
 
 ## Develop
 
